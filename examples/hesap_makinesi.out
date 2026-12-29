@@ -1,0 +1,7 @@
+1 + 2 * 3 = 7
+(1 + 2) * 3 = 9
+100 / (4 - 4) -> hata: sıfıra bölme
+-(2 + 3) * 4 = -20
+2 * (3 + 4 -> hata: ')' bekleniyordu
+7 & 3 -> hata: beklenmeyen karakter '&'
+42 = 42

@@ -1,0 +1,20 @@
+["Veli:a", "Veli:b", "Zeynep!:k"]
+["Ali:a", "Ali:b", "Zeynep:k"]
+Kisi { ad: "Ali", etiketler: ["a", "b", "dur", "c"] }
+10
+Dal([Yaprak(1), Dal([Yaprak(2), Yaprak(3)]), Yaprak(4)])
+Some("CD")
+None
+Ok("sayı: 12")
+Err("değer yok")
+0,1,2,3,4,
+Some([1])
+Some([1, 2, 3])
+Some([])
+Map { keys: ["a"], values: [[1, 2, 3]] }
+[["x", "y", "0"], ["x", "y", "1"], ["x", "y", "2"]]
+["x", "y"]
+tur 0
+tur 2
+abc3dd
+qG

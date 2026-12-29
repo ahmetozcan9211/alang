@@ -1,0 +1,410 @@
+//! Sözcük çözümleyici: kaynak metni token'lara böler.
+
+use crate::error::{Error, Span};
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Tok {
+    Int(i64),
+    Float(f64),
+    Str(String),
+    Ident(String),
+    // anahtar kelimeler
+    Fn,
+    Let,
+    Var,
+    Const,
+    Struct,
+    Enum,
+    Impl,
+    Import,
+    Return,
+    If,
+    Else,
+    While,
+    For,
+    In,
+    Break,
+    Continue,
+    Match,
+    True,
+    False,
+    Inout,
+    // semboller
+    LParen,
+    RParen,
+    LBrace,
+    RBrace,
+    LBracket,
+    RBracket,
+    Comma,
+    Colon,
+    ColonColon,
+    Semi,
+    Dot,
+    DotDot,
+    Arrow,
+    FatArrow,
+    Amp,
+    Pipe,
+    Question,
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    Percent,
+    Eq,
+    PlusEq,
+    MinusEq,
+    StarEq,
+    SlashEq,
+    PercentEq,
+    EqEq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    Not,
+    AndAnd,
+    OrOr,
+    Eof,
+}
+
+impl Tok {
+    pub fn describe(&self) -> String {
+        let s = match self {
+            Tok::Int(n) => return n.to_string(),
+            Tok::Float(f) => return format!("{:?}", f),
+            Tok::Str(s) => return format!("\"{}\"", s),
+            Tok::Ident(s) => return s.clone(),
+            Tok::Fn => "fn",
+            Tok::Let => "let",
+            Tok::Var => "var",
+            Tok::Const => "const",
+            Tok::Struct => "struct",
+            Tok::Enum => "enum",
+            Tok::Impl => "impl",
+            Tok::Import => "import",
+            Tok::Return => "return",
+            Tok::If => "if",
+            Tok::Else => "else",
+            Tok::While => "while",
+            Tok::For => "for",
+            Tok::In => "in",
+            Tok::Break => "break",
+            Tok::Continue => "continue",
+            Tok::Match => "match",
+            Tok::True => "true",
+            Tok::False => "false",
+            Tok::Inout => "inout",
+            Tok::LParen => "(",
+            Tok::RParen => ")",
+            Tok::LBrace => "{",
+            Tok::RBrace => "}",
+            Tok::LBracket => "[",
+            Tok::RBracket => "]",
+            Tok::Comma => ",",
+            Tok::Colon => ":",
+            Tok::ColonColon => "::",
+            Tok::Semi => ";",
+            Tok::Dot => ".",
+            Tok::DotDot => "..",
+            Tok::Arrow => "->",
+            Tok::FatArrow => "=>",
+            Tok::Amp => "&",
+            Tok::Pipe => "|",
+            Tok::Question => "?",
+            Tok::Plus => "+",
+            Tok::Minus => "-",
+            Tok::Star => "*",
+            Tok::Slash => "/",
+            Tok::Percent => "%",
+            Tok::Eq => "=",
+            Tok::PlusEq => "+=",
+            Tok::MinusEq => "-=",
+            Tok::StarEq => "*=",
+            Tok::SlashEq => "/=",
+            Tok::PercentEq => "%=",
+            Tok::EqEq => "==",
+            Tok::Ne => "!=",
+            Tok::Lt => "<",
+            Tok::Le => "<=",
+            Tok::Gt => ">",
+            Tok::Ge => ">=",
+            Tok::Not => "!",
+            Tok::AndAnd => "&&",
+            Tok::OrOr => "||",
+            Tok::Eof => "dosya sonu",
+        };
+        s.to_string()
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Token {
+    pub tok: Tok,
+    pub span: Span,
+}
+
+struct Lexer {
+    chars: Vec<char>,
+    pos: usize,
+    file: usize,
+    line: usize,
+    col: usize,
+}
+
+impl Lexer {
+    fn peek_n(&self, n: usize) -> Option<char> {
+        self.chars.get(self.pos + n).copied()
+    }
+    fn peek(&self) -> Option<char> {
+        self.peek_n(0)
+    }
+    fn bump(&mut self) -> Option<char> {
+        let c = self.peek()?;
+        self.pos += 1;
+        if c == '\n' {
+            self.line += 1;
+            self.col = 1;
+        } else {
+            self.col += 1;
+        }
+        Some(c)
+    }
+    fn span(&self) -> Span {
+        Span { file: self.file, line: self.line, col: self.col }
+    }
+    /// Sonraki karakter `next` ise onu tüketip `yes`, değilse `no` döndürür.
+    fn follow(&mut self, next: char, yes: Tok, no: Tok) -> Tok {
+        if self.peek() == Some(next) {
+            self.bump();
+            yes
+        } else {
+            no
+        }
+    }
+}
+
+pub fn lex(src: &str, file: usize) -> Result<Vec<Token>, Error> {
+    lex_from(src, Span { file, line: 1, col: 1 })
+}
+
+/// Belirli bir konumdan başlayarak sözcük çözümler (metin içi ifadeler için).
+pub fn lex_from(src: &str, start: Span) -> Result<Vec<Token>, Error> {
+    let mut lx = Lexer { chars: src.chars().collect(), pos: 0, file: start.file, line: start.line, col: start.col };
+    let mut toks = Vec::new();
+    loop {
+        // boşlukları ve yorumları atla
+        loop {
+            match lx.peek() {
+                Some(c) if c.is_whitespace() => {
+                    lx.bump();
+                }
+                Some('/') if lx.peek_n(1) == Some('/') => {
+                    while let Some(c) = lx.peek() {
+                        if c == '\n' {
+                            break;
+                        }
+                        lx.bump();
+                    }
+                }
+                Some('/') if lx.peek_n(1) == Some('*') => {
+                    let span = lx.span();
+                    lx.bump();
+                    lx.bump();
+                    loop {
+                        match lx.peek() {
+                            None => return Err(Error::new("kapanmamış blok yorumu ('*/' eksik)", span)),
+                            Some('*') if lx.peek_n(1) == Some('/') => {
+                                lx.bump();
+                                lx.bump();
+                                break;
+                            }
+                            _ => {
+                                lx.bump();
+                            }
+                        }
+                    }
+                }
+                _ => break,
+            }
+        }
+
+        let span = lx.span();
+        let Some(c) = lx.peek() else {
+            toks.push(Token { tok: Tok::Eof, span });
+            return Ok(toks);
+        };
+
+        let tok = if c.is_ascii_digit() {
+            lex_number(&mut lx, span)?
+        } else if c.is_alphabetic() || c == '_' {
+            let mut s = String::new();
+            while let Some(d) = lx.peek() {
+                if d.is_alphanumeric() || d == '_' {
+                    s.push(d);
+                    lx.bump();
+                } else {
+                    break;
+                }
+            }
+            keyword(&s).unwrap_or(Tok::Ident(s))
+        } else if c == '"' {
+            lex_string(&mut lx, span)?
+        } else {
+            lx.bump();
+            match c {
+                '(' => Tok::LParen,
+                ')' => Tok::RParen,
+                '{' => Tok::LBrace,
+                '}' => Tok::RBrace,
+                '[' => Tok::LBracket,
+                ']' => Tok::RBracket,
+                ',' => Tok::Comma,
+                ';' => Tok::Semi,
+                '?' => Tok::Question,
+                ':' => lx.follow(':', Tok::ColonColon, Tok::Colon),
+                '.' => lx.follow('.', Tok::DotDot, Tok::Dot),
+                '+' => lx.follow('=', Tok::PlusEq, Tok::Plus),
+                '*' => lx.follow('=', Tok::StarEq, Tok::Star),
+                '/' => lx.follow('=', Tok::SlashEq, Tok::Slash),
+                '%' => lx.follow('=', Tok::PercentEq, Tok::Percent),
+                '-' => match lx.peek() {
+                    Some('>') => {
+                        lx.bump();
+                        Tok::Arrow
+                    }
+                    Some('=') => {
+                        lx.bump();
+                        Tok::MinusEq
+                    }
+                    _ => Tok::Minus,
+                },
+                '=' => match lx.peek() {
+                    Some('=') => {
+                        lx.bump();
+                        Tok::EqEq
+                    }
+                    Some('>') => {
+                        lx.bump();
+                        Tok::FatArrow
+                    }
+                    _ => Tok::Eq,
+                },
+                '!' => lx.follow('=', Tok::Ne, Tok::Not),
+                '<' => lx.follow('=', Tok::Le, Tok::Lt),
+                '>' => lx.follow('=', Tok::Ge, Tok::Gt),
+                '&' => lx.follow('&', Tok::AndAnd, Tok::Amp),
+                '|' => lx.follow('|', Tok::OrOr, Tok::Pipe),
+                _ => return Err(Error::new(format!("beklenmeyen karakter '{}'", c), span)),
+            }
+        };
+        toks.push(Token { tok, span });
+    }
+}
+
+fn keyword(s: &str) -> Option<Tok> {
+    Some(match s {
+        "fn" => Tok::Fn,
+        "let" => Tok::Let,
+        "var" => Tok::Var,
+        "const" => Tok::Const,
+        "struct" => Tok::Struct,
+        "enum" => Tok::Enum,
+        "impl" => Tok::Impl,
+        "import" => Tok::Import,
+        "return" => Tok::Return,
+        "if" => Tok::If,
+        "else" => Tok::Else,
+        "while" => Tok::While,
+        "for" => Tok::For,
+        "in" => Tok::In,
+        "break" => Tok::Break,
+        "continue" => Tok::Continue,
+        "match" => Tok::Match,
+        "true" => Tok::True,
+        "false" => Tok::False,
+        "inout" => Tok::Inout,
+        _ => return None,
+    })
+}
+
+fn lex_number(lx: &mut Lexer, span: Span) -> Result<Tok, Error> {
+    let mut s = String::new();
+    let mut is_float = false;
+    let digits = |lx: &mut Lexer, s: &mut String| {
+        while let Some(d) = lx.peek() {
+            if d.is_ascii_digit() || d == '_' {
+                if d != '_' {
+                    s.push(d);
+                }
+                lx.bump();
+            } else {
+                break;
+            }
+        }
+    };
+    digits(lx, &mut s);
+    // kesir kısmı: "1.5" (ama "0..10" aralığı değil)
+    if lx.peek() == Some('.') && lx.peek_n(1).is_some_and(|c| c.is_ascii_digit()) {
+        is_float = true;
+        s.push('.');
+        lx.bump();
+        digits(lx, &mut s);
+    }
+    // üs: 1e9, 2.5E-3
+    if matches!(lx.peek(), Some('e') | Some('E')) {
+        let next = lx.peek_n(1);
+        let next2 = lx.peek_n(2);
+        let ok = next.is_some_and(|c| c.is_ascii_digit())
+            || (matches!(next, Some('+') | Some('-')) && next2.is_some_and(|c| c.is_ascii_digit()));
+        if ok {
+            is_float = true;
+            s.push('e');
+            lx.bump();
+            if let Some(sign @ ('+' | '-')) = lx.peek() {
+                s.push(sign);
+                lx.bump();
+            }
+            digits(lx, &mut s);
+        }
+    }
+    if is_float {
+        let f: f64 = s.parse().map_err(|_| Error::new(format!("geçersiz ondalıklı sayı '{}'", s), span))?;
+        Ok(Tok::Float(f))
+    } else {
+        let n: i64 = s
+            .parse()
+            .map_err(|_| Error::new(format!("'{}' sayısı çok büyük (int 64 bittir)", s), span))?;
+        Ok(Tok::Int(n))
+    }
+}
+
+fn lex_string(lx: &mut Lexer, span: Span) -> Result<Tok, Error> {
+    lx.bump(); // açılış tırnağı
+    let mut s = String::new();
+    loop {
+        let esc_span = lx.span();
+        match lx.bump() {
+            None | Some('\n') => return Err(Error::new("kapanmamış metin (\" eksik)", span)),
+            Some('"') => break,
+            Some('\\') => match lx.bump() {
+                Some('n') => s.push('\n'),
+                Some('t') => s.push('\t'),
+                Some('r') => s.push('\r'),
+                Some('0') => s.push('\0'),
+                Some('\\') => s.push('\\'),
+                Some('"') => s.push('"'),
+                _ => {
+                    return Err(Error::new(
+                        "geçersiz kaçış dizisi (\\n, \\t, \\r, \\0, \\\\, \\\" desteklenir)",
+                        esc_span,
+                    ))
+                }
+            },
+            Some(ch) => s.push(ch),
+        }
+    }
+    Ok(Tok::Str(s))
+}

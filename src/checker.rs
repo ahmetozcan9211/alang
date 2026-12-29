@@ -1,0 +1,1461 @@
+//! Anlamsal denetim: tipler, generic örnekleme, değiştirilebilirlik, match kapsayıcılığı
+//! ve dışlayıcılık kuralı.
+//!
+//! alang'ın güvenlik modeli:
+//!  * Her değer bağımsızdır (değer semantiği): atama ve parametre geçirme mantıksal olarak kopyalar.
+//!    Diziler ve metinler referans sayımı + copy-on-write ile ucuza kopyalanır.
+//!  * Referanslar saklanamaz; yalnızca `inout` parametreleri çağrı süresince
+//!    çağıranın değişkenine erişir. Bu yüzden lifetime gerekmez.
+//!  * Dışlayıcılık kuralı: aynı değişken bir çağrıya birden fazla kez inout
+//!    geçirilemez, böylece takma ad (aliasing) oluşmaz.
+//!
+//! Generic fonksiyonlar şablon gibi davranır: her somut tip kombinasyonu için ayrı
+//! bir örnek (instance) oluşturulur ve gövde o tiplerle denetlenir.
+
+use crate::ast::*;
+use crate::error::{Error, Span};
+use crate::types::*;
+use std::collections::{HashMap, HashSet};
+
+pub struct Checked {
+    pub env: TypeEnv,
+    /// Denetlenmiş, somutlaştırılmış fonksiyonlar. `name` örnek anahtarıdır (örn. `max<int>`).
+    pub fns: Vec<FnDef>,
+    pub consts: Vec<ConstDef>,
+}
+
+/// Bir desenin kapsadığı durum (match kapsayıcılık denetimi için).
+enum Cov {
+    All,
+    Variant(usize),
+    Bool(bool),
+    Partial,
+}
+
+struct VarInfo {
+    ty: Type,
+    mutable: bool,
+}
+
+type R<T> = Result<T, Error>;
+
+fn err<T>(msg: impl Into<String>, span: Span) -> R<T> {
+    Err(Error::new(msg, span))
+}
+
+fn mismatch(expected: &Type, found: &Type, span: Span) -> Error {
+    let mut msg = format!("tip uyuşmazlığı: '{}' bekleniyordu, '{}' bulundu", expected, found);
+    if matches!((expected, found), (Type::Int, Type::Float) | (Type::Float, Type::Int)) {
+        msg.push_str(" (dönüştürmek için to_int / to_float kullanın)");
+    }
+    Error::new(msg, span)
+}
+
+fn opt(t: Type) -> Type {
+    Type::Named("Option".into(), vec![t])
+}
+
+fn result(t: Type, e: Type) -> Type {
+    Type::Named("Result".into(), vec![t, e])
+}
+
+pub fn builtin_fn(name: &str) -> Option<Builtin> {
+    use Builtin::*;
+    Some(match name {
+        "print" => Print,
+        "write" => Write,
+        "to_str" => ToStr,
+        "to_int" => ToInt,
+        "to_float" => ToFloat,
+        "parse_int" => ParseInt,
+        "parse_float" => ParseFloat,
+        "read_line" => ReadLine,
+        "args" => Args,
+        "read_file" => ReadFile,
+        "write_file" => WriteFile,
+        "panic" => Panic,
+        "assert" => Assert,
+        "exit" => Exit,
+        "abs" => Abs,
+        "sqrt" => Sqrt,
+        "pow" => Pow,
+        "floor" => Floor,
+        "ceil" => Ceil,
+        "round" => Round,
+        "rand" => Rand,
+        "clock_ms" => ClockMs,
+        _ => return None,
+    })
+}
+
+fn builtin_method(recv: &Type, name: &str) -> Option<Builtin> {
+    use Builtin::*;
+    Some(match (recv, name) {
+        (Type::Str, "len") => SLen,
+        (Type::Str, "substr") => SSubstr,
+        (Type::Str, "contains") => SContains,
+        (Type::Str, "starts_with") => SStartsWith,
+        (Type::Str, "ends_with") => SEndsWith,
+        (Type::Str, "find") => SFind,
+        (Type::Str, "split") => SSplit,
+        (Type::Str, "trim") => STrim,
+        (Type::Str, "upper") => SUpper,
+        (Type::Str, "lower") => SLower,
+        (Type::Str, "replace") => SReplace,
+        (Type::Str, "repeat") => SRepeat,
+        (Type::Str, "chars") => SChars,
+        (Type::Array(_), "len") => ALen,
+        (Type::Array(_), "push") => APush,
+        (Type::Array(_), "pop") => APop,
+        (Type::Array(_), "insert") => AInsert,
+        (Type::Array(_), "remove") => ARemove,
+        (Type::Array(_), "slice") => ASlice,
+        (Type::Array(_), "contains") => AContains,
+        (Type::Array(_), "index_of") => AIndexOf,
+        (Type::Array(_), "reverse") => AReverse,
+        (Type::Array(_), "sort") => ASort,
+        (Type::Array(_), "join") => AJoin,
+        (Type::Array(_), "clear") => AClear,
+        _ => return None,
+    })
+}
+
+/// Alıcıyı yerinde değiştiren yerleşik metotlar.
+fn mutates(b: Builtin) -> bool {
+    use Builtin::*;
+    matches!(b, APush | APop | AInsert | ARemove | AReverse | ASort | AClear)
+}
+
+struct Checker {
+    env: TypeEnv,
+    arity: HashMap<String, usize>,
+    fns: HashMap<String, FnDef>,
+    consts: HashMap<String, Type>,
+    instances: HashSet<String>,
+    queue: Vec<(String, String, Vec<Type>)>,
+    done: Vec<FnDef>,
+    errors: Vec<Error>,
+    finite_ok: HashSet<Type>,
+    // fonksiyon başına durum
+    scopes: Vec<HashMap<String, VarInfo>>,
+    ret: Type,
+    loops: usize,
+}
+
+pub fn check(prog: Program) -> Result<Checked, Vec<Error>> {
+    let mut c = Checker {
+        env: TypeEnv::default(),
+        arity: HashMap::new(),
+        fns: HashMap::new(),
+        consts: HashMap::new(),
+        instances: HashSet::new(),
+        queue: vec![],
+        done: vec![],
+        errors: vec![],
+        finite_ok: HashSet::new(),
+        scopes: vec![],
+        ret: Type::Void,
+        loops: 0,
+    };
+    let Program { structs, enums, fns, consts } = prog;
+
+    // 1. tip adları
+    let names = structs
+        .iter()
+        .map(|s| (&s.name, s.tparams.len(), s.span))
+        .chain(enums.iter().map(|e| (&e.name, e.tparams.len(), e.span)));
+    let mut reserved = HashSet::new();
+    for (name, n, span) in names {
+        if matches!(name.as_str(), "int" | "float" | "bool" | "str" | "void") {
+            c.errors.push(Error::new(format!("'{}' yerleşik bir tip adıdır", name), span));
+            reserved.insert(name.clone());
+        } else if c.arity.insert(name.clone(), n).is_some() {
+            c.errors.push(Error::new(format!("'{}' tipi zaten tanımlı", name), span));
+        }
+    }
+
+    // 2. struct ve enum gövdeleri
+    for mut s in structs {
+        if reserved.contains(&s.name) || c.env.structs.contains_key(&s.name) {
+            continue;
+        }
+        c.check_tparams(&s.tparams, s.span);
+        let mut seen = HashSet::new();
+        for f in &mut s.fields {
+            if !seen.insert(f.name.clone()) {
+                c.errors.push(Error::new(format!("'{}' alanı birden fazla tanımlanmış", f.name), f.span));
+            }
+            if let Err(e) = c.resolve_type(&mut f.ty, &s.tparams, f.span) {
+                c.errors.push(e);
+            }
+        }
+        c.env.structs.insert(s.name.clone(), s);
+    }
+    for mut e in enums {
+        if reserved.contains(&e.name) || c.env.structs.contains_key(&e.name) || c.env.enums.contains_key(&e.name) {
+            continue;
+        }
+        c.check_tparams(&e.tparams, e.span);
+        let mut seen = HashSet::new();
+        for v in &mut e.variants {
+            if !seen.insert(v.name.clone()) {
+                c.errors.push(Error::new(format!("'{}' varyantı birden fazla tanımlanmış", v.name), v.span));
+            }
+            for t in &mut v.fields {
+                if let Err(err) = c.resolve_type(t, &e.tparams, v.span) {
+                    c.errors.push(err);
+                }
+            }
+        }
+        c.env.enums.insert(e.name.clone(), e);
+    }
+    // sonsuz boyutlu tipler
+    let mut templates: Vec<(Type, Span)> = c
+        .env
+        .structs
+        .values()
+        .map(|s| (Type::Named(s.name.clone(), s.tparams.iter().map(|p| Type::Param(p.clone())).collect()), s.span))
+        .chain(
+            c.env
+                .enums
+                .values()
+                .map(|e| (Type::Named(e.name.clone(), e.tparams.iter().map(|p| Type::Param(p.clone())).collect()), e.span)),
+        )
+        .collect();
+    templates.sort_by_key(|(_, s)| *s);
+    for (t, span) in templates {
+        if let Err(e) = c.check_finite(&t, span) {
+            c.errors.push(e);
+        }
+    }
+
+    // 3. sabitler
+    let mut kept_consts = vec![];
+    for k in consts {
+        if c.consts.contains_key(&k.name) {
+            c.errors.push(Error::new(format!("'{}' sabiti zaten tanımlı", k.name), k.span));
+            continue;
+        }
+        if !matches!(k.ty, Type::Int | Type::Float | Type::Bool | Type::Str) {
+            c.errors.push(Error::new("sabitler yalnızca int, float, bool ya da str olabilir", k.span));
+            continue;
+        }
+        let vt = match &k.value.kind {
+            ExprKind::Int(_) => Type::Int,
+            ExprKind::Float(_) => Type::Float,
+            ExprKind::Bool(_) => Type::Bool,
+            ExprKind::Str(_) => Type::Str,
+            ExprKind::Unary(UnOp::Neg, x) if matches!(x.kind, ExprKind::Int(_)) => Type::Int,
+            ExprKind::Unary(UnOp::Neg, x) if matches!(x.kind, ExprKind::Float(_)) => Type::Float,
+            _ => {
+                c.errors.push(Error::new("sabitin değeri doğrudan yazılmış bir değer olmalı (örn. 42, 3.14, \"metin\")", k.value.span));
+                continue;
+            }
+        };
+        if vt != k.ty {
+            c.errors.push(mismatch(&k.ty, &vt, k.value.span));
+            continue;
+        }
+        c.consts.insert(k.name.clone(), k.ty.clone());
+        kept_consts.push(k);
+    }
+
+    // 4. fonksiyon şablonları
+    for mut f in fns {
+        if builtin_fn(&f.name).is_some() {
+            c.errors.push(Error::new(format!("'{}' yerleşik bir fonksiyon adıdır", f.name), f.span));
+            continue;
+        }
+        if let Some(old) = c.fns.get(&f.name) {
+            // kullanıcı tanımları prelude'dakileri (dosya 0) geçersiz kılabilir
+            if !(old.span.file == 0 && f.span.file != 0) {
+                c.errors.push(Error::new(format!("'{}' fonksiyonu zaten tanımlı", f.name), f.span));
+                continue;
+            }
+        }
+        if let Some((tn, _)) = f.name.split_once("::") {
+            if !c.arity.contains_key(tn) {
+                c.errors.push(Error::new(format!("bilinmeyen tip '{}' için impl", tn), f.span));
+                continue;
+            }
+        }
+        c.check_tparams(&f.tparams, f.span);
+        let mut seen = HashSet::new();
+        for p in &mut f.params {
+            if !seen.insert(p.name.clone()) {
+                c.errors.push(Error::new(format!("'{}' parametresi birden fazla tanımlanmış", p.name), p.span));
+            }
+            if let Err(e) = c.resolve_type(&mut p.ty, &f.tparams, p.span) {
+                c.errors.push(e);
+            }
+        }
+        if let Err(e) = c.resolve_type(&mut f.ret, &f.tparams, f.span) {
+            c.errors.push(e);
+        }
+        let tps = f.tparams.clone();
+        c.resolve_body(&mut f.body, &tps);
+        c.fns.insert(f.name.clone(), f);
+    }
+
+    // 5. main
+    match c.fns.get("main") {
+        None => c.errors.push(Error::new("'main' fonksiyonu bulunamadı", Span { file: 1, line: 1, col: 1 })),
+        Some(m) => {
+            if !m.tparams.is_empty() || !m.params.is_empty() || !matches!(m.ret, Type::Void | Type::Int) {
+                c.errors.push(Error::new("'main' parametre almamalı; dönüş tipi yok ya da int olmalı", m.span));
+            }
+        }
+    }
+
+    // 6. gövdeler: generic olmayan her fonksiyon ve kullanılan her generic örnek
+    let mut roots: Vec<String> = c.fns.iter().filter(|(_, f)| f.tparams.is_empty()).map(|(n, _)| n.clone()).collect();
+    roots.sort();
+    roots.reverse();
+    for n in roots {
+        c.instances.insert(n.clone());
+        c.queue.push((n.clone(), n, vec![]));
+    }
+    while let Some((key, name, targs)) = c.queue.pop() {
+        match c.check_instance(&key, &name, &targs) {
+            Ok(f) => c.done.push(f),
+            Err(e) => c.errors.push(e),
+        }
+    }
+
+    if !c.errors.is_empty() {
+        let mut seen = HashSet::new();
+        let mut errors: Vec<Error> = c.errors.into_iter().filter(|e| seen.insert((e.span, e.msg.clone()))).collect();
+        errors.sort_by_key(|e| e.span);
+        return Err(errors);
+    }
+    c.done.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(Checked { env: c.env, fns: c.done, consts: kept_consts })
+}
+
+/// Blok her yolda geri dönüyor (ya da programı sonlandırıyor) mu?
+fn returns(b: &[Stmt]) -> bool {
+    b.iter().any(stmt_returns)
+}
+
+fn stmt_returns(s: &Stmt) -> bool {
+    match s {
+        Stmt::Return { .. } => true,
+        Stmt::If { then, els: Some(e), .. } => returns(then) && returns(e),
+        Stmt::Match { arms, .. } => !arms.is_empty() && arms.iter().all(|a| returns(&a.body)),
+        Stmt::Expr(e) => {
+            matches!(e.kind, ExprKind::Call { callee: Callee::Builtin(Builtin::Panic | Builtin::Exit), .. })
+        }
+        Stmt::While { cond, body } => matches!(cond.kind, ExprKind::Bool(true)) && !has_break(body),
+        _ => false,
+    }
+}
+
+/// Bu döngüye ait (iç döngülerde olmayan) bir `break` var mı?
+fn has_break(b: &[Stmt]) -> bool {
+    b.iter().any(|s| match s {
+        Stmt::Break(_) => true,
+        Stmt::If { then, els, .. } => has_break(then) || els.as_deref().is_some_and(has_break),
+        Stmt::Match { arms, .. } => arms.iter().any(|a| has_break(&a.body)),
+        _ => false,
+    })
+}
+
+fn subst_body(stmts: &mut [Stmt], map: &HashMap<String, Type>) {
+    for s in stmts {
+        match s {
+            Stmt::Let { ty: Some(t), .. } => *t = subst(t, map),
+            Stmt::If { then, els, .. } => {
+                subst_body(then, map);
+                if let Some(e) = els {
+                    subst_body(e, map);
+                }
+            }
+            Stmt::While { body, .. } | Stmt::ForRange { body, .. } | Stmt::ForEach { body, .. } => subst_body(body, map),
+            Stmt::Match { arms, .. } => {
+                for a in arms {
+                    subst_body(&mut a.body, map);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Checker {
+    // ---- tip çözümleme ----
+
+    fn check_tparams(&mut self, tps: &[String], span: Span) {
+        let mut seen = HashSet::new();
+        for p in tps {
+            if !seen.insert(p) {
+                self.errors.push(Error::new(format!("'{}' tip parametresi birden fazla kez yazılmış", p), span));
+            }
+        }
+    }
+
+    fn resolve_type(&self, ty: &mut Type, tps: &[String], span: Span) -> R<()> {
+        match ty {
+            Type::Array(inner) => self.resolve_type(inner, tps, span),
+            Type::Named(n, args) => {
+                if args.is_empty() && tps.contains(n) {
+                    let p = n.clone();
+                    *ty = Type::Param(p);
+                    return Ok(());
+                }
+                match self.arity.get(n.as_str()) {
+                    None => return err(format!("bilinmeyen tip '{}'", n), span),
+                    Some(&k) if k != args.len() => {
+                        return err(format!("'{}' tipi {} tip argümanı alır, {} verildi", n, k, args.len()), span)
+                    }
+                    _ => {}
+                }
+                for a in args.iter_mut() {
+                    self.resolve_type(a, tps, span)?;
+                }
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn resolve_body(&mut self, stmts: &mut [Stmt], tps: &[String]) {
+        for s in stmts {
+            match s {
+                Stmt::Let { ty: Some(t), span, .. } => {
+                    if let Err(e) = self.resolve_type(t, tps, *span) {
+                        self.errors.push(e);
+                    }
+                }
+                Stmt::If { then, els, .. } => {
+                    self.resolve_body(then, tps);
+                    if let Some(e) = els {
+                        self.resolve_body(e, tps);
+                    }
+                }
+                Stmt::While { body, .. } | Stmt::ForRange { body, .. } | Stmt::ForEach { body, .. } => {
+                    self.resolve_body(body, tps)
+                }
+                Stmt::Match { arms, .. } => {
+                    for a in arms {
+                        self.resolve_body(&mut a.body, tps);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn check_finite(&mut self, t: &Type, span: Span) -> R<()> {
+        if self.finite_ok.contains(t) {
+            return Ok(());
+        }
+        let mut stack = vec![];
+        if self.finite(t, &mut stack) {
+            self.finite_ok.insert(t.clone());
+            Ok(())
+        } else {
+            err(
+                format!(
+                    "'{}' tipi kendini (doğrudan ya da dolaylı) değer olarak içeriyor; boyutu sonsuz olurdu. Dizi ([T]) kullanarak dolaylı hale getirin",
+                    t
+                ),
+                span,
+            )
+        }
+    }
+
+    fn finite(&self, t: &Type, stack: &mut Vec<Type>) -> bool {
+        if !matches!(t, Type::Named(..)) {
+            return true;
+        }
+        if stack.contains(t) || stack.len() > 64 {
+            return false;
+        }
+        stack.push(t.clone());
+        let comps: Vec<Type> = if let Some(fs) = self.env.struct_fields(t) {
+            fs.into_iter().map(|(_, t)| t).collect()
+        } else if let Some(vs) = self.env.enum_variants(t) {
+            vs.into_iter().flat_map(|(_, ts)| ts).collect()
+        } else {
+            vec![]
+        };
+        let ok = comps.iter().all(|c| self.finite(c, stack));
+        stack.pop();
+        ok
+    }
+
+    // ---- örnekleme ----
+
+    fn instantiate(&mut self, name: &str, targs: Vec<Type>, span: Span) -> R<String> {
+        let key = if targs.is_empty() {
+            name.to_string()
+        } else {
+            let a: Vec<String> = targs.iter().map(|t| t.to_string()).collect();
+            format!("{}<{}>", name, a.join(", "))
+        };
+        if self.instances.insert(key.clone()) {
+            if self.instances.len() > 10_000 {
+                return err("çok fazla generic örnek oluştu (sonsuz generic özyineleme olabilir)", span);
+            }
+            self.queue.push((key.clone(), name.to_string(), targs));
+        }
+        Ok(key)
+    }
+
+    fn check_instance(&mut self, key: &str, name: &str, targs: &[Type]) -> R<FnDef> {
+        let mut f = self.fns[name].clone();
+        let map = param_map(&f.tparams, targs);
+        f.name = key.to_string();
+        f.tparams.clear();
+        for p in &mut f.params {
+            p.ty = subst(&p.ty, &map);
+        }
+        f.ret = subst(&f.ret, &map);
+        subst_body(&mut f.body, &map);
+        self.ret = f.ret.clone();
+        self.loops = 0;
+        self.scopes = vec![HashMap::new()];
+        for p in &f.params {
+            self.declare(&p.name, VarInfo { ty: p.ty.clone(), mutable: p.inout }, p.span)?;
+        }
+        self.block(&mut f.body)?;
+        if f.ret != Type::Void && !returns(&f.body) {
+            return err(format!("'{}' fonksiyonu her yolda değer döndürmüyor", name), f.span);
+        }
+        Ok(f)
+    }
+
+    // ---- kapsamlar ----
+
+    fn declare(&mut self, name: &str, info: VarInfo, span: Span) -> R<()> {
+        if name == "_" {
+            return Ok(());
+        }
+        if self.consts.contains_key(name) {
+            return err(format!("'{}' bir sabitin adı; başka bir ad seçin", name), span);
+        }
+        if self.scopes.iter().any(|s| s.contains_key(name)) {
+            return err(format!("'{}' zaten tanımlı (alang gölgelemeye izin vermez)", name), span);
+        }
+        self.scopes.last_mut().unwrap().insert(name.to_string(), info);
+        Ok(())
+    }
+
+    fn lookup(&self, name: &str) -> Option<&VarInfo> {
+        self.scopes.iter().rev().find_map(|s| s.get(name))
+    }
+
+    /// Adı verilen varyantı içeren tek enum.
+    fn find_variant(&self, name: &str, span: Span) -> R<Option<String>> {
+        let mut owners: Vec<&str> = self
+            .env
+            .enums
+            .iter()
+            .filter(|(_, e)| e.variants.iter().any(|v| v.name == name))
+            .map(|(n, _)| n.as_str())
+            .collect();
+        owners.sort();
+        match owners.len() {
+            0 => Ok(None),
+            1 => Ok(Some(owners[0].to_string())),
+            _ => err(
+                format!("'{}' birden fazla enum'da var ({}); 'Enum::{}' biçiminde yazın", name, owners.join(", "), name),
+                span,
+            ),
+        }
+    }
+
+    // ---- deyimler ----
+
+    fn block(&mut self, stmts: &mut [Stmt]) -> R<()> {
+        self.scopes.push(HashMap::new());
+        for s in stmts.iter_mut() {
+            self.stmt(s)?;
+        }
+        self.scopes.pop();
+        Ok(())
+    }
+
+    fn expect_ty(&mut self, e: &mut Expr, ty: &Type) -> R<()> {
+        let t = self.expr(e, Some(ty))?;
+        if t != *ty {
+            return Err(mismatch(ty, &t, e.span));
+        }
+        Ok(())
+    }
+
+    fn stmt(&mut self, s: &mut Stmt) -> R<()> {
+        match s {
+            Stmt::Let { name, mutable, ty, value, span } => {
+                if let Some(t) = ty {
+                    self.check_finite(t, *span)?;
+                }
+                let vt = self.expr(value, ty.as_ref())?;
+                if vt == Type::Void {
+                    return err("bu ifadenin değeri yok (void)", value.span);
+                }
+                if let Some(t) = ty {
+                    if *t != vt {
+                        return Err(mismatch(t, &vt, value.span));
+                    }
+                }
+                self.declare(name, VarInfo { ty: vt, mutable: *mutable }, *span)?;
+            }
+            Stmt::Assign { target, op, value, span } => {
+                let (tt, root, m) = self.place(target)?;
+                if !m {
+                    return err(
+                        format!("'{}' değiştirilemez; değiştirmek için 'var' ile tanımlayın (parametreler için 'inout')", root),
+                        target.span,
+                    );
+                }
+                let vt = self.expr(value, Some(&tt))?;
+                match op {
+                    None => {
+                        if vt != tt {
+                            return Err(mismatch(&tt, &vt, value.span));
+                        }
+                    }
+                    Some(op) => {
+                        let rt = self.binop_type(*op, &tt, &vt, *span)?;
+                        if rt != tt {
+                            return err(format!("'{}=' sonucu '{}' tipinde, hedef '{}' tipinde", op.symbol(), rt, tt), *span);
+                        }
+                    }
+                }
+            }
+            Stmt::Expr(e) => {
+                self.expr(e, None)?;
+            }
+            Stmt::Return { value, span } => match value {
+                None if self.ret != Type::Void => {
+                    return err(format!("'{}' tipinde bir değer döndürülmeli", self.ret), *span);
+                }
+                None => {}
+                Some(e) => {
+                    if self.ret == Type::Void {
+                        return err("bu fonksiyon değer döndürmez", e.span);
+                    }
+                    let want = self.ret.clone();
+                    let t = self.expr(e, Some(&want))?;
+                    if t != want {
+                        return Err(mismatch(&want, &t, e.span));
+                    }
+                }
+            },
+            Stmt::If { cond, then, els } => {
+                self.expect_ty(cond, &Type::Bool)?;
+                self.block(then)?;
+                if let Some(b) = els {
+                    self.block(b)?;
+                }
+            }
+            Stmt::While { cond, body } => {
+                self.expect_ty(cond, &Type::Bool)?;
+                self.loop_body(body)?;
+            }
+            Stmt::ForRange { var, start, end, body, span } => {
+                self.expect_ty(start, &Type::Int)?;
+                self.expect_ty(end, &Type::Int)?;
+                self.scopes.push(HashMap::new());
+                self.declare(var, VarInfo { ty: Type::Int, mutable: false }, *span)?;
+                self.loop_body(body)?;
+                self.scopes.pop();
+            }
+            Stmt::ForEach { var, iter, body, span } => {
+                let it = self.expr(iter, None)?;
+                let elem = match it {
+                    Type::Array(t) => *t,
+                    Type::Str => return err("metin üzerinde döngü için .chars() kullanın: for c in s.chars() { ... }", iter.span),
+                    other => return err(format!("'for ... in' bir dizi ya da aralık (a..b) ister, '{}' verildi", other), iter.span),
+                };
+                self.scopes.push(HashMap::new());
+                self.declare(var, VarInfo { ty: elem, mutable: false }, *span)?;
+                self.loop_body(body)?;
+                self.scopes.pop();
+            }
+            Stmt::Break(span) | Stmt::Continue(span) => {
+                if self.loops == 0 {
+                    return err("'break' ve 'continue' yalnızca döngü içinde kullanılabilir", *span);
+                }
+            }
+            Stmt::Match { scrutinee, arms, span } => self.check_match(scrutinee, arms, *span)?,
+        }
+        Ok(())
+    }
+
+    fn loop_body(&mut self, body: &mut [Stmt]) -> R<()> {
+        self.loops += 1;
+        let r = self.block(body);
+        self.loops -= 1;
+        r
+    }
+
+    fn check_match(&mut self, scrutinee: &mut Expr, arms: &mut [Arm], span: Span) -> R<()> {
+        let st = self.expr(scrutinee, None)?;
+        if st == Type::Void {
+            return err("değeri olmayan bir ifade eşleştirilemez", scrutinee.span);
+        }
+        let variants = self.env.enum_variants(&st);
+        let mut covered: HashSet<usize> = HashSet::new();
+        let mut catch_all = false;
+        let (mut t_cov, mut f_cov) = (false, false);
+        for arm in arms.iter_mut() {
+            self.scopes.push(HashMap::new());
+            let multi = arm.pats.len() > 1;
+            for pat in arm.pats.iter_mut() {
+                match self.check_pattern(pat, &st, multi)? {
+                    Cov::All => catch_all = true,
+                    Cov::Variant(i) => {
+                        covered.insert(i);
+                    }
+                    Cov::Bool(true) => t_cov = true,
+                    Cov::Bool(false) => f_cov = true,
+                    Cov::Partial => {}
+                }
+            }
+            let r = self.block(&mut arm.body);
+            self.scopes.pop();
+            r?;
+        }
+        let exhaustive = catch_all
+            || match &variants {
+                Some(vs) => covered.len() == vs.len(),
+                None => st == Type::Bool && t_cov && f_cov,
+            };
+        if !exhaustive {
+            let missing = match &variants {
+                Some(vs) => {
+                    let m: Vec<&str> = vs
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, _)| !covered.contains(i))
+                        .map(|(_, (n, _))| n.as_str())
+                        .collect();
+                    format!(" (eksik: {})", m.join(", "))
+                }
+                None => String::new(),
+            };
+            return err(format!("match tüm durumları kapsamıyor{}; eksikleri ekleyin ya da '_' kolu kullanın", missing), span);
+        }
+        Ok(())
+    }
+
+    /// Deseni `st` tipine karşı denetler, bağlanan değişkenleri tanımlar ve neyi kapsadığını döndürür.
+    fn check_pattern(&mut self, pat: &mut Pattern, st: &Type, multi: bool) -> R<Cov> {
+        let variants = self.env.enum_variants(st);
+        if let PatKind::Ident(n) = &pat.kind {
+            let n = n.clone();
+            let is_variant = variants.as_ref().is_some_and(|vs| vs.iter().any(|(vn, _)| *vn == n));
+            pat.kind = if is_variant {
+                PatKind::Variant { enum_name: None, name: n, subs: vec![], idx: 0 }
+            } else {
+                PatKind::Bind(n)
+            };
+        }
+        let pspan = pat.span;
+        match &mut pat.kind {
+            PatKind::Wildcard => Ok(Cov::All),
+            PatKind::Bind(n) => {
+                if multi {
+                    return err("'|' ile birleştirilen desenler değişken bağlayamaz", pspan);
+                }
+                self.declare(n, VarInfo { ty: st.clone(), mutable: false }, pspan)?;
+                Ok(Cov::All)
+            }
+            PatKind::Int(_) if *st != Type::Int => Err(mismatch(st, &Type::Int, pspan)),
+            PatKind::Str(_) if *st != Type::Str => Err(mismatch(st, &Type::Str, pspan)),
+            PatKind::Bool(_) if *st != Type::Bool => Err(mismatch(st, &Type::Bool, pspan)),
+            PatKind::Bool(b) => Ok(Cov::Bool(*b)),
+            PatKind::Int(_) | PatKind::Str(_) => Ok(Cov::Partial),
+            PatKind::Variant { enum_name, name, subs, idx } => {
+                let Some(vs) = &variants else {
+                    return err(format!("'{}' tipi bir enum değil; varyant deseni kullanılamaz", st), pspan);
+                };
+                if let (Some(en), Type::Named(sn, _)) = (enum_name.as_ref(), st) {
+                    if en != sn {
+                        return err(format!("desen '{}' enum'una ait, ama eşleşen değer '{}' tipinde", en, st), pspan);
+                    }
+                }
+                let Some(i) = vs.iter().position(|(vn, _)| vn == name) else {
+                    return err(format!("'{}' enum'unda '{}' varyantı yok", st, name), pspan);
+                };
+                let payload = vs[i].1.clone();
+                if subs.len() != payload.len() {
+                    return err(
+                        format!("'{}' varyantı {} değer taşır, desende {} verildi", name, payload.len(), subs.len()),
+                        pspan,
+                    );
+                }
+                *idx = i;
+                let mut full = true;
+                for (sp, t) in subs.iter_mut().zip(&payload) {
+                    if !matches!(self.check_pattern(sp, t, multi)?, Cov::All) {
+                        full = false;
+                    }
+                }
+                Ok(if full { Cov::Variant(i) } else { Cov::Partial })
+            }
+            PatKind::Ident(_) => unreachable!(),
+        }
+    }
+
+    /// Atanabilir bir yer: değişken, alan ya da dizi elemanı zinciri. (tip, kök değişken, değiştirilebilir mi)
+    fn place(&mut self, e: &mut Expr) -> R<(Type, String, bool)> {
+        let span = e.span;
+        let r = match &mut e.kind {
+            ExprKind::Var(n) => match self.lookup(n) {
+                Some(v) => (v.ty.clone(), n.clone(), v.mutable),
+                None if self.consts.contains_key(n.as_str()) => return err(format!("'{}' bir sabit; değiştirilemez", n), span),
+                None => return err(format!("tanımsız değişken '{}'", n), span),
+            },
+            ExprKind::Field(base, fname) => {
+                let (bt, root, m) = self.place(base)?;
+                (self.field_ty(&bt, fname, span)?, root, m)
+            }
+            ExprKind::Index(base, idx) => {
+                let (bt, root, m) = self.place(base)?;
+                self.expect_ty(idx, &Type::Int)?;
+                match bt {
+                    Type::Array(t) => (*t, root, m),
+                    Type::Str => return err("metinler değiştirilemez ve indekslenemez; s.substr(i, j) ya da s.chars() kullanın", span),
+                    other => return err(format!("'{}' tipi indekslenemez", other), span),
+                }
+            }
+            _ => return err("atanabilir bir yer (değişken, alan ya da dizi elemanı) bekleniyordu", span),
+        };
+        e.ty = r.0.clone();
+        Ok(r)
+    }
+
+    fn place_root_is_local(&self, e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Var(n) => self.lookup(n).is_some(),
+            ExprKind::Field(b, _) | ExprKind::Index(b, _) => self.place_root_is_local(b),
+            _ => false,
+        }
+    }
+
+    fn field_ty(&self, bt: &Type, field: &str, span: Span) -> R<Type> {
+        if let Some(fs) = self.env.struct_fields(bt) {
+            return fs
+                .into_iter()
+                .find(|(n, _)| n == field)
+                .map(|(_, t)| t)
+                .ok_or_else(|| Error::new(format!("'{}' tipinde '{}' alanı yok", bt, field), span));
+        }
+        if self.env.enum_variants(bt).is_some() {
+            return err(format!("'{}' bir enum; içindeki değerlere 'match' ile erişin", bt), span);
+        }
+        err(format!("'{}' tipinin alanı yok", bt), span)
+    }
+
+    fn binop_type(&self, op: BinOp, lt: &Type, rt: &Type, span: Span) -> R<Type> {
+        use BinOp::*;
+        let bad = || {
+            let mut msg = format!("'{}' işlemi '{}' ve '{}' tiplerine uygulanamaz", op.symbol(), lt, rt);
+            if matches!((lt, rt), (Type::Int, Type::Float) | (Type::Float, Type::Int)) {
+                msg.push_str(" (dönüştürmek için to_int / to_float kullanın)");
+            }
+            Err(Error::new(msg, span))
+        };
+        match op {
+            Add => match (lt, rt) {
+                (Type::Int, Type::Int) => Ok(Type::Int),
+                (Type::Float, Type::Float) => Ok(Type::Float),
+                (Type::Str, Type::Str) => Ok(Type::Str),
+                (Type::Array(a), Type::Array(b)) if a == b => Ok(lt.clone()),
+                _ => bad(),
+            },
+            Sub | Mul | Div | Mod => match (lt, rt) {
+                (Type::Int, Type::Int) => Ok(Type::Int),
+                (Type::Float, Type::Float) => Ok(Type::Float),
+                _ => bad(),
+            },
+            Lt | Le | Gt | Ge => {
+                if lt == rt && matches!(lt, Type::Int | Type::Float | Type::Str) {
+                    Ok(Type::Bool)
+                } else {
+                    bad()
+                }
+            }
+            Eq | Ne => {
+                if lt == rt && *lt != Type::Void {
+                    Ok(Type::Bool)
+                } else {
+                    bad()
+                }
+            }
+            And | Or => {
+                if *lt == Type::Bool && *rt == Type::Bool {
+                    Ok(Type::Bool)
+                } else {
+                    bad()
+                }
+            }
+        }
+    }
+
+    // ---- ifadeler ----
+
+    fn expr(&mut self, e: &mut Expr, expected: Option<&Type>) -> R<Type> {
+        // tek başına ad: değişken, sabit ya da değer taşımayan varyant (örn. None)
+        if let ExprKind::Var(n) = &e.kind {
+            let n = n.clone();
+            if self.lookup(&n).is_none() {
+                if self.consts.contains_key(&n) {
+                    e.kind = ExprKind::Const(n);
+                } else if let Some(en) = self.find_variant(&n, e.span)? {
+                    e.kind = ExprKind::Call { callee: Callee::Path(en, n), args: vec![], parens: false };
+                } else if self.fns.contains_key(&n) || builtin_fn(&n).is_some() {
+                    return err(format!("'{}' bir fonksiyon; çağırmak için '{}(...)' yazın", n, n), e.span);
+                } else {
+                    return err(format!("tanımsız değişken '{}'", n), e.span);
+                }
+            }
+        }
+        let t = self.expr_inner(e, expected)?;
+        if matches!(t, Type::Named(..)) {
+            self.check_finite(&t, e.span)?;
+        }
+        e.ty = t.clone();
+        Ok(t)
+    }
+
+    fn expr_inner(&mut self, e: &mut Expr, expected: Option<&Type>) -> R<Type> {
+        let span = e.span;
+        Ok(match &mut e.kind {
+            ExprKind::Int(_) => Type::Int,
+            ExprKind::Float(_) => Type::Float,
+            ExprKind::Bool(_) => Type::Bool,
+            ExprKind::Str(_) => Type::Str,
+            ExprKind::Interp(parts) => {
+                for p in parts.iter_mut() {
+                    if let Part::Expr(x) = p {
+                        if self.expr(x, None)? == Type::Void {
+                            return err("değeri olmayan bir ifade metne yerleştirilemez", x.span);
+                        }
+                    }
+                }
+                Type::Str
+            }
+            ExprKind::Var(n) => self.lookup(n).map(|v| v.ty.clone()).unwrap(),
+            ExprKind::Const(n) => self.consts[n.as_str()].clone(),
+            ExprKind::Unary(UnOp::Neg, x) => {
+                let t = self.expr(x, expected)?;
+                if !matches!(t, Type::Int | Type::Float) {
+                    return err(format!("'-' işlemi '{}' tipine uygulanamaz", t), span);
+                }
+                t
+            }
+            ExprKind::Unary(UnOp::Not, x) => {
+                self.expect_ty(x, &Type::Bool)?;
+                Type::Bool
+            }
+            ExprKind::Binary(op, l, r) => {
+                let op = *op;
+                let lt = self.expr(l, None)?;
+                let rt = self.expr(r, Some(&lt))?;
+                self.binop_type(op, &lt, &rt, span)?
+            }
+            ExprKind::Field(base, fname) => {
+                let bt = self.expr(base, None)?;
+                self.field_ty(&bt, fname, span)?
+            }
+            ExprKind::Index(base, idx) => {
+                let bt = self.expr(base, None)?;
+                self.expect_ty(idx, &Type::Int)?;
+                match bt {
+                    Type::Array(t) => *t,
+                    Type::Str => return err("metinler indekslenemez; s.substr(i, i + 1) ya da s.chars() kullanın", span),
+                    other => return err(format!("'{}' tipi indekslenemez", other), span),
+                }
+            }
+            ExprKind::ArrayLit(items) => {
+                let mut elem: Option<Type> = match expected {
+                    Some(Type::Array(t)) => Some((**t).clone()),
+                    _ => None,
+                };
+                for it in items.iter_mut() {
+                    let t = self.expr(it, elem.as_ref())?;
+                    match &elem {
+                        Some(et) if *et != t => return Err(mismatch(et, &t, it.span)),
+                        Some(_) => {}
+                        None => {
+                            if t == Type::Void {
+                                return err("değeri olmayan bir ifade diziye konamaz", it.span);
+                            }
+                            elem = Some(t);
+                        }
+                    }
+                }
+                match elem {
+                    Some(t) => Type::Array(Box::new(t)),
+                    None => return err("boş dizinin tipi çıkarılamıyor; tip notu ekleyin: let a: [int] = [];", span),
+                }
+            }
+            ExprKind::StructLit(name, fields) => self.struct_lit(name, fields, expected, span)?,
+            ExprKind::Call { callee, args, parens } => self.call(callee, args, *parens, expected, span)?,
+            ExprKind::Try(inner) => {
+                let t = self.expr(inner, None)?;
+                match (&t, &self.ret) {
+                    (Type::Named(n, a), Type::Named(rn, _)) if n == "Option" && rn == "Option" => a[0].clone(),
+                    (Type::Named(n, a), Type::Named(rn, ra)) if n == "Result" && rn == "Result" => {
+                        if a[1] != ra[1] {
+                            return err(
+                                format!("'?' hata tipi uyuşmuyor: ifade '{}' hatası taşıyor, fonksiyon '{}' döndürüyor", a[1], ra[1]),
+                                span,
+                            );
+                        }
+                        a[0].clone()
+                    }
+                    (Type::Named(n, _), _) if n == "Option" || n == "Result" => {
+                        return err(format!("'?' yalnızca {} döndüren fonksiyonlarda kullanılabilir", n), span)
+                    }
+                    _ => return err(format!("'?' yalnızca Option ya da Result değerlerine uygulanabilir, '{}' verildi", t), span),
+                }
+            }
+        })
+    }
+
+    fn struct_lit(
+        &mut self,
+        name: &str,
+        fields: &mut [(String, Expr, Span)],
+        expected: Option<&Type>,
+        span: Span,
+    ) -> R<Type> {
+        let Some(def) = self.env.structs.get(name).cloned() else {
+            if self.env.enums.contains_key(name) {
+                return err(format!("'{}' bir enum; değer oluşturmak için '{}::Varyant(...)' kullanın", name, name), span);
+            }
+            return err(format!("bilinmeyen struct '{}'", name), span);
+        };
+        let mut map = HashMap::new();
+        if let Some(Type::Named(en, eargs)) = expected {
+            if en == name && eargs.len() == def.tparams.len() {
+                map = param_map(&def.tparams, eargs);
+            }
+        }
+        let mut seen = HashSet::new();
+        for (fname, fe, fspan) in fields.iter_mut() {
+            let Some(f) = def.fields.iter().find(|f| f.name == *fname) else {
+                return err(format!("'{}' struct'ında '{}' alanı yok", name, fname), *fspan);
+            };
+            if !seen.insert(fname.clone()) {
+                return err(format!("'{}' alanı birden fazla verildi", fname), *fspan);
+            }
+            let want = subst(&f.ty, &map);
+            let exp = is_concrete(&want).then_some(want);
+            let t = self.expr(fe, exp.as_ref())?;
+            if !unify(&f.ty, &t, &mut map) {
+                return Err(mismatch(&subst(&f.ty, &map), &t, fe.span));
+            }
+        }
+        if let Some(f) = def.fields.iter().find(|f| !seen.contains(&f.name)) {
+            return err(format!("'{}' alanı eksik", f.name), span);
+        }
+        let args = self.bind_all(&def.tparams, &map, name, span)?;
+        Ok(Type::Named(name.to_string(), args))
+    }
+
+    fn bind_all(&self, tps: &[String], map: &HashMap<String, Type>, what: &str, span: Span) -> R<Vec<Type>> {
+        tps.iter()
+            .map(|p| {
+                map.get(p).cloned().ok_or_else(|| {
+                    Error::new(
+                        format!("'{}' için '{}' tip parametresi çıkarılamadı; tip notu ekleyin (örn. let x: Option<int> = None;)", what, p),
+                        span,
+                    )
+                })
+            })
+            .collect()
+    }
+
+    fn construct_variant(
+        &mut self,
+        edef: &EnumDef,
+        idx: usize,
+        args: &mut [Arg],
+        parens: bool,
+        expected: Option<&Type>,
+        span: Span,
+    ) -> R<Type> {
+        let v = &edef.variants[idx];
+        if v.fields.is_empty() && !args.is_empty() {
+            return err(format!("'{}' varyantı değer taşımaz", v.name), span);
+        }
+        if !v.fields.is_empty() && (!parens || args.len() != v.fields.len()) {
+            return err(format!("'{}' varyantı {} değer bekliyor, {} verildi", v.name, v.fields.len(), args.len()), span);
+        }
+        let mut map = HashMap::new();
+        if let Some(Type::Named(en, eargs)) = expected {
+            if *en == edef.name && eargs.len() == edef.tparams.len() {
+                map = param_map(&edef.tparams, eargs);
+            }
+        }
+        for (a, ft) in args.iter_mut().zip(&v.fields) {
+            if a.inout {
+                return err("varyant oluştururken '&' kullanılmaz", a.span);
+            }
+            let want = subst(ft, &map);
+            let exp = is_concrete(&want).then_some(want);
+            let t = self.expr(&mut a.expr, exp.as_ref())?;
+            if !unify(ft, &t, &mut map) {
+                return Err(mismatch(&subst(ft, &map), &t, a.span));
+            }
+        }
+        let what = format!("{}::{}", edef.name, v.name);
+        let targs = self.bind_all(&edef.tparams, &map, &what, span)?;
+        Ok(Type::Named(edef.name.clone(), targs))
+    }
+
+    fn call(
+        &mut self,
+        callee: &mut Callee,
+        args: &mut Vec<Arg>,
+        parens: bool,
+        expected: Option<&Type>,
+        span: Span,
+    ) -> R<Type> {
+        match callee.clone() {
+            Callee::Name(n) => {
+                if self.lookup(&n).is_some() {
+                    return err(format!("'{}' bir değişken, fonksiyon değil", n), span);
+                }
+                if self.fns.contains_key(&n) {
+                    let (key, ret) = self.call_fn(&n, args, None, expected, span)?;
+                    *callee = Callee::Fn(key);
+                    Ok(ret)
+                } else if let Some(b) = builtin_fn(&n) {
+                    *callee = Callee::Builtin(b);
+                    self.call_builtin(b, args, span)
+                } else if let Some(en) = self.find_variant(&n, span)? {
+                    *callee = Callee::Path(en, n);
+                    self.call(callee, args, parens, expected, span)
+                } else {
+                    err(format!("tanımsız fonksiyon '{}'", n), span)
+                }
+            }
+            Callee::Path(tn, m) => {
+                if let Some(edef) = self.env.enums.get(&tn).cloned() {
+                    if let Some(idx) = edef.variants.iter().position(|v| v.name == m) {
+                        let t = self.construct_variant(&edef, idx, args, parens, expected, span)?;
+                        *callee = Callee::Variant(idx);
+                        return Ok(t);
+                    }
+                }
+                let full = format!("{}::{}", tn, m);
+                if self.fns.contains_key(&full) {
+                    if !parens {
+                        return err(format!("'{}' bir fonksiyon; çağırmak için '{}(...)' yazın", full, full), span);
+                    }
+                    let (key, ret) = self.call_fn(&full, args, None, expected, span)?;
+                    *callee = Callee::Fn(key);
+                    Ok(ret)
+                } else if !self.arity.contains_key(&tn) {
+                    err(format!("bilinmeyen tip '{}'", tn), span)
+                } else {
+                    err(format!("'{}' tipinde '{}' adında bir metot ya da varyant yok", tn, m), span)
+                }
+            }
+            Callee::Method(..) => {
+                let Callee::Method(recv_box, m) = std::mem::replace(callee, Callee::Name(String::new())) else {
+                    unreachable!()
+                };
+                let mut recv = *recv_box;
+                let rspan = recv.span;
+                let pinfo = if self.place_root_is_local(&recv) { Some(self.place(&mut recv)?) } else { None };
+                let rt = match &pinfo {
+                    Some((t, _, _)) => t.clone(),
+                    None => self.expr(&mut recv, None)?,
+                };
+                let need_mut = |pinfo: &Option<(Type, String, bool)>| -> R<Option<String>> {
+                    match pinfo {
+                        Some((_, root, true)) => Ok(Some(root.clone())),
+                        Some((_, root, false)) => err(
+                            format!("'{}' değiştirilemez; '{}' metodunu çağırmak için 'var' ile tanımlayın", root, m),
+                            rspan,
+                        ),
+                        None => err(format!("'{}' metodu alıcısını değiştirir; bir değişken üzerinde çağrılmalı", m), rspan),
+                    }
+                };
+                match &rt {
+                    Type::Str | Type::Array(_) => {
+                        let Some(b) = builtin_method(&rt, &m) else {
+                            return err(format!("'{}' tipinin '{}' adında bir metodu yok", rt, m), span);
+                        };
+                        let inout = mutates(b);
+                        if inout {
+                            need_mut(&pinfo)?;
+                        }
+                        args.insert(0, Arg { inout, expr: recv, span: rspan });
+                        *callee = Callee::Builtin(b);
+                        self.method_builtin(b, &rt, &mut args[1..], span)
+                    }
+                    Type::Named(tn, _) => {
+                        let full = format!("{}::{}", tn, m);
+                        let (is_self, inout) = match self.fns.get(&full) {
+                            None => return err(format!("'{}' tipinin '{}' adında bir metodu yok", rt, m), span),
+                            Some(f) => match f.params.first() {
+                                Some(p) if p.name == "self" => (true, p.inout),
+                                _ => (false, false),
+                            },
+                        };
+                        if !is_self {
+                            return err(format!("'{}' statik bir fonksiyon; '{}(...)' biçiminde çağırın", full, full), span);
+                        }
+                        let root = if inout { need_mut(&pinfo)? } else { None };
+                        args.insert(0, Arg { inout, expr: recv, span: rspan });
+                        let (key, ret) = self.call_fn(&full, args, Some((rt.clone(), root)), expected, span)?;
+                        *callee = Callee::Fn(key);
+                        Ok(ret)
+                    }
+                    _ => err(format!("'{}' tipinin metodu yok", rt), span),
+                }
+            }
+            Callee::Fn(_) | Callee::Builtin(_) | Callee::Variant(_) => {
+                err("iç hata: çağrı iki kez denetlendi", span)
+            }
+        }
+    }
+
+    /// Kullanıcı fonksiyonu çağrısı: argümanları denetler, tip parametrelerini çıkarır, örneği oluşturur.
+    fn call_fn(
+        &mut self,
+        name: &str,
+        args: &mut [Arg],
+        recv: Option<(Type, Option<String>)>,
+        expected: Option<&Type>,
+        span: Span,
+    ) -> R<(String, Type)> {
+        let (tparams, params, ret) = {
+            let f = &self.fns[name];
+            (f.tparams.clone(), f.params.iter().map(|p| (p.ty.clone(), p.inout)).collect::<Vec<_>>(), f.ret.clone())
+        };
+        let off = usize::from(recv.is_some());
+        if args.len() != params.len() {
+            return err(
+                format!("'{}' {} argüman bekliyor, {} verildi", name, params.len() - off, args.len() - off),
+                span,
+            );
+        }
+        let mut map = HashMap::new();
+        let mut roots = HashSet::new();
+        for (i, (a, (pty, pinout))) in args.iter_mut().zip(params.iter()).enumerate() {
+            let t = if i == 0 && recv.is_some() {
+                let (rt, root) = recv.clone().unwrap();
+                if let Some(r) = root {
+                    roots.insert(r);
+                }
+                rt
+            } else {
+                if *pinout && !a.inout {
+                    return err("bu parametre 'inout'; argümanı '&' ile geçirin", a.span);
+                }
+                if !*pinout && a.inout {
+                    return err("bu parametre 'inout' değil; '&' işaretini kaldırın", a.span);
+                }
+                if a.inout {
+                    let (t, root, m) = self.place(&mut a.expr)?;
+                    if !m {
+                        return err(format!("'{}' değiştirilemez; inout geçirmek için 'var' ile tanımlayın", root), a.span);
+                    }
+                    if !roots.insert(root.clone()) {
+                        return err(
+                            format!("'{}' aynı çağrıya birden fazla kez inout geçirilemez (dışlayıcılık kuralı)", root),
+                            a.span,
+                        );
+                    }
+                    t
+                } else {
+                    let want = subst(pty, &map);
+                    let exp = is_concrete(&want).then_some(want);
+                    self.expr(&mut a.expr, exp.as_ref())?
+                }
+            };
+            if !unify(pty, &t, &mut map) {
+                return Err(mismatch(&subst(pty, &map), &t, a.span));
+            }
+        }
+        if let Some(exp) = expected {
+            if tparams.iter().any(|p| !map.contains_key(p)) {
+                let mut m2 = map.clone();
+                if unify(&ret, exp, &mut m2) {
+                    map = m2;
+                }
+            }
+        }
+        let targs = self.bind_all(&tparams, &map, name, span)?;
+        let key = self.instantiate(name, targs, span)?;
+        Ok((key, subst(&ret, &map)))
+    }
+
+    fn args_typed(&mut self, args: &mut [Arg], tys: &[Type], name: &str, span: Span) -> R<()> {
+        if args.len() != tys.len() {
+            return err(format!("'{}' {} argüman bekliyor, {} verildi", name, tys.len(), args.len()), span);
+        }
+        for (a, t) in args.iter_mut().zip(tys) {
+            if a.inout {
+                return err(format!("'{}' '&' ile argüman almaz", name), a.span);
+            }
+            let at = self.expr(&mut a.expr, Some(t))?;
+            if at != *t {
+                return Err(mismatch(t, &at, a.span));
+            }
+        }
+        Ok(())
+    }
+
+    fn one_any(&mut self, args: &mut [Arg], name: &str, span: Span) -> R<Type> {
+        if args.len() != 1 {
+            return err(format!("'{}' tek argüman alır", name), span);
+        }
+        if args[0].inout {
+            return err(format!("'{}' '&' ile argüman almaz", name), args[0].span);
+        }
+        let t = self.expr(&mut args[0].expr, None)?;
+        if t == Type::Void {
+            return err("değeri olmayan bir ifade kullanılamaz", args[0].span);
+        }
+        Ok(t)
+    }
+
+    fn call_builtin(&mut self, b: Builtin, args: &mut [Arg], span: Span) -> R<Type> {
+        use Builtin::*;
+        use Type::*;
+        Ok(match b {
+            Print | Write => {
+                self.one_any(args, "print", span)?;
+                Void
+            }
+            ToStr => {
+                self.one_any(args, "to_str", span)?;
+                Str
+            }
+            ToInt => {
+                let t = self.one_any(args, "to_int", span)?;
+                if !matches!(t, Int | Float) {
+                    return err(format!("to_int int ya da float ister, '{}' verildi (metinler için parse_int kullanın)", t), span);
+                }
+                Int
+            }
+            ToFloat => {
+                let t = self.one_any(args, "to_float", span)?;
+                if !matches!(t, Int | Float) {
+                    return err(format!("to_float int ya da float ister, '{}' verildi (metinler için parse_float kullanın)", t), span);
+                }
+                Float
+            }
+            ParseInt => {
+                self.args_typed(args, &[Str], "parse_int", span)?;
+                opt(Int)
+            }
+            ParseFloat => {
+                self.args_typed(args, &[Str], "parse_float", span)?;
+                opt(Float)
+            }
+            ReadLine => {
+                self.args_typed(args, &[], "read_line", span)?;
+                opt(Str)
+            }
+            Args => {
+                self.args_typed(args, &[], "args", span)?;
+                Array(Box::new(Str))
+            }
+            ReadFile => {
+                self.args_typed(args, &[Str], "read_file", span)?;
+                result(Str, Str)
+            }
+            WriteFile => {
+                self.args_typed(args, &[Str, Str], "write_file", span)?;
+                result(Int, Str)
+            }
+            Panic => {
+                self.args_typed(args, &[Str], "panic", span)?;
+                Void
+            }
+            Assert => {
+                if args.len() == 1 {
+                    self.args_typed(args, &[Bool], "assert", span)?;
+                } else {
+                    self.args_typed(args, &[Bool, Str], "assert", span)?;
+                }
+                Void
+            }
+            Exit => {
+                self.args_typed(args, &[Int], "exit", span)?;
+                Void
+            }
+            Abs => {
+                let t = self.one_any(args, "abs", span)?;
+                if !matches!(t, Int | Float) {
+                    return err(format!("abs int ya da float ister, '{}' verildi", t), span);
+                }
+                t
+            }
+            Sqrt | Floor | Ceil | Round => {
+                self.args_typed(args, &[Float], "matematik fonksiyonu", span)?;
+                Float
+            }
+            Pow => {
+                self.args_typed(args, &[Float, Float], "pow", span)?;
+                Float
+            }
+            Rand => {
+                self.args_typed(args, &[Int, Int], "rand", span)?;
+                Int
+            }
+            ClockMs => {
+                self.args_typed(args, &[], "clock_ms", span)?;
+                Int
+            }
+            _ => return err("iç hata: metot serbest fonksiyon olarak çağrıldı", span),
+        })
+    }
+
+    fn method_builtin(&mut self, b: Builtin, recv: &Type, args: &mut [Arg], span: Span) -> R<Type> {
+        use Builtin::*;
+        use Type::*;
+        let elem = match recv {
+            Array(e) => (**e).clone(),
+            _ => Unknown,
+        };
+        let arr = |t: Type| Array(Box::new(t));
+        let (tys, ret): (Vec<Type>, Type) = match b {
+            SLen => (vec![], Int),
+            SSubstr => (vec![Int, Int], Str),
+            SContains | SStartsWith | SEndsWith => (vec![Str], Bool),
+            SFind => (vec![Str], opt(Int)),
+            SSplit => (vec![Str], arr(Str)),
+            STrim | SUpper | SLower => (vec![], Str),
+            SReplace => (vec![Str, Str], Str),
+            SRepeat => (vec![Int], Str),
+            SChars => (vec![], arr(Str)),
+            ALen => (vec![], Int),
+            APush => (vec![elem.clone()], Void),
+            APop => (vec![], elem.clone()),
+            AInsert => (vec![Int, elem.clone()], Void),
+            ARemove => (vec![Int], elem.clone()),
+            ASlice => (vec![Int, Int], recv.clone()),
+            AContains => (vec![elem.clone()], Bool),
+            AIndexOf => (vec![elem.clone()], opt(Int)),
+            AReverse | AClear => (vec![], Void),
+            ASort => {
+                if !matches!(elem, Int | Float | Str) {
+                    return err(format!("sort() yalnızca int, float ve str dizilerinde çalışır, '{}' verildi", recv), span);
+                }
+                (vec![], Void)
+            }
+            AJoin => {
+                if elem != Str {
+                    return err(format!("join() yalnızca [str] dizilerinde çalışır, '{}' verildi", recv), span);
+                }
+                (vec![Str], Str)
+            }
+            _ => return err("iç hata: bilinmeyen metot", span),
+        };
+        self.args_typed(args, &tys, "metot", span)?;
+        Ok(ret)
+    }
+}

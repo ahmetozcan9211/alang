@@ -1,0 +1,22 @@
+3
+Some("c")
+Yigin { elemanlar: ["a", "b"] }
+20
+None
+Cift { ilk: "bir", ikinci: 1 }
+Some(9)
+Some("zeytin")
+Some(1.5)
+None
+3
+b
+Nokta { x: 3, y: 4 }
+25
+Some(90)
+None
+2
+["Ali", "Ayşe"]
+true
+Some(90)
+1
+0

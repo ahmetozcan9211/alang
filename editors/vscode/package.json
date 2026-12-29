@@ -1,0 +1,26 @@
+{
+  "name": "alang",
+  "displayName": "alang",
+  "description": "alang programlama dili için sözdizimi renklendirme / Syntax highlighting for the alang programming language",
+  "version": "1.0.0",
+  "publisher": "alang",
+  "engines": { "vscode": "^1.60.0" },
+  "categories": ["Programming Languages"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "alang",
+        "aliases": ["alang"],
+        "extensions": [".al"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "alang",
+        "scopeName": "source.alang",
+        "path": "./syntaxes/alang.tmLanguage.json"
+      }
+    ]
+  }
+}

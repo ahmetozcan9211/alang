@@ -1,0 +1,7 @@
+[package]
+name = "alang"
+version = "1.0.0"
+edition = "2021"
+description = "alang: lifetime'sız bellek güvenliği hedefleyen sistem programlama dili"
+
+[dependencies]
