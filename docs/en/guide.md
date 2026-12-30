@@ -1392,6 +1392,44 @@ hata: 'T' tipinin 'area' adında bir metodu yok; trait sınırı ekleyin: T: Sha
 
 `==` and `!=` work structurally on every type and need no bound. `print`, `to_str` and `"{x}"` also work on every type.
 
+When bounds get long, move them into a `where` clause to keep the signature readable. `where` comes after the return type (after the trait and type names in an impl) and before the body's `{`, and it merges with the bounds inside `<...>`:
+
+```alang
+fn describe<K, V>(k: K, v: V) -> str
+where
+    K: Ord,
+    V: Show,
+{
+    return to_str(k) + " = " + v.show();
+}
+
+struct Name {
+    s: str,
+}
+
+impl Show for Name {
+    fn show(self) -> str {
+        return self.s;
+    }
+}
+
+struct Box<T> {
+    v: T,
+}
+
+impl<T> Show for Box<T> where T: Show {
+    fn show(self) -> str {
+        return "Box(" + self.v.show() + ")";
+    }
+}
+
+fn main() {
+    print(describe(1, Box { v: Name { s: "a" } }));   // 1 = Box(a)
+}
+```
+
+`where` is not a keyword; it can still be used as a variable name.
+
 ### Built-in traits: Ord and Show
 
 The prelude defines two traits:

@@ -322,7 +322,8 @@ const MESSAGES: &[(&str, &str)] = &[
     ("'{}' tipi için impl yazılamaz", "cannot write an impl for type '{}'"),
     ("trait metotlarına 'pub' yazılmaz; trait'in kendisi kadar görünürler", "'pub' is not allowed on trait methods; they are as visible as the trait itself"),
     ("boş tuple '()' tipi yok; değer döndürmeyen fonksiyonlarda dönüş tipini yazmayın", "there is no empty tuple type '()'; leave out the return type of functions that return nothing"),
-    ("trait metotları kendi tip parametrelerini alamaz", "trait methods cannot have their own type parameters"),
+    ("'where' içinde bilinmeyen tip parametresi '{}'", "unknown type parameter '{}' in 'where'"),
+    ("bilinmeyen tip parametresi '{}'", "unknown type parameter '{}'"),
     ("'self' yalnızca impl bloklarındaki metotlarda kullanılabilir", "'self' can only be used in methods inside impl blocks"),
     ("'self' ilk parametre olmalı", "'self' must be the first parameter"),
     (

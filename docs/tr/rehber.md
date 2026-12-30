@@ -1387,6 +1387,44 @@ hata: 'T' tipinin 'alan' adında bir metodu yok; trait sınırı ekleyin: T: Sek
 
 `==` ve `!=` her tipte yapısal olarak çalışır; bunlar için sınır gerekmez. `print`, `to_str` ve `"{x}"` de her tipte kullanılabilir.
 
+Sınırlar uzadığında imzayı okunur tutmak için onları `where` yan tümcesine taşıyabilirsiniz. `where`, dönüş tipinden sonra (impl'lerde trait ve tip adından sonra) gövdenin `{`'sinden önce gelir ve `<...>` içindeki sınırlarla birleşir:
+
+```alang
+fn ozetle<K, V>(k: K, v: V) -> str
+where
+    K: Ord,
+    V: Show,
+{
+    return to_str(k) + " = " + v.show();
+}
+
+struct Ad {
+    s: str,
+}
+
+impl Show for Ad {
+    fn show(self) -> str {
+        return self.s;
+    }
+}
+
+struct Kutu<T> {
+    v: T,
+}
+
+impl<T> Show for Kutu<T> where T: Show {
+    fn show(self) -> str {
+        return "Kutu(" + self.v.show() + ")";
+    }
+}
+
+fn main() {
+    print(ozetle(1, Kutu { v: Ad { s: "a" } }));   // 1 = Kutu(a)
+}
+```
+
+`where` bir anahtar kelime değildir; değişken adı olarak da kullanılabilir.
+
 ### Hazır trait'ler: Ord ve Show
 
 Prelude iki trait tanımlar:

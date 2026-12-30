@@ -63,7 +63,7 @@ enum Ad<T, ...> { Varyant, Varyant(tip, ...), ... }
 impl<T, ...> Ad<T, ...> { fn ... }
 trait Ad<T, ...>: ÜstTrait + ... { fn metot(self, ...) -> tip; fn varsayilan(self) { ... } ... }
 impl<T: Sınır, ...> Trait for Tip { fn ... }
-fn ad<T: Sınır + Sınır, ...>(param: tip, inout param: tip, ...) -> dönüş_tipi { ... }
+fn ad<T: Sınır + Sınır, ...>(param: tip, inout param: tip, ...) -> dönüş_tipi [where T: Sınır, ...] { ... }
 extern fn ad(param: tip, ...) -> dönüş_tipi;
 extern include "dosya.c";   extern object "dosya.c" "bayraklar";   extern lib "ad";
 ```
@@ -193,7 +193,7 @@ Tamsayı işlemlerinde taşma, sıfıra bölme ve `-INT_MIN` panik üretir; işa
 
 - Tip parametreleri `<...>` içinde yazılır: `fn f<T>`, `struct S<T>`, `enum E<T>`, `impl<T> S<T>`.
 - Çağrılarda tip argümanları açıkça yazılmaz; argüman tiplerinden ve beklenen tipten (tip notu, parametre tipi, dönüş tipi) **çıkarılır**. Çıkarılamazsa derleyici tip notu ister.
-- Tip parametrelerine trait sınırı konabilir: `fn f<T: Ord + Show>`, `impl<T: Show> Show for Kutu<T>`. Struct ve enum parametrelerinde sınır yazılmaz.
+- Tip parametrelerine trait sınırı konabilir: `fn f<T: Ord + Show>`, `impl<T: Show> Show for Kutu<T>`. Sınırlar ayrıca dönüş tipinden (impl'de başlıktan) sonra, gövdeden önce bir `where` yan tümcesiyle yazılabilir: `fn f<T>(x: T) -> T where T: Ord + Show { ... }`; `<...>` içindekilerle birleşir, sonda virgül olabilir. `where` bağlamsal bir kelimedir, ayrılmış değildir. Struct ve enum parametrelerinde sınır yazılmaz.
 - Generic gövdeler iki kez denetlenir: önce **soyut** olarak (tip parametreleri bilinmeyen tipler olarak; yalnızca sınırların sağladığı metotlar ve her tipte geçerli işlemler kullanılabilir: `==`, `!=`, `print`, `to_str`, `hash`, yerleştirme), sonra her somut tip kombinasyonu için. Her kombinasyon için ayrı bir kopya üretilir (monomorfizasyon); çalışma zamanı maliyeti yoktur.
 - Çağrı yerinde somut tiplerin sınırları sağlayıp sağlamadığı denetlenir.
 

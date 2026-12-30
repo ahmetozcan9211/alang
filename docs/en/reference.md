@@ -63,7 +63,7 @@ enum Name<T, ...> { Variant, Variant(type, ...), ... }
 impl<T, ...> Name<T, ...> { fn ... }
 trait Name<T, ...>: SuperTrait + ... { fn method(self, ...) -> type; fn default_method(self) { ... } ... }
 impl<T: Bound, ...> Trait for Type { fn ... }
-fn name<T: Bound + Bound, ...>(param: type, inout param: type, ...) -> return_type { ... }
+fn name<T: Bound + Bound, ...>(param: type, inout param: type, ...) -> return_type [where T: Bound, ...] { ... }
 extern fn name(param: type, ...) -> return_type;
 extern include "file.c";   extern object "file.c" "flags";   extern lib "name";
 ```
@@ -193,7 +193,7 @@ Integer overflow, division by zero and `-INT_MIN` panic; going below zero in an 
 
 - Type parameters are written in `<...>`: `fn f<T>`, `struct S<T>`, `enum E<T>`, `impl<T> S<T>`.
 - Type arguments are never written at call sites. They're **inferred** from the argument types and from the expected type (an annotation, a parameter type or the return type). If they can't be inferred, the compiler asks for an annotation.
-- Type parameters can have trait bounds: `fn f<T: Ord + Show>`, `impl<T: Show> Show for Box<T>`. Struct and enum parameters take no bounds.
+- Type parameters can have trait bounds: `fn f<T: Ord + Show>`, `impl<T: Show> Show for Box<T>`. Bounds can also be written in a `where` clause after the return type (after the header in an impl) and before the body: `fn f<T>(x: T) -> T where T: Ord + Show { ... }`; they merge with those inside `<...>`, and a trailing comma is allowed. `where` is a contextual word, not reserved. Struct and enum parameters take no bounds.
 - Generic bodies are checked twice: first **abstractly** (type parameters are treated as unknown types; only the methods their bounds provide and the operations valid on every type can be used: `==`, `!=`, `print`, `to_str`, `hash`, interpolation), then for each concrete combination of types. A separate copy is produced for each combination (monomorphization), so there is no runtime cost.
 - At the call site, the compiler checks that the concrete types satisfy the bounds.
 

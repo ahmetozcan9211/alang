@@ -252,6 +252,34 @@ impl Parser {
         Ok((names, bounds))
     }
 
+    /// `where T: A + B, U: C` (bağlamsal sözcük; dönüş tipinden ya da impl başlığından sonra).
+    /// Sınırlar `bounds`'a eklenir; `tps` dışındaki adlar hatadır.
+    fn where_clause(&mut self, tps: &[String], bounds: &mut Vec<(String, Vec<String>)>) -> Result<(), Error> {
+        if !matches!(self.peek(), Tok::Ident(w) if w == "where") {
+            return Ok(());
+        }
+        self.advance();
+        loop {
+            let (name, span) = self.ident("tip parametresi")?;
+            if !tps.contains(&name) {
+                return Err(Error::new(format!("'where' içinde bilinmeyen tip parametresi '{}'", name), span));
+            }
+            self.expect(Tok::Colon)?;
+            let mut bs = vec![self.trait_ref("trait adı")?];
+            while self.eat(&Tok::Plus) {
+                bs.push(self.trait_ref("trait adı")?);
+            }
+            match bounds.iter_mut().find(|(n, _)| *n == name) {
+                Some((_, v)) => v.extend(bs),
+                None => bounds.push((name, bs)),
+            }
+            if !self.eat(&Tok::Comma) || matches!(self.peek(), Tok::LBrace | Tok::Semi) {
+                break;
+            }
+        }
+        Ok(())
+    }
+
     /// Sınır alamayan tip parametreleri (struct ve enum).
     fn tparams(&mut self) -> Result<Vec<String>, Error> {
         let span = self.span();
@@ -322,7 +350,7 @@ impl Parser {
 
     fn impl_block(&mut self) -> Result<ImplItem, Error> {
         let span = self.expect(Tok::Impl)?;
-        let (tps, bounds) = self.tparams_bounded()?;
+        let (tps, mut bounds) = self.tparams_bounded()?;
         let tspan = self.span();
         let first = self.ty()?;
         let (trait_name, self_ty) = if self.eat(&Tok::For) {
@@ -337,6 +365,7 @@ impl Parser {
         let Some(head) = self_ty.head() else {
             return Err(Error::new(format!("'{}' tipi için impl yazılamaz", self_ty), tspan));
         };
+        self.where_clause(&tps, &mut bounds)?;
         self.expect(Tok::LBrace)?;
         let mut fs = vec![];
         while !self.eat(&Tok::RBrace) {
@@ -412,7 +441,7 @@ impl Parser {
     ) -> Result<(FnDef, bool), Error> {
         self.expect(Tok::Fn)?;
         let (name, span) = self.ident("fonksiyon adı")?;
-        let (own_tps, own_bounds) = self.tparams_bounded()?;
+        let (own_tps, mut own_bounds) = self.tparams_bounded()?;
         self.expect(Tok::LParen)?;
         let mut params: Vec<Param> = vec![];
         while !self.check(&Tok::RParen) {
@@ -437,6 +466,8 @@ impl Parser {
         }
         self.expect(Tok::RParen)?;
         let ret = if self.eat(&Tok::Arrow) { self.ty()? } else { Type::Void };
+        let all_tps: Vec<String> = own_tps.iter().chain(imp.map(|i| i.2).unwrap_or(&[])).cloned().collect();
+        self.where_clause(&all_tps, &mut own_bounds)?;
         let (body, has_body) = if in_trait && self.eat(&Tok::Semi) { (vec![], false) } else { (self.block()?, true) };
         let (name, tparams, bounds) = match imp {
             Some((_, _, _, _)) if in_trait => (name, own_tps, own_bounds),

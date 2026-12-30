@@ -32,6 +32,8 @@ struct Scan {
 pub fn format(src: &str) -> String {
     let mut sc = Scan { carry: Carry::Code, open: vec![], line: 0, interp: vec![] };
     let mut out: Vec<String> = vec![];
+    // çok satırlı `where` yan tümcesindeyiz: `{` gelene kadar bir düzey içeride
+    let mut in_where = false;
     for (ln, raw) in src.lines().enumerate() {
         sc.line = ln;
         let raw = raw.strip_suffix('\r').unwrap_or(raw);
@@ -60,7 +62,15 @@ pub fn format(src: &str) -> String {
                 level += 1;
             }
         }
-        let level = level + cont as i32;
+        if body.starts_with('{') {
+            in_where = false;
+        }
+        let level = level + cont as i32 + in_where as i32;
+        if body.ends_with('{') || body.ends_with(';') {
+            in_where = false;
+        } else if body == "where" || body.ends_with(" where") {
+            in_where = true;
+        }
         out.push(format!("{}{}", "    ".repeat(level as usize), body));
         scan_line(&body, &mut sc);
     }
@@ -349,5 +359,13 @@ mod tests {
         let src = "fn main() {\n    let b = P { x: 1,..a };\n    let c = P {..a };\n    let d = P { x,  y };\n}\n";
         let want = "fn main() {\n    let b = P { x: 1, ..a };\n    let c = P { ..a };\n    let d = P { x, y };\n}\n";
         assert_eq!(format(src), want);
+    }
+
+    #[test]
+    fn where_yan_tumcesi() {
+        let src = "fn f<T>(x: T) -> T\nwhere\nT: Ord,\n{\nreturn x;\n}\n";
+        let want = "fn f<T>(x: T) -> T\nwhere\n    T: Ord,\n{\n    return x;\n}\n";
+        assert_eq!(format(src), want);
+        assert_eq!(format(want), want);
     }
 }
