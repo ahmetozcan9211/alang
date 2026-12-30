@@ -373,6 +373,23 @@ fn main() {
 }
 ```
 
+Satır ve sözcük işleme için de hazır metotlar vardır:
+
+```alang
+fn main() {
+    let metin = "ad: Ada\nyaş: 36\n";
+    for satir in metin.lines() {
+        if let Some((k, v)) = satir.split_once(": ") {
+            print("{k} = {v}");
+        }
+    }
+    print("  bir  iki üç ".split_whitespace());  // ["bir", "iki", "üç"]
+    print("rapor.txt".strip_suffix(".txt"));     // Some("rapor")
+    print("a/b/c".rfind("/"));                   // Some(3)
+    print("çiğ".char_count());                   // 3 (len() 5 bayt)
+}
+```
+
 Metinler hakkında bilmeniz gerekenler:
 
 - `len()` ve `substr()` **bayt** tabanlıdır. Türkçe karakterler UTF-8'de 2 bayt yer kaplar. Karakter karakter çalışmak için `chars()` kullanın.

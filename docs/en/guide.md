@@ -375,6 +375,23 @@ fn main() {
 }
 ```
 
+There are ready-made methods for working with lines and words too:
+
+```alang
+fn main() {
+    let text = "name: Ada\nage: 36\n";
+    for line in text.lines() {
+        if let Some((k, v)) = line.split_once(": ") {
+            print("{k} = {v}");
+        }
+    }
+    print("  one  two three ".split_whitespace());  // ["one", "two", "three"]
+    print("report.txt".strip_suffix(".txt"));       // Some("report")
+    print("a/b/c".rfind("/"));                      // Some(3)
+    print("çiğ".char_count());                      // 3 (len() is 5 bytes)
+}
+```
+
 Things to know about strings:
 
 - `len()` and `substr()` work with **byte** positions. Non-ASCII characters take more than one byte in UTF-8. Use `chars()` to work character by character.

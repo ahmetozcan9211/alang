@@ -294,6 +294,15 @@ Methods use byte positions; `chars()` splits into UTF-8 characters. Case convers
 | `replace(old, new)` | `str`: every occurrence replaced |
 | `repeat(n)` | `str` |
 | `byte(i)` | `int`: the byte at position i (0–255) |
+| `is_empty()` | `bool` |
+| `trim_start()`, `trim_end()` | `str`: whitespace removed from one end |
+| `lines()` | `[str]`: lines split on `\n` or `\r\n` (a trailing newline adds no empty line) |
+| `split_whitespace()` | `[str]`: words separated by any run of whitespace |
+| `rfind(s)` | `Option<int>`: last occurrence |
+| `strip_prefix(p)`, `strip_suffix(p)` | `Option<str>`: the rest, if the text starts/ends with `p` |
+| `split_once(sep)` | `Option<(str, str)>`: the parts before and after the first `sep` |
+| `count(s)` | `int`: non-overlapping occurrences |
+| `char_count()` | `int`: UTF-8 characters (`len()` counts bytes) |
 
 ### [T] methods
 

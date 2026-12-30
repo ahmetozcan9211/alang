@@ -294,6 +294,15 @@ Metotlar bayt indeksleriyle çalışır; `chars()` UTF-8 karakterlerine böler. 
 | `replace(eski, yeni)` | `str`: tüm geçişler değiştirilir |
 | `repeat(n)` | `str` |
 | `byte(i)` | `int`: i konumundaki bayt (0–255) |
+| `is_empty()` | `bool` |
+| `trim_start()`, `trim_end()` | `str`: yalnızca baştaki / sondaki boşluklar silinir |
+| `lines()` | `[str]`: `\n` ya da `\r\n` ile ayrılmış satırlar (sondaki satır sonu boş satır eklemez) |
+| `split_whitespace()` | `[str]`: art arda boşluklarla ayrılmış sözcükler |
+| `rfind(s)` | `Option<int>`: son geçtiği yer |
+| `strip_prefix(p)`, `strip_suffix(p)` | `Option<str>`: metin `p` ile başlıyor / bitiyorsa geri kalanı |
+| `split_once(sep)` | `Option<(str, str)>`: ilk `sep`'ten öncesi ve sonrası |
+| `count(s)` | `int`: çakışmadan kaç kez geçtiği |
+| `char_count()` | `int`: UTF-8 karakter sayısı (`len()` bayt sayar) |
 
 ### [T] metotları
 

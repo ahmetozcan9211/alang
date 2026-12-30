@@ -1,0 +1,19 @@
+true
+[ab c  ]
+[  ab c]
+["a", "b", "c"]
+["tek"]
+[]
+["bir", "iki", "üç", "dört"]
+Some(3)
+None
+Some("1.2")
+None
+Some("dosya")
+Some(("ad", "Ada=x"))
+None
+2
+1
+3
+6
+renk -> mavi

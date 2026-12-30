@@ -774,6 +774,121 @@ impl Add for float {
     }
 }
 
+// ---- metin metotları (alang ile yazılmış olanlar) ----
+
+fn __bosluk_mu(b: int) -> bool {
+    return b == 32 || b == 9 || b == 10 || b == 13 || b == 11 || b == 12;
+}
+
+impl str {
+    // Boş metin mi?
+    fn is_empty(self) -> bool {
+        return self.len() == 0;
+    }
+
+    // Baştaki boşluklar silinmiş hali.
+    fn trim_start(self) -> str {
+        var i = 0;
+        while i < self.len() && __bosluk_mu(self.byte(i)) {
+            i += 1;
+        }
+        return self.substr(i, self.len());
+    }
+
+    // Sondaki boşluklar silinmiş hali.
+    fn trim_end(self) -> str {
+        var j = self.len();
+        while j > 0 && __bosluk_mu(self.byte(j - 1)) {
+            j -= 1;
+        }
+        return self.substr(0, j);
+    }
+
+    // Satırlar ("\n" ya da "\r\n" ile ayrılmış; sondaki boş satır sayılmaz).
+    fn lines(self) -> [str] {
+        var out: [str] = [];
+        if self.len() == 0 {
+            return out;
+        }
+        for l in self.split("\n") {
+            out.push(if l.ends_with("\r") { l.substr(0, l.len() - 1) } else { l });
+        }
+        if self.ends_with("\n") {
+            let _son = out.pop();
+        }
+        return out;
+    }
+
+    // Boşluklarla ayrılmış sözcükler (art arda boşluklar tek ayraç sayılır).
+    fn split_whitespace(self) -> [str] {
+        var out: [str] = [];
+        var bas = -1;
+        var i = 0;
+        while i <= self.len() {
+            let ayrac = i == self.len() || __bosluk_mu(self.byte(i));
+            if ayrac && bas >= 0 {
+                out.push(self.substr(bas, i));
+                bas = -1;
+            } else if !ayrac && bas < 0 {
+                bas = i;
+            }
+            i += 1;
+        }
+        return out;
+    }
+
+    // s'nin son geçtiği konum.
+    fn rfind(self, s: str) -> Option<int> {
+        var i = self.len() - s.len();
+        while i >= 0 {
+            if self.substr(i, i + s.len()) == s {
+                return Some(i);
+            }
+            i -= 1;
+        }
+        return None;
+    }
+
+    // p ile başlıyorsa geri kalanı.
+    fn strip_prefix(self, p: str) -> Option<str> {
+        return if self.starts_with(p) { Some(self.substr(p.len(), self.len())) } else { None };
+    }
+
+    // p ile bitiyorsa baştaki kısım.
+    fn strip_suffix(self, p: str) -> Option<str> {
+        return if self.ends_with(p) { Some(self.substr(0, self.len() - p.len())) } else { None };
+    }
+
+    // İlk sep'ten öncesi ve sonrası: "ad=Ada".split_once("=") == Some(("ad", "Ada"))
+    fn split_once(self, sep: str) -> Option<(str, str)> {
+        return match self.find(sep) {
+            Some(i) => Some((self.substr(0, i), self.substr(i + sep.len(), self.len()))),
+            None => None,
+        };
+    }
+
+    // s'nin kaç kez geçtiği (çakışmayan).
+    fn count(self, s: str) -> int {
+        if s.len() == 0 {
+            return 0;
+        }
+        return self.split(s).len() - 1;
+    }
+
+    // UTF-8 karakter sayısı (len() bayt sayısıdır).
+    fn char_count(self) -> int {
+        var n = 0;
+        var i = 0;
+        while i < self.len() {
+            if self.byte(i) & 192 != 128 {
+                n += 1;
+            }
+            i += 1;
+        }
+        return n;
+    }
+}
+
 impl Add for str {
     fn add(self, other: str) -> str {
         return self + other;
