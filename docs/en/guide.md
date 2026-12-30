@@ -1238,6 +1238,48 @@ fn main() {
 
 `Show` is used inside nested values too: when a `[Version]` or an `Option<Version>` is printed, each element is shown with its own `show` method. Types that don't implement `Show` use the default form (`Version { major: 1, minor: 2 }`).
 
+### Operator overloading
+
+The operators `+`, `-`, `*`, `/`, `%` and unary `-` can be defined for your own types. Implement the prelude traits `Add`, `Sub`, `Mul`, `Div`, `Rem` and `Neg`; `a + b` becomes `a.add(b)` and `-a` becomes `a.neg()`:
+
+```alang
+struct Vec2 {
+    x: float,
+    y: float,
+}
+
+impl Add for Vec2 {
+    fn add(self, o: Vec2) -> Vec2 {
+        return Vec2 { x: self.x + o.x, y: self.y + o.y };
+    }
+}
+
+impl Neg for Vec2 {
+    fn neg(self) -> Vec2 {
+        return Vec2 { x: -self.x, y: -self.y };
+    }
+}
+
+fn total<T: Add>(xs: [T], start: T) -> T {
+    var s = start;
+    for x in xs {
+        s += x;              // s = s.add(x)
+    }
+    return s;
+}
+
+fn main() {
+    let a = Vec2 { x: 1.0, y: 2.0 };
+    var b = a + a;
+    b += -a;
+    print("{b.x} {b.y}");                // 1.0 2.0
+    print(total([1, 2, 3], 0));          // 6: int implements Add too
+    print(total(["a", "b"], ">"));       // >ab
+}
+```
+
+The number types (`int`, `i8`…`u64`, `float`) implement all of these traits and `str` implements `Add`, so a bound such as `T: Add` lets one generic function work for numbers and your own types alike. Compound assignments such as `+=` and `-=` use the same methods. Both operands must have the same type, and so does the result.
+
 ### Self and static methods
 
 Inside a trait, `Self` stands for the type that implements it. Methods that don't take `self` are **static**; in generic code they are called as `T::method()`. You can also implement traits for the built-in types (`int`, `float`, `bool`, `str`, `[T]`):

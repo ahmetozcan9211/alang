@@ -225,6 +225,338 @@ impl Ord for str {
     }
 }
 
+// Operatör trait'leri: bunları uygulayan tipler için a + b => a.add(b), a - b => a.sub(b),
+// a * b => a.mul(b), a / b => a.div(b), a % b => a.rem(b), -a => a.neg().
+trait Add {
+    fn add(self, other: Self) -> Self;
+}
+
+trait Sub {
+    fn sub(self, other: Self) -> Self;
+}
+
+trait Mul {
+    fn mul(self, other: Self) -> Self;
+}
+
+trait Div {
+    fn div(self, other: Self) -> Self;
+}
+
+trait Rem {
+    fn rem(self, other: Self) -> Self;
+}
+
+trait Neg {
+    fn neg(self) -> Self;
+}
+
+impl Add for int {
+    fn add(self, other: int) -> int {
+        return self + other;
+    }
+}
+
+impl Add for i8 {
+    fn add(self, other: i8) -> i8 {
+        return self + other;
+    }
+}
+
+impl Add for i16 {
+    fn add(self, other: i16) -> i16 {
+        return self + other;
+    }
+}
+
+impl Add for i32 {
+    fn add(self, other: i32) -> i32 {
+        return self + other;
+    }
+}
+
+impl Add for u8 {
+    fn add(self, other: u8) -> u8 {
+        return self + other;
+    }
+}
+
+impl Add for u16 {
+    fn add(self, other: u16) -> u16 {
+        return self + other;
+    }
+}
+
+impl Add for u32 {
+    fn add(self, other: u32) -> u32 {
+        return self + other;
+    }
+}
+
+impl Add for u64 {
+    fn add(self, other: u64) -> u64 {
+        return self + other;
+    }
+}
+
+impl Add for float {
+    fn add(self, other: float) -> float {
+        return self + other;
+    }
+}
+
+impl Add for str {
+    fn add(self, other: str) -> str {
+        return self + other;
+    }
+}
+
+impl Sub for int {
+    fn sub(self, other: int) -> int {
+        return self - other;
+    }
+}
+
+impl Sub for i8 {
+    fn sub(self, other: i8) -> i8 {
+        return self - other;
+    }
+}
+
+impl Sub for i16 {
+    fn sub(self, other: i16) -> i16 {
+        return self - other;
+    }
+}
+
+impl Sub for i32 {
+    fn sub(self, other: i32) -> i32 {
+        return self - other;
+    }
+}
+
+impl Sub for u8 {
+    fn sub(self, other: u8) -> u8 {
+        return self - other;
+    }
+}
+
+impl Sub for u16 {
+    fn sub(self, other: u16) -> u16 {
+        return self - other;
+    }
+}
+
+impl Sub for u32 {
+    fn sub(self, other: u32) -> u32 {
+        return self - other;
+    }
+}
+
+impl Sub for u64 {
+    fn sub(self, other: u64) -> u64 {
+        return self - other;
+    }
+}
+
+impl Sub for float {
+    fn sub(self, other: float) -> float {
+        return self - other;
+    }
+}
+
+impl Mul for int {
+    fn mul(self, other: int) -> int {
+        return self * other;
+    }
+}
+
+impl Mul for i8 {
+    fn mul(self, other: i8) -> i8 {
+        return self * other;
+    }
+}
+
+impl Mul for i16 {
+    fn mul(self, other: i16) -> i16 {
+        return self * other;
+    }
+}
+
+impl Mul for i32 {
+    fn mul(self, other: i32) -> i32 {
+        return self * other;
+    }
+}
+
+impl Mul for u8 {
+    fn mul(self, other: u8) -> u8 {
+        return self * other;
+    }
+}
+
+impl Mul for u16 {
+    fn mul(self, other: u16) -> u16 {
+        return self * other;
+    }
+}
+
+impl Mul for u32 {
+    fn mul(self, other: u32) -> u32 {
+        return self * other;
+    }
+}
+
+impl Mul for u64 {
+    fn mul(self, other: u64) -> u64 {
+        return self * other;
+    }
+}
+
+impl Mul for float {
+    fn mul(self, other: float) -> float {
+        return self * other;
+    }
+}
+
+impl Div for int {
+    fn div(self, other: int) -> int {
+        return self / other;
+    }
+}
+
+impl Div for i8 {
+    fn div(self, other: i8) -> i8 {
+        return self / other;
+    }
+}
+
+impl Div for i16 {
+    fn div(self, other: i16) -> i16 {
+        return self / other;
+    }
+}
+
+impl Div for i32 {
+    fn div(self, other: i32) -> i32 {
+        return self / other;
+    }
+}
+
+impl Div for u8 {
+    fn div(self, other: u8) -> u8 {
+        return self / other;
+    }
+}
+
+impl Div for u16 {
+    fn div(self, other: u16) -> u16 {
+        return self / other;
+    }
+}
+
+impl Div for u32 {
+    fn div(self, other: u32) -> u32 {
+        return self / other;
+    }
+}
+
+impl Div for u64 {
+    fn div(self, other: u64) -> u64 {
+        return self / other;
+    }
+}
+
+impl Div for float {
+    fn div(self, other: float) -> float {
+        return self / other;
+    }
+}
+
+impl Rem for int {
+    fn rem(self, other: int) -> int {
+        return self % other;
+    }
+}
+
+impl Rem for i8 {
+    fn rem(self, other: i8) -> i8 {
+        return self % other;
+    }
+}
+
+impl Rem for i16 {
+    fn rem(self, other: i16) -> i16 {
+        return self % other;
+    }
+}
+
+impl Rem for i32 {
+    fn rem(self, other: i32) -> i32 {
+        return self % other;
+    }
+}
+
+impl Rem for u8 {
+    fn rem(self, other: u8) -> u8 {
+        return self % other;
+    }
+}
+
+impl Rem for u16 {
+    fn rem(self, other: u16) -> u16 {
+        return self % other;
+    }
+}
+
+impl Rem for u32 {
+    fn rem(self, other: u32) -> u32 {
+        return self % other;
+    }
+}
+
+impl Rem for u64 {
+    fn rem(self, other: u64) -> u64 {
+        return self % other;
+    }
+}
+
+impl Rem for float {
+    fn rem(self, other: float) -> float {
+        return self % other;
+    }
+}
+
+impl Neg for int {
+    fn neg(self) -> int {
+        return -self;
+    }
+}
+
+impl Neg for i8 {
+    fn neg(self) -> i8 {
+        return -self;
+    }
+}
+
+impl Neg for i16 {
+    fn neg(self) -> i16 {
+        return -self;
+    }
+}
+
+impl Neg for i32 {
+    fn neg(self) -> i32 {
+        return -self;
+    }
+}
+
+impl Neg for float {
+    fn neg(self) -> float {
+        return -self;
+    }
+}
+
 // Metin gösterimi. Show uygulayan bir tip print, to_str ve "{x}" ile kendi gösterimiyle yazılır.
 trait Show {
     fn show(self) -> str;

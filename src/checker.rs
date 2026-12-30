@@ -1397,6 +1397,12 @@ impl Checker {
     }
 
     /// `ty` tipi `tr` trait'ini uyguluyor mu?
+    /// İşleç, kullanıcı tipi için bir operatör trait'ine mi gidiyor? (yerleşik tipler doğrudan)
+    fn user_op(&self, ty: &Type, tr: &str) -> bool {
+        !matches!(ty, Type::Int | Type::IntN(_) | Type::Float | Type::Str | Type::Bool | Type::Array(_) | Type::Void | Type::Unknown)
+            && self.implements(ty, tr, 0)
+    }
+
     fn implements(&self, ty: &Type, tr: &str, depth: usize) -> bool {
         if depth > 32 {
             return false;
@@ -1796,7 +1802,16 @@ impl Checker {
                 self.declare(name, VarInfo { ty: vt, mutable: *mutable, def: Span::default() }, *span)?;
             }
             Stmt::Assign { target, op, value, span } => {
+                let orig = op.map(|_| target.clone());
                 let (tt, root, m) = self.place(target)?;
+                if let (Some(o), Some(orig)) = (*op, orig) {
+                    if op_trait(o).is_some_and(|(tr, _)| self.user_op(&tt, tr)) {
+                        // a += b  =>  a = a + b  (a.add(b))
+                        let v = std::mem::replace(value, Expr::new(ExprKind::Int(0), *span));
+                        *value = Expr::new(ExprKind::Binary(o, Box::new(orig), Box::new(v)), *span);
+                        *op = None;
+                    }
+                }
                 if !m {
                     return err(
                         self.immutable_msg(&root, "değiştirmek için 'var' ile tanımlayın (parametreler için 'inout')"),
@@ -2263,6 +2278,13 @@ impl Checker {
                 msg.push_str(" (dönüştürmek için to_int / to_float kullanın)");
             }
             msg.push_str(&int_hint(lt, rt));
+            if let Some((tr, m)) = op_trait(op) {
+                if lt == rt && matches!(lt, Type::Param(_)) {
+                    msg.push_str(&format!(" (tip parametresine sınır ekleyin: {}: {})", lt, tr));
+                } else if lt == rt && matches!(lt, Type::Named(..)) {
+                    msg.push_str(&format!(" ('{}' için {} trait'ini uygulayın: impl {} for {} {{ fn {}(self, other: {}) -> {} {{ ... }} }})", lt, tr, tr, lt, m, lt, lt));
+                }
+            }
             Err(Error::new(msg, span))
         };
         let same_w = matches!((lt, rt), (Type::IntN(a), Type::IntN(b)) if a == b);
@@ -2536,10 +2558,20 @@ impl Checker {
                     }
                 }
                 let t = self.expr(x, expected)?;
+                if self.user_op(&t, "Neg") {
+                    // -a  =>  a.neg()
+                    let inner = std::mem::replace(&mut **x, Expr::new(ExprKind::Int(0), span));
+                    e.kind = ExprKind::Call { callee: Callee::Method(Box::new(inner), "neg".into()), args: vec![], parens: true };
+                    return self.expr(e, expected);
+                }
                 match t {
                     Type::Int | Type::Float => {}
                     Type::IntN(w) if w.signed() => {}
                     Type::IntN(w) => return err(format!("'-' işlemi işaretsiz '{}' tipine uygulanamaz", w.name()), span),
+                    Type::Named(..) => {
+                        return err(format!("'-' işlemi '{}' tipine uygulanamaz ('{}' için Neg trait'ini uygulayın: impl Neg for {} {{ fn neg(self) -> {} {{ ... }} }})", t, t, t, t), span)
+                    }
+                    Type::Param(_) => return err(format!("'-' işlemi '{}' tipine uygulanamaz (tip parametresine sınır ekleyin: {}: Neg)", t, t), span),
                     _ => return err(format!("'-' işlemi '{}' tipine uygulanamaz", t), span),
                 }
                 t
@@ -2591,6 +2623,20 @@ impl Checker {
                     **l = call;
                     **r = zero;
                     return Ok(Type::Bool);
+                }
+                if let Some((tr, m)) = op_trait(op) {
+                    if self.user_op(&lt, tr) {
+                        // a + b  =>  a.add(b)
+                        let lhs = std::mem::replace(&mut **l, Expr::new(ExprKind::Int(0), span));
+                        let rhs = std::mem::replace(&mut **r, Expr::new(ExprKind::Int(0), span));
+                        let rspan = rhs.span;
+                        e.kind = ExprKind::Call {
+                            callee: Callee::Method(Box::new(lhs), m.into()),
+                            args: vec![Arg { inout: false, expr: rhs, span: rspan }],
+                            parens: true,
+                        };
+                        return self.expr(e, expected);
+                    }
                 }
                 let rt = self.expr(r, Some(&lt))?;
                 self.binop_type(op, &lt, &rt, span)?
@@ -3594,4 +3640,16 @@ impl Pat {
             PatKind::Tuple(subs) => Pat::Ctor(Ctor::Tuple, subs.iter().map(Pat::of).collect()),
         }
     }
+}
+
+/// Aritmetik işlecin trait'i ve metodu.
+fn op_trait(op: BinOp) -> Option<(&'static str, &'static str)> {
+    Some(match op {
+        BinOp::Add => ("Add", "add"),
+        BinOp::Sub => ("Sub", "sub"),
+        BinOp::Mul => ("Mul", "mul"),
+        BinOp::Div => ("Div", "div"),
+        BinOp::Mod => ("Rem", "rem"),
+        _ => return None,
+    })
 }

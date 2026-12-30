@@ -1233,6 +1233,48 @@ fn main() {
 
 `Show` iç içe değerlerde de kullanılır: `[Surum]` ya da `Option<Surum>` yazdırılırken her eleman kendi `show` metoduyla gösterilir. `Show` uygulamayan tipler varsayılan gösterimle yazılır (`Surum { ana: 1, alt: 2 }`).
 
+### İşleç aşırı yükleme
+
+`+`, `-`, `*`, `/`, `%` ve tekli `-` işleçleri kendi tipleriniz için tanımlanabilir. Bunun için prelude'daki `Add`, `Sub`, `Mul`, `Div`, `Rem` ve `Neg` trait'lerini uygulayın; `a + b` ifadesi `a.add(b)`, `-a` ise `a.neg()` olur:
+
+```alang
+struct Vek {
+    x: float,
+    y: float,
+}
+
+impl Add for Vek {
+    fn add(self, o: Vek) -> Vek {
+        return Vek { x: self.x + o.x, y: self.y + o.y };
+    }
+}
+
+impl Neg for Vek {
+    fn neg(self) -> Vek {
+        return Vek { x: -self.x, y: -self.y };
+    }
+}
+
+fn topla<T: Add>(xs: [T], bas: T) -> T {
+    var s = bas;
+    for x in xs {
+        s += x;              // s = s.add(x)
+    }
+    return s;
+}
+
+fn main() {
+    let a = Vek { x: 1.0, y: 2.0 };
+    var b = a + a;
+    b += -a;
+    print("{b.x} {b.y}");                // 1.0 2.0
+    print(topla([1, 2, 3], 0));          // 6: int de Add uygular
+    print(topla(["a", "b"], ">"));       // >ab
+}
+```
+
+Sayı tipleri (`int`, `i8`…`u64`, `float`) bu trait'lerin hepsini, `str` ise `Add`'i uygular; bu sayede `T: Add` gibi sınırlarla sayılar ve kendi tipleriniz için tek bir generic fonksiyon yazılabilir. `+=`, `-=` gibi bileşik atamalar da aynı metotları kullanır. İki işlenen aynı tipte olmalıdır, sonuç da o tiptedir.
+
 ### Self ve statik metotlar
 
 Trait içinde `Self`, trait'i uygulayan tipin yerine geçer. `self` almayan metotlar **statiktir**; generic kodda `T::metot()` biçiminde çağrılır. Trait'leri yerleşik tipler (`int`, `float`, `bool`, `str`, `[T]`) için de uygulayabilirsiniz:

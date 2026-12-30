@@ -49,7 +49,7 @@ Metin kaçış dizileri: `\n` `\t` `\r` `\0` `\\` `\"`, `\xHH` (en fazla `7F` ol
 
 Tüm tipler **değer semantiğine** sahiptir: atama, parametre geçirme ve değer döndürme mantıksal olarak kopyalar. Örtük tip dönüşümü yoktur.
 
-**Eşitlik (`==`, `!=`)** her tipte tanımlıdır ve yapısal karşılaştırma yapar. Fonksiyon tipleri karşılaştırılamaz. **Sıralama (`<`, `<=`, `>`, `>=`)** `int`, `float`, `str` ve `Ord` trait'ini uygulayan tipler için tanımlıdır; kullanıcı tiplerinde `a < b` ifadesi `a.cmp(b) < 0` anlamına gelir.
+**Eşitlik (`==`, `!=`)** her tipte tanımlıdır ve yapısal karşılaştırma yapar. Fonksiyon tipleri karşılaştırılamaz. **Sıralama (`<`, `<=`, `>`, `>=`)** `int`, `float`, `str` ve `Ord` trait'ini uygulayan tipler için tanımlıdır; kullanıcı tiplerinde `a < b` ifadesi `a.cmp(b) < 0` anlamına gelir. **Aritmetik işleçler** kullanıcı tipleri için `Add`, `Sub`, `Mul`, `Div`, `Rem` ve `Neg` trait'leriyle tanımlanabilir (`a + b` → `a.add(b)`).
 
 **Metne çevirme:** her değer `print`, `to_str` ve metin yerleştirme ile yazdırılabilir. Struct'lar `Ad { alan: değer }`, enum'lar `Varyant(değer)`, diziler `[a, b]` biçiminde gösterilir; iç içe metinler tırnaklı yazılır. `Show` trait'ini uygulayan tiplerin gösterimi `show()` metodundan gelir (iç içe değerlerde de).
 
@@ -308,12 +308,16 @@ Metotlar bayt indeksleriyle çalışır; `chars()` UTF-8 karakterlerine böler. 
 
 Kapanış alan metotlar prelude'da alang ile yazılmıştır (`impl<T> [T]`).
 
-### Trait'ler: Ord ve Show
+### Trait'ler: Ord, Show ve işleç trait'leri
 
 | Trait | Metot | Uygulayanlar |
 |---|---|---|
 | `Ord` | `fn cmp(self, other: Self) -> int` (negatif: küçük, 0: eşit, pozitif: büyük) | `int`, `float`, `str` |
 | `Show` | `fn show(self) -> str` | (`int`, `float`, `bool` ve `str` için uygulanamaz) |
+| `Add`, `Sub`, `Mul`, `Div`, `Rem` | `fn add(self, other: Self) -> Self` (`sub`, `mul`, `div`, `rem`) | sayı tipleri; `Add`: ayrıca `str` |
+| `Neg` | `fn neg(self) -> Self` | `int`, `i8`, `i16`, `i32`, `float` |
+
+Kullanıcı tiplerinde `a + b`, `a - b`, `a * b`, `a / b`, `a % b` ve `-a` bu metotlara çevrilir; `a += b` gibi bileşik atamalar `a = a + b` olarak işlenir.
 
 ### Option&lt;T&gt;
 

@@ -49,7 +49,7 @@ String escapes: `\n` `\t` `\r` `\0` `\\` `\"`, `\xHH` (a byte up to `7F`) and `\
 
 All types have **value semantics**: assignment, parameter passing and returning logically copy. There are no implicit conversions.
 
-**Equality (`==`, `!=`)** is defined for every type and compares structurally. Function types can't be compared. **Ordering (`<`, `<=`, `>`, `>=`)** is defined for `int`, `float`, `str` and types that implement the `Ord` trait; on user types `a < b` means `a.cmp(b) < 0`.
+**Equality (`==`, `!=`)** is defined for every type and compares structurally. Function types can't be compared. **Ordering (`<`, `<=`, `>`, `>=`)** is defined for `int`, `float`, `str` and types that implement the `Ord` trait; on user types `a < b` means `a.cmp(b) < 0`. **Arithmetic operators** can be defined for user types with the `Add`, `Sub`, `Mul`, `Div`, `Rem` and `Neg` traits (`a + b` → `a.add(b)`).
 
 **String conversion:** every value can be printed with `print`, `to_str` and string interpolation. Structs print as `Name { field: value }`, enums as `Variant(value)` and arrays as `[a, b]`; nested strings are quoted. Types that implement the `Show` trait are displayed with their `show()` method (in nested values too).
 
@@ -308,12 +308,16 @@ Methods marked `*` modify the array, so the receiver must be a variable declared
 
 The methods that take closures are written in alang in the prelude (`impl<T> [T]`).
 
-### Traits: Ord and Show
+### Traits: Ord, Show and operator traits
 
 | Trait | Method | Implemented by |
 |---|---|---|
 | `Ord` | `fn cmp(self, other: Self) -> int` (negative: less, 0: equal, positive: greater) | `int`, `float`, `str` |
 | `Show` | `fn show(self) -> str` | (can't be implemented for `int`, `float`, `bool` or `str`) |
+| `Add`, `Sub`, `Mul`, `Div`, `Rem` | `fn add(self, other: Self) -> Self` (`sub`, `mul`, `div`, `rem`) | number types; `Add`: also `str` |
+| `Neg` | `fn neg(self) -> Self` | `int`, `i8`, `i16`, `i32`, `float` |
+
+On user types `a + b`, `a - b`, `a * b`, `a / b`, `a % b` and `-a` are rewritten to these methods; compound assignments such as `a += b` are treated as `a = a + b`.
 
 ### Option&lt;T&gt;
 
