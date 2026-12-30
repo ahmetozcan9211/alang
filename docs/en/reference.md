@@ -340,6 +340,14 @@ Methods marked `*` modify the array, so the receiver must be a variable declared
 | `rev()` | `[T]`: a reversed copy |
 | `chunks(n)`, `windows(n)` | `[[T]]`: pieces of `n` elements / sliding windows |
 | `dedup()` | `[T]`: a copy with consecutive repeats collapsed |
+| `unique()` | `[T]`: distinct elements, in order of first appearance |
+| `take(n)`, `skip(n)` | `[T]`: the first `n` elements / all but the first `n` (bounds are clamped) |
+| `flat_map(f: fn(T) -> [U])` | `[U]` |
+| `flatten()` | `[T]` (only `[[T]]`) |
+| `partition(f)` | `([T], [T])`: elements for which `f` returns `true` / `false` |
+| `group_by(f: fn(T) -> K)` | `Map<K, [T]>` |
+| `sort_by_key(f: fn(T) -> K)`* | stable sort by key (`K: Ord`) |
+| `min_by_key(f)`, `max_by_key(f)` | `Option<T>`: the first element with the smallest / largest key (`K: Ord`) |
 | `min()`, `max()` | `Option<T>` (`T: Ord`) |
 | `sorted()` | `[T]`: a sorted copy (`T: Ord`) |
 | `binary_search(x)` | `Option<int>`: binary search in a sorted array (`T: Ord`) |

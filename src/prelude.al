@@ -1006,6 +1006,17 @@ impl Zero for float {
     }
 }
 
+impl<T> [[T]] {
+    // İç dizileri art arda ekler.
+    fn flatten(self) -> [T] {
+        var out: [T] = [];
+        for xs in self {
+            out.extend(xs);
+        }
+        return out;
+    }
+}
+
 impl<T: Add + Zero> [T] {
     // Elemanların toplamı (boş dizide T::zero()).
     fn sum(self) -> T {
@@ -1468,6 +1479,104 @@ impl<T> [T] {
             }
         }
         return out;
+    }
+
+    // Tekrarsız elemanlar, ilk görülme sırasıyla.
+    fn unique(self) -> [T] {
+        var seen: Set<T> = Set::new();
+        var out: [T] = [];
+        for x in self {
+            if !seen.has(x) {
+                seen.add(x);
+                out.push(x);
+            }
+        }
+        return out;
+    }
+
+    // İlk n eleman (dizi kısaysa tamamı).
+    fn take(self, n: int) -> [T] {
+        return self.slice(0, max(0, min(n, self.len())));
+    }
+
+    // İlk n eleman dışındakiler.
+    fn skip(self, n: int) -> [T] {
+        return self.slice(max(0, min(n, self.len())), self.len());
+    }
+
+    // Her eleman için f'nin döndürdüğü dizilerin art arda eklenmişi.
+    fn flat_map<U>(self, f: fn(T) -> [U]) -> [U] {
+        var out: [U] = [];
+        for x in self {
+            out.extend(f(x));
+        }
+        return out;
+    }
+
+    // (f'nin true dedikleri, false dedikleri)
+    fn partition(self, f: fn(T) -> bool) -> ([T], [T]) {
+        var yes: [T] = [];
+        var no: [T] = [];
+        for x in self {
+            if f(x) {
+                yes.push(x);
+            } else {
+                no.push(x);
+            }
+        }
+        return (yes, no);
+    }
+
+    // f'nin verdiği anahtara göre gruplar (gruplar ve içleri ilk görülme sırasıyla).
+    fn group_by<K>(self, f: fn(T) -> K) -> Map<K, [T]> {
+        var m: Map<K, [T]> = Map::new();
+        for x in self {
+            m.update(f(x), [], fn(g) {
+                var h = g;
+                h.push(x);
+                h
+            });
+        }
+        return m;
+    }
+
+    // Anahtara göre kararlı sıralama.
+    fn sort_by_key<K: Ord>(inout self, f: fn(T) -> K) {
+        self.sort_by(fn(a, b) => f(a).cmp(f(b)));
+    }
+
+    // f'nin en küçük (ilk) değeri verdiği eleman.
+    fn min_by_key<K: Ord>(self, f: fn(T) -> K) -> Option<T> {
+        if self.len() == 0 {
+            return None;
+        }
+        var best = self[0];
+        var bk = f(best);
+        for i in 1..self.len() {
+            let k = f(self[i]);
+            if k < bk {
+                best = self[i];
+                bk = k;
+            }
+        }
+        return Some(best);
+    }
+
+    // f'nin en büyük (ilk) değeri verdiği eleman.
+    fn max_by_key<K: Ord>(self, f: fn(T) -> K) -> Option<T> {
+        if self.len() == 0 {
+            return None;
+        }
+        var best = self[0];
+        var bk = f(best);
+        for i in 1..self.len() {
+            let k = f(self[i]);
+            if k > bk {
+                best = self[i];
+                bk = k;
+            }
+        }
+        return Some(best);
     }
 
     // İki diziyi eşleştirir; kısa olanın uzunluğunda biter.

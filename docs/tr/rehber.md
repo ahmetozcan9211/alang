@@ -2052,6 +2052,32 @@ fn main() {
     print([1, 2, 3, 4, 5].chunks(2));      // [[1, 2], [3, 4], [5]]
     print([1, 2, 3].windows(2));           // [[1, 2], [2, 3]]
     print([1, 1, 2, 1].dedup());           // [1, 2, 1]
+    print([3, 1, 3, 2].unique());          // [3, 1, 2]
+    print(xs.take(2));                     // [4, 1]
+    print(xs.skip(3));                     // [3]
+    print([[1, 2], [3]].flatten());        // [1, 2, 3]
+}
+```
+
+Anahtar fonksiyonu alanlar da işe yarar:
+
+```alang
+struct Kisi {
+    ad: str,
+    yas: int,
+}
+
+fn main() {
+    var ks = [Kisi { ad: "Ali", yas: 30 }, Kisi { ad: "Can", yas: 20 }];
+    ks.sort_by_key(fn(k) => k.yas);                             // yaşa göre (kararlı)
+    print(ks.map(fn(k) => k.ad));                               // ["Can", "Ali"]
+    print(ks.max_by_key(fn(k) => k.yas).map(fn(k) => k.ad));    // Some("Ali")
+
+    let (cift, tek) = [1, 2, 3, 4].partition(fn(x) => x % 2 == 0);
+    print(cift);                                                // [2, 4]
+    print(tek);                                                 // [1, 3]
+    print([1, 2].flat_map(fn(x) => [x, x]));                    // [1, 1, 2, 2]
+    print(["elma", "erik", "armut"].group_by(fn(s) => s.len()));   // {4: ["elma", "erik"], 5: ["armut"]}
 }
 ```
 

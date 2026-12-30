@@ -2058,6 +2058,32 @@ fn main() {
     print([1, 2, 3, 4, 5].chunks(2));      // [[1, 2], [3, 4], [5]]
     print([1, 2, 3].windows(2));           // [[1, 2], [2, 3]]
     print([1, 1, 2, 1].dedup());           // [1, 2, 1]
+    print([3, 1, 3, 2].unique());          // [3, 1, 2]
+    print(xs.take(2));                     // [4, 1]
+    print(xs.skip(3));                     // [3]
+    print([[1, 2], [3]].flatten());        // [1, 2, 3]
+}
+```
+
+Methods that take a key function are useful too:
+
+```alang
+struct Person {
+    name: str,
+    age: int,
+}
+
+fn main() {
+    var ps = [Person { name: "Ali", age: 30 }, Person { name: "Can", age: 20 }];
+    ps.sort_by_key(fn(p) => p.age);                                // by age (stable)
+    print(ps.map(fn(p) => p.name));                                // ["Can", "Ali"]
+    print(ps.max_by_key(fn(p) => p.age).map(fn(p) => p.name));     // Some("Ali")
+
+    let (even, odd) = [1, 2, 3, 4].partition(fn(x) => x % 2 == 0);
+    print(even);                                                   // [2, 4]
+    print(odd);                                                    // [1, 3]
+    print([1, 2].flat_map(fn(x) => [x, x]));                       // [1, 1, 2, 2]
+    print(["pear", "plum", "apple"].group_by(fn(s) => s.len()));   // {4: ["pear", "plum"], 5: ["apple"]}
 }
 ```
 

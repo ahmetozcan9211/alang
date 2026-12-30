@@ -340,6 +340,14 @@ Metotlar bayt indeksleriyle çalışır; `chars()` UTF-8 karakterlerine böler. 
 | `rev()` | `[T]`: ters sıralı kopya |
 | `chunks(n)`, `windows(n)` | `[[T]]`: `n`'er elemanlı parçalar / kayan pencereler |
 | `dedup()` | `[T]`: art arda tekrarlar tek elemana inmiş kopya |
+| `unique()` | `[T]`: tekrarsız elemanlar, ilk görülme sırasıyla |
+| `take(n)`, `skip(n)` | `[T]`: ilk `n` eleman / ilk `n` dışındakiler (sınırlar kırpılır) |
+| `flat_map(f: fn(T) -> [U])` | `[U]` |
+| `flatten()` | `[T]` (yalnızca `[[T]]`) |
+| `partition(f)` | `([T], [T])`: `f`'nin `true` / `false` dedikleri |
+| `group_by(f: fn(T) -> K)` | `Map<K, [T]>` |
+| `sort_by_key(f: fn(T) -> K)`* | anahtara göre kararlı sıralama (`K: Ord`) |
+| `min_by_key(f)`, `max_by_key(f)` | `Option<T>`: anahtarı en küçük / en büyük ilk eleman (`K: Ord`) |
 | `min()`, `max()` | `Option<T>` (`T: Ord`) |
 | `sorted()` | `[T]`: sıralı kopya (`T: Ord`) |
 | `binary_search(x)` | `Option<int>`: sıralı dizide ikili arama (`T: Ord`) |
