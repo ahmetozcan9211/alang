@@ -1,17 +1,26 @@
 {
   "name": "alang",
   "displayName": "alang",
-  "description": "alang programlama dili için sözdizimi renklendirme / Syntax highlighting for the alang programming language",
-  "version": "1.0.0",
+  "description": "alang programlama dili desteği: sözdizimi renklendirme, anlık hata gösterimi, üzerine gelince tip bilgisi, tanıma git, tamamlama / alang language support: highlighting, diagnostics, hover, go to definition, completion",
+  "version": "1.1.0",
   "publisher": "alang",
-  "engines": { "vscode": "^1.60.0" },
-  "categories": ["Programming Languages"],
+  "engines": {
+    "vscode": "^1.60.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters"
+  ],
   "contributes": {
     "languages": [
       {
         "id": "alang",
-        "aliases": ["alang"],
-        "extensions": [".al"],
+        "aliases": [
+          "alang"
+        ],
+        "extensions": [
+          ".al"
+        ],
         "configuration": "./language-configuration.json"
       }
     ],
@@ -21,6 +30,46 @@
         "scopeName": "source.alang",
         "path": "./syntaxes/alang.tmLanguage.json"
       }
-    ]
-  }
+    ],
+    "commands": [
+      {
+        "command": "alang.run",
+        "title": "alang: Dosyayı çalıştır / Run file"
+      },
+      {
+        "command": "alang.restartServer",
+        "title": "alang: Dil sunucusunu yeniden başlat / Restart language server"
+      }
+    ],
+    "menus": {
+      "editor/title/run": [
+        {
+          "command": "alang.run",
+          "when": "resourceLangId == alang"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "alang.run",
+        "key": "ctrl+f5",
+        "mac": "cmd+f5",
+        "when": "editorLangId == alang"
+      }
+    ],
+    "configuration": {
+      "title": "alang",
+      "properties": {
+        "alang.serverPath": {
+          "type": "string",
+          "default": "",
+          "description": "alang derleyicisinin yolu (boşsa çalışma alanındaki target/release/alang, sonra PATH'teki alang kullanılır) / Path to the alang compiler"
+        }
+      }
+    }
+  },
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:alang"
+  ]
 }

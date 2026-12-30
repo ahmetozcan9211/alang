@@ -65,7 +65,7 @@ alang build merhaba.al      # ./merhaba dosyasını üretir
 ./merhaba
 ```
 
-> **VS Code kullanıyorsanız:** `editors/vscode` klasörünü `~/.vscode/extensions/alang.alang-1.0.0` olarak kopyalayın ya da bağlayın. `.al` dosyaları renklendirilir.
+> **VS Code kullanıyorsanız:** `editors/vscode` klasörünü `~/.vscode/extensions/alang.alang` olarak kopyalayın ya da bağlayın (`ln -s "$PWD/editors/vscode" ~/.vscode/extensions/alang.alang`) ve VS Code'u yeniden başlatın. Renklendirmenin yanında yazarken hatalar altı çizili görünür, üzerine gelince tip bilgisi çıkar ve tanıma gidebilirsiniz ([Bölüm 18](#18-derleyiciyi-kullanmak)).
 
 ---
 
@@ -1395,6 +1395,7 @@ alang run dosya.al [argümanlar...]   # derle ve çalıştır
 alang build dosya.al -o program      # çalıştırılabilir dosya üret
 alang check dosya.al                 # yalnızca hataları denetle (hızlı)
 alang emit-c dosya.al                # üretilen C kodunu göster
+alang lsp                            # dil sunucusu (editörler için)
 alang version
 ```
 
@@ -1409,6 +1410,18 @@ hata: 'x' değiştirilemez; değiştirmek için 'var' ile tanımlayın (parametr
 ```
 
 Her hata dosya adını, satır ve sütun numarasını, ilgili kaynak satırını ve sorunun tam yerini gösteren bir işaretçiyi içerir. Derleyici bir seferde birden fazla hatayı raporlar (her fonksiyon için ilk hatayı).
+
+### Editör desteği
+
+`alang lsp`, Language Server Protocol konuşan bir dil sunucusudur. `editors/vscode` klasöründeki eklenti onu kendiliğinden başlatır ve şunları sağlar:
+
+- **Anlık hatalar:** yazarken derleyici hataları kırmızı dalgalı çizgiyle gösterilir; kaydetmeniz gerekmez.
+- **Üzerine gelince bilgi:** değişkenin tipi, fonksiyonun imzası, struct'ın alanları.
+- **Tanıma git** (F12 ya da Cmd/Ctrl+tık): içe aktarılan dosyalara ve prelude'a da gider.
+- **Sembol listesi** (Cmd/Ctrl+Shift+O) ve **tamamlama**.
+- **alang: Dosyayı çalıştır** komutu (Cmd/Ctrl+F5).
+
+Eklenti derleyiciyi önce `alang.serverPath` ayarında, sonra çalışma alanındaki `target/release/alang` dosyasında, en son `PATH`'te arar. Neovim, Helix, Zed gibi LSP destekleyen diğer editörlerde komut olarak `alang lsp` vermeniz yeterlidir.
 
 ### Ortam değişkenleri
 

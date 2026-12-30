@@ -97,7 +97,7 @@ cargo test                      # tüm testler / all tests
 - **Bellek / Memory:** referans sayımı + copy-on-write, belirlenimci serbest bırakma, çöp toplayıcı yok / reference counting + copy-on-write, deterministic freeing, no GC
 - **Güvenlik / Safety:** taşma, sıfıra bölme ve sınır dışı erişim tanımsız davranış değil, panik üretir / overflow, division by zero and out-of-bounds access panic instead of being undefined behaviour
 - **Diğer / Also:** metin yerleştirme / string interpolation `"{x}"`, `for` döngüleri / loops, `import` ile modüller / modules, sabitler / constants, hash tabanlı / hash-based `Map<K, V>` ve / and `Set<T>`, dosya ve konsol G/Ç / file and console I/O
-- **Araçlar / Tooling:** birden fazla hatayı birlikte raporlayan Türkçe hata mesajları / multi-error reporting with precise locations, VS Code sözdizimi renklendirme / syntax highlighting (`editors/vscode`)
+- **Araçlar / Tooling:** birden fazla hatayı birlikte raporlayan Türkçe hata mesajları / multi-error reporting with precise locations, dil sunucusu / language server `alang lsp` (anlık hatalar, hover, tanıma git, tamamlama / live errors, hover, go to definition, completion), VS Code eklentisi / extension (`editors/vscode`)
 
 ## Ana fikir / The core idea
 
@@ -118,6 +118,7 @@ src/
   parser.rs     ayrıştırıcı → AST / parser → AST
   checker.rs    tip denetimi, trait'ler, generic örnekleme / type checking, traits, generic instantiation
   codegen.rs    C kodu üretimi, sahiplik / C code generation, ownership
+  lsp.rs        dil sunucusu / language server
   types.rs      tip ortamı / type environment
   prelude.al    standart prelude (alang ile yazılmış) / standard prelude (written in alang)
   runtime/      C çalışma zamanı / C runtime
@@ -138,6 +139,7 @@ site/           web sitesi üreticisi / website generator
 - AddressSanitizer + UBSan altında bellek hatası yoktur / no memory errors under AddressSanitizer + UBSan
 - macOS `leaks` ile bellek sızıntısı yoktur / no memory leaks (macOS `leaks`)
 - belgelerdeki her kod örneği derlenir / every code example in the docs compiles
+- dil sunucusu tanı, hover ve tanıma git isteklerini doğru yanıtlar / the language server answers diagnostics, hover and definition requests correctly
 
 ## Lisans / License
 

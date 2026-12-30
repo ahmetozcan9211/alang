@@ -322,6 +322,7 @@ alang run <dosya.al> [argümanlar...]   derle ve çalıştır
 alang build <dosya.al> [-o çıktı]      çalıştırılabilir dosya üret
 alang check <dosya.al>                 yalnızca denetle
 alang emit-c <dosya.al>                üretilen C kodunu yazdır
+alang lsp                              dil sunucusu (LSP, stdin/stdout): tanılar, hover, tanıma git, semboller, tamamlama
 alang version
 ```
 

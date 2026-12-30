@@ -145,3 +145,85 @@ fn dokuman_ornekleri_derlenir() {
     assert!(count > 0);
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// `alang lsp` ile kısa bir oturum: açılış, tanılar, hover, tanıma git, kapanış.
+#[test]
+fn dil_sunucusu_calisir() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::process::Stdio;
+
+    let dir = std::env::temp_dir().join(format!("alang-lsp-test-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("deneme.al");
+    let src = "struct Nokta {\n    x: int,\n}\n\nfn ikile(n: int) -> int {\n    return n * 2;\n}\n\nfn main() {\n    let p = Nokta { x: 4 };\n    print(ikile(p.x));\n}\n";
+    fs::write(&file, src).unwrap();
+    let uri = format!("file://{}", file.display());
+
+    let mut child = alang().arg("lsp").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut out = BufReader::new(child.stdout.take().unwrap());
+    let mut send = |body: String| {
+        write!(stdin, "Content-Length: {}\r\n\r\n{}", body.len(), body).unwrap();
+        stdin.flush().unwrap();
+    };
+    let mut recv = || -> String {
+        let mut len = 0;
+        loop {
+            let mut line = String::new();
+            out.read_line(&mut line).unwrap();
+            let line = line.trim();
+            if line.is_empty() {
+                break;
+            }
+            if let Some(v) = line.strip_prefix("Content-Length:") {
+                len = v.trim().parse().unwrap();
+            }
+        }
+        let mut buf = vec![0; len];
+        out.read_exact(&mut buf).unwrap();
+        String::from_utf8(buf).unwrap()
+    };
+    let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n");
+
+    send(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}"#.into());
+    assert!(recv().contains("hoverProvider"));
+    send(format!(
+        r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"{}","languageId":"alang","version":1,"text":"{}"}}}}}}"#,
+        uri,
+        esc(src)
+    ));
+    let diag = recv();
+    assert!(diag.contains("publishDiagnostics") && diag.contains(r#""diagnostics":[]"#), "{diag}");
+
+    let pos = |id: u32, method: &str, line: u32, ch: u32| {
+        format!(
+            r#"{{"jsonrpc":"2.0","id":{id},"method":"{method}","params":{{"textDocument":{{"uri":"{uri}"}},"position":{{"line":{line},"character":{ch}}}}}}}"#
+        )
+    };
+    // `ikile(p.x)` üzerinde: imza ve tanım yeri
+    send(pos(2, "textDocument/hover", 10, 11));
+    let h = recv();
+    assert!(h.contains("fn ikile(n: int) -> int"), "{h}");
+    send(pos(3, "textDocument/definition", 10, 11));
+    let d = recv();
+    assert!(d.contains(r#""start":{"line":4,"character":3}"#), "{d}");
+    // `p.x` alanı
+    send(pos(4, "textDocument/hover", 10, 18));
+    assert!(recv().contains("Nokta.x: int"));
+
+    // hatalı değişiklik -> tanı
+    let bad = src.replace("ikile(p.x)", "ikile(p.y)");
+    send(format!(
+        r#"{{"jsonrpc":"2.0","method":"textDocument/didChange","params":{{"textDocument":{{"uri":"{}","version":2}},"contentChanges":[{{"text":"{}"}}]}}}}"#,
+        uri,
+        esc(&bad)
+    ));
+    let diag = recv();
+    assert!(diag.contains("'y'") && diag.contains(r#""line":10"#), "{diag}");
+
+    send(r#"{"jsonrpc":"2.0","id":9,"method":"shutdown","params":null}"#.into());
+    recv();
+    send(r#"{"jsonrpc":"2.0","method":"exit"}"#.into());
+    assert!(child.wait().unwrap().success());
+    let _ = fs::remove_dir_all(&dir);
+}

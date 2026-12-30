@@ -3,6 +3,7 @@ mod checker;
 mod codegen;
 mod error;
 mod lexer;
+mod lsp;
 mod parser;
 mod types;
 
@@ -13,7 +14,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{self, Command};
 
-const PRELUDE: &str = include_str!("prelude.al");
+pub(crate) const PRELUDE: &str = include_str!("prelude.al");
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn usage() -> ! {
@@ -25,6 +26,7 @@ kullanım:
   alang build <dosya.al> [-o çıktı]      çalıştırılabilir dosya üret
   alang check <dosya.al>                 yalnızca hataları denetle
   alang emit-c <dosya.al>                üretilen C kodunu yazdır
+  alang lsp                              dil sunucusunu başlat (editörler için)
   alang version                          sürümü yazdır
 
 ortam değişkenleri:
@@ -38,6 +40,10 @@ ortam değişkenleri:
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     let Some(cmd) = args.first() else { usage() };
+    if cmd == "lsp" {
+        lsp::run();
+        return;
+    }
     if matches!(cmd.as_str(), "version" | "--version" | "-v") {
         println!("alang {VERSION}");
         return;
@@ -99,7 +105,7 @@ fn main() {
 /// Giriş dosyasını (ve içe aktardıklarını) C koduna çevirir.
 fn compile(path: &str, sm: &mut SourceMap) -> Result<String, Vec<Error>> {
     let mut prog = ast::Program::default();
-    load_source("<prelude>".into(), PRELUDE.into(), sm, &mut prog, &mut HashSet::new()).map_err(|e| vec![e])?;
+    load_source("<prelude>".into(), PRELUDE.into(), sm, &mut prog, &mut HashSet::new(), &read_disk).map_err(|e| vec![e])?;
 
     let entry = Path::new(path);
     let src = fs::read_to_string(entry).map_err(|e| {
@@ -110,18 +116,25 @@ fn compile(path: &str, sm: &mut SourceMap) -> Result<String, Vec<Error>> {
     if let Ok(c) = entry.canonicalize() {
         seen.insert(c);
     }
-    load_source(path.to_string(), src, sm, &mut prog, &mut seen).map_err(|e| vec![e])?;
+    load_source(path.to_string(), src, sm, &mut prog, &mut seen, &read_disk).map_err(|e| vec![e])?;
 
     let checked = checker::check(prog)?;
     Ok(codegen::generate(&checked))
 }
 
-fn load_source(
+fn read_disk(p: &Path) -> std::io::Result<String> {
+    fs::read_to_string(p)
+}
+
+/// Kaynağı ayrıştırıp programa ekler; içe aktarılan dosyaları `read` ile okur
+/// (dil sunucusu, editörde açık ama kaydedilmemiş dosyaları da böyle verir).
+pub(crate) fn load_source(
     path: String,
     src: String,
     sm: &mut SourceMap,
     prog: &mut ast::Program,
     seen: &mut HashSet<PathBuf>,
+    read: &dyn Fn(&Path) -> std::io::Result<String>,
 ) -> Result<(), Error> {
     let idx = sm.add(path.clone(), src.clone());
     let toks = lexer::lex(&src, idx)?;
@@ -141,9 +154,8 @@ fn load_source(
         if !seen.insert(canon) {
             continue;
         }
-        let isrc = fs::read_to_string(&target)
-            .map_err(|e| Error::new(format!("'{}' okunamadı: {}", imp, e), span))?;
-        load_source(target.to_string_lossy().into_owned(), isrc, sm, prog, seen)?;
+        let isrc = read(&target).map_err(|e| Error::new(format!("'{}' okunamadı: {}", imp, e), span))?;
+        load_source(target.to_string_lossy().into_owned(), isrc, sm, prog, seen, read)?;
     }
     Ok(())
 }

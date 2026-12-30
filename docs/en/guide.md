@@ -67,7 +67,7 @@ alang build hello.al      # creates ./hello
 ./hello
 ```
 
-> **VS Code users:** copy or symlink the `editors/vscode` folder to `~/.vscode/extensions/alang.alang-1.0.0` to get syntax highlighting for `.al` files.
+> **VS Code users:** copy or symlink the `editors/vscode` folder to `~/.vscode/extensions/alang.alang` (`ln -s "$PWD/editors/vscode" ~/.vscode/extensions/alang.alang`) and restart VS Code. Besides syntax highlighting, you get errors as you type, type information on hover and go to definition ([chapter 18](#18-using-the-compiler)).
 
 ---
 
@@ -1401,6 +1401,7 @@ alang run file.al [args...]    # compile and run
 alang build file.al -o prog    # produce an executable
 alang check file.al            # only check for errors (fast)
 alang emit-c file.al           # show the generated C code
+alang lsp                      # language server (for editors)
 alang version
 ```
 
@@ -1417,6 +1418,18 @@ hata: 'x' değiştirilemez; değiştirmek için 'var' ile tanımlayın (parametr
 (Translation: "'x' cannot be modified; declare it with 'var' to modify it ('inout' for parameters)".)
 
 Each error shows the file name, line and column, the source line, and a caret pointing at the exact spot. The compiler reports several errors at once (the first error in each function).
+
+### Editor support
+
+`alang lsp` is a language server that speaks the Language Server Protocol. The extension in `editors/vscode` starts it automatically and provides:
+
+- **Errors as you type:** compiler errors get a red squiggle; no need to save.
+- **Hover:** a variable's type, a function's signature, a struct's fields.
+- **Go to definition** (F12 or Cmd/Ctrl+click): also into imported files and the prelude.
+- **Document symbols** (Cmd/Ctrl+Shift+O) and **completion**.
+- An **alang: Run file** command (Cmd/Ctrl+F5).
+
+The extension looks for the compiler in the `alang.serverPath` setting first, then in the workspace's `target/release/alang`, and finally on `PATH`. In other editors that support LSP (Neovim, Helix, Zed...), just configure `alang lsp` as the server command.
 
 ### Environment variables
 

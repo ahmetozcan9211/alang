@@ -57,6 +57,17 @@ enum Cov {
 struct VarInfo {
     ty: Type,
     mutable: bool,
+    /// Tanımlandığı yer (dil sunucusunun "tanıma git" özelliği için).
+    def: Span,
+}
+
+/// Kaynakta bir adın geçtiği yer: üzerine gelindiğinde gösterilecek bilgi ve tanımın yeri.
+/// Dil sunucusu (`alang lsp`) kullanır.
+#[derive(Debug, Clone)]
+pub struct Sym {
+    pub span: Span,
+    pub hover: String,
+    pub def: Option<Span>,
 }
 
 type R<T> = Result<T, Error>;
@@ -176,9 +187,19 @@ struct Checker {
     /// Kaynak tip parametresi adı -> o anki tipi (`T::m()` çağrıları için).
     cur_map: HashMap<String, Type>,
     lambdas: Vec<LamFrame>,
+    /// Sembol kaydı açık mı (yalnızca dil sunucusu açar)?
+    index: bool,
+    syms: Vec<Sym>,
+    /// Tanım yerleri: `type:Ad`, `field:Ad.alan`, `variant:Ad.V`, `const:AD`, `trait:Ad`.
+    item_spans: HashMap<String, Span>,
 }
 
 pub fn check(prog: Program) -> Result<Checked, Vec<Error>> {
+    analyze(prog, false).0
+}
+
+/// Denetler; `index` açıksa kaynaktaki adların sembol kaydını da döndürür (hata olsa bile).
+pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<Sym>) {
     let mut c = Checker {
         env: TypeEnv::default(),
         arity: HashMap::new(),
@@ -200,8 +221,14 @@ pub fn check(prog: Program) -> Result<Checked, Vec<Error>> {
         cur_bounds: HashMap::new(),
         cur_map: HashMap::new(),
         lambdas: vec![],
+        index,
+        syms: vec![],
+        item_spans: HashMap::new(),
     };
     let Program { structs, enums, mut fns, consts, traits, impls } = prog;
+    if index {
+        c.index_items(&structs, &enums, &consts, &traits);
+    }
 
     // 1. tip adları
     let names = structs
@@ -501,6 +528,11 @@ pub fn check(prog: Program) -> Result<Checked, Vec<Error>> {
         c.fns.insert(f.name.clone(), f);
     }
 
+    if index {
+        let defs: Vec<Sym> = c.fns.values().map(|f| Sym { span: f.span, hover: fn_summary(f), def: Some(f.span) }).collect();
+        c.syms.extend(defs);
+    }
+
     // 5. main
     match c.fns.get("main") {
         None => c.errors.push(Error::new("'main' fonksiyonu bulunamadı", Span { file: 1, line: 1, col: 1 })),
@@ -594,10 +626,11 @@ pub fn check(prog: Program) -> Result<Checked, Vec<Error>> {
         let mut seen = HashSet::new();
         let mut errors: Vec<Error> = c.errors.into_iter().filter(|e| seen.insert((e.span, e.msg.clone()))).collect();
         errors.sort_by_key(|e| e.span);
-        return Err(errors);
+        return (Err(errors), c.syms);
     }
     c.done.sort_by(|a, b| a.name.cmp(&b.name));
-    Ok(Checked { env: c.env, fns: c.done, consts: kept_consts, show })
+    let syms = std::mem::take(&mut c.syms);
+    (Ok(Checked { env: c.env, fns: c.done, consts: kept_consts, show }), syms)
 }
 
 fn builtin_head(n: &str) -> bool {
@@ -605,6 +638,57 @@ fn builtin_head(n: &str) -> bool {
 }
 
 /// Trait metot imzasının okunur hali (hata mesajları için).
+/// Dil sunucusunun gösterdiği fonksiyon imzası: `fn ad<T: Ord>(x: T) -> T`.
+pub fn fn_summary(f: &FnDef) -> String {
+    let tps: Vec<String> = f
+        .tparams
+        .iter()
+        .filter(|t| *t != "Self")
+        .map(|t| match f.bounds.iter().find(|(n, _)| n == t) {
+            Some((_, bs)) if !bs.is_empty() => format!("{}: {}", t, bs.join(" + ")),
+            _ => t.clone(),
+        })
+        .collect();
+    let tps = if tps.is_empty() { String::new() } else { format!("<{}>", tps.join(", ")) };
+    let ps: Vec<String> = f
+        .params
+        .iter()
+        .map(|p| {
+            let io = if p.inout { "inout " } else { "" };
+            if p.name == "self" { format!("{}self", io) } else { format!("{}{}: {}", io, p.name, p.ty) }
+        })
+        .collect();
+    let ret = if f.ret == Type::Void { String::new() } else { format!(" -> {}", f.ret) };
+    format!("fn {}{}({}){}", f.name, tps, ps.join(", "), ret)
+}
+
+fn tparams_str(tps: &[String]) -> String {
+    if tps.is_empty() { String::new() } else { format!("<{}>", tps.join(", ")) }
+}
+
+fn struct_summary(s: &StructDef) -> String {
+    let fs: Vec<String> = s.fields.iter().map(|f| format!("    {}: {},", f.name, f.ty)).collect();
+    format!("struct {}{} {{\n{}\n}}", s.name, tparams_str(&s.tparams), fs.join("\n"))
+}
+
+fn enum_summary(e: &EnumDef) -> String {
+    let vs: Vec<String> = e.variants.iter().map(|v| format!("    {},", variant_text(v))).collect();
+    format!("enum {}{} {{\n{}\n}}", e.name, tparams_str(&e.tparams), vs.join("\n"))
+}
+
+fn variant_text(v: &Variant) -> String {
+    if v.fields.is_empty() {
+        v.name.clone()
+    } else {
+        let fs: Vec<String> = v.fields.iter().map(|t| t.to_string()).collect();
+        format!("{}({})", v.name, fs.join(", "))
+    }
+}
+
+fn variant_summary(en: &str, v: &Variant) -> String {
+    format!("{}::{}", en, variant_text(v))
+}
+
 fn sig_string(sig: &FnDef, smap: &HashMap<String, Type>) -> String {
     let ps: Vec<String> = sig
         .params
@@ -881,7 +965,7 @@ impl Checker {
         self.lambdas.clear();
         self.scopes = vec![HashMap::new()];
         for p in &f.params {
-            self.declare(&p.name, VarInfo { ty: p.ty.clone(), mutable: p.inout }, p.span)?;
+            self.declare(&p.name, VarInfo { ty: p.ty.clone(), mutable: p.inout, def: Span::default() }, p.span)?;
         }
         self.block(&mut f.body)?;
         if f.ret != Type::Void && !returns(&f.body) {
@@ -937,6 +1021,106 @@ impl Checker {
         Ok(())
     }
 
+    // ---- dil sunucusu için sembol kaydı ----
+
+    fn index_items(&mut self, structs: &[StructDef], enums: &[EnumDef], consts: &[ConstDef], traits: &[TraitDef]) {
+        for s in structs {
+            self.item_spans.insert(format!("type:{}", s.name), s.span);
+            self.syms.push(Sym { span: s.span, hover: struct_summary(s), def: Some(s.span) });
+            for f in &s.fields {
+                self.item_spans.insert(format!("field:{}.{}", s.name, f.name), f.span);
+                self.syms.push(Sym { span: f.span, hover: format!("{}.{}: {}", s.name, f.name, f.ty), def: Some(f.span) });
+            }
+        }
+        for e in enums {
+            self.item_spans.insert(format!("type:{}", e.name), e.span);
+            self.syms.push(Sym { span: e.span, hover: enum_summary(e), def: Some(e.span) });
+            for v in &e.variants {
+                self.item_spans.insert(format!("variant:{}.{}", e.name, v.name), v.span);
+                self.syms.push(Sym { span: v.span, hover: variant_summary(&e.name, v), def: Some(v.span) });
+            }
+        }
+        for k in consts {
+            self.item_spans.insert(format!("const:{}", k.name), k.span);
+            self.syms.push(Sym { span: k.span, hover: format!("const {}: {}", k.name, k.ty), def: Some(k.span) });
+        }
+        for t in traits {
+            self.item_spans.insert(format!("trait:{}", t.name), t.span);
+            let ms: Vec<String> = t.methods.iter().map(|(m, has_body)| {
+                format!("    {}{}", fn_summary(m), if *has_body { " { ... }" } else { ";" })
+            }).collect();
+            self.syms.push(Sym { span: t.span, hover: format!("trait {} {{\n{}\n}}", t.name, ms.join("\n")), def: Some(t.span) });
+            for (m, _) in &t.methods {
+                self.syms.push(Sym { span: m.span, hover: format!("{} // trait {}", fn_summary(m), t.name), def: Some(m.span) });
+            }
+        }
+    }
+
+    /// Generic gövdede trait sınırı üzerinden yapılan çağrı (`T::m()`, `x.m()`).
+    fn record_trait_call(&mut self, sig: &str, span: Span) {
+        if self.index {
+            if let Some(f) = self.trait_sigs.get(sig) {
+                let tr = sig.split("::").next().unwrap_or("");
+                self.syms.push(Sym { span, hover: format!("{} // trait {}", fn_summary(f), tr), def: Some(f.span) });
+            }
+        }
+    }
+
+    /// Denetlenmiş bir ifadenin sembol kaydını ekler.
+    fn record(&mut self, e: &Expr) {
+        let span = e.span;
+        let sym = match &e.kind {
+            ExprKind::Var(n) => self.lookup(n).map(|v| Sym {
+                span,
+                hover: format!("{}: {}{}", n, v.ty, if v.mutable { " (değiştirilebilir)" } else { "" }),
+                def: Some(v.def),
+            }),
+            ExprKind::Const(n) => Some(Sym {
+                span,
+                hover: format!("const {}: {}", n, e.ty),
+                def: self.item_spans.get(&format!("const:{}", n)).copied(),
+            }),
+            ExprKind::FnRef(key) | ExprKind::Call { callee: Callee::Fn(key), .. } => {
+                let base = key.split('<').next().unwrap_or(key);
+                self.fns.get(base).filter(|_| !base.starts_with("__")).map(|f| Sym { span, hover: fn_summary(f), def: Some(f.span) })
+            }
+            ExprKind::Call { callee: Callee::Variant(i), .. } => match &e.ty {
+                Type::Named(en, _) => self.env.enums.get(en).and_then(|ed| ed.variants.get(*i)).map(|v| Sym {
+                    span,
+                    hover: variant_summary(en, v),
+                    def: self.item_spans.get(&format!("variant:{}.{}", en, v.name)).copied(),
+                }),
+                _ => None,
+            },
+            ExprKind::Field(obj, f) => match &obj.ty {
+                Type::Named(sn, _) => Some(Sym {
+                    span,
+                    hover: format!("{}.{}: {}", sn, f, e.ty),
+                    def: self.item_spans.get(&format!("field:{}.{}", sn, f)).copied(),
+                }),
+                _ => None,
+            },
+            ExprKind::StructLit(name, fields) => {
+                for (fname, fe, fspan) in fields {
+                    self.syms.push(Sym {
+                        span: *fspan,
+                        hover: format!("{}.{}: {}", name, fname, fe.ty),
+                        def: self.item_spans.get(&format!("field:{}.{}", name, fname)).copied(),
+                    });
+                }
+                self.env.structs.get(name).map(|s| Sym {
+                    span,
+                    hover: struct_summary(s),
+                    def: self.item_spans.get(&format!("type:{}", name)).copied(),
+                })
+            }
+            _ => None,
+        };
+        if let Some(s) = sym {
+            self.syms.push(s);
+        }
+    }
+
     // ---- kapsamlar ----
 
     fn declare(&mut self, name: &str, info: VarInfo, span: Span) -> R<()> {
@@ -948,6 +1132,12 @@ impl Checker {
         }
         if self.scopes.iter().any(|s| s.contains_key(name)) {
             return err(format!("'{}' zaten tanımlı (alang gölgelemeye izin vermez)", name), span);
+        }
+        let mut info = info;
+        info.def = span;
+        if self.index {
+            let m = if info.mutable { " (değiştirilebilir)" } else { "" };
+            self.syms.push(Sym { span, hover: format!("{}: {}{}", name, info.ty, m), def: Some(span) });
         }
         self.scopes.last_mut().unwrap().insert(name.to_string(), info);
         Ok(())
@@ -1048,7 +1238,7 @@ impl Checker {
                         return Err(mismatch(t, &vt, value.span));
                     }
                 }
-                self.declare(name, VarInfo { ty: vt, mutable: *mutable }, *span)?;
+                self.declare(name, VarInfo { ty: vt, mutable: *mutable, def: Span::default() }, *span)?;
             }
             Stmt::Assign { target, op, value, span } => {
                 let (tt, root, m) = self.place(target)?;
@@ -1115,7 +1305,7 @@ impl Checker {
                 self.expect_ty(start, &Type::Int)?;
                 self.expect_ty(end, &Type::Int)?;
                 self.scopes.push(HashMap::new());
-                self.declare(var, VarInfo { ty: Type::Int, mutable: false }, *span)?;
+                self.declare(var, VarInfo { ty: Type::Int, mutable: false, def: Span::default() }, *span)?;
                 self.loop_body(body)?;
                 self.scopes.pop();
             }
@@ -1127,7 +1317,7 @@ impl Checker {
                     other => return err(format!("'for ... in' bir dizi ya da aralık (a..b) ister, '{}' verildi", other), iter.span),
                 };
                 self.scopes.push(HashMap::new());
-                self.declare(var, VarInfo { ty: elem, mutable: false }, *span)?;
+                self.declare(var, VarInfo { ty: elem, mutable: false, def: Span::default() }, *span)?;
                 self.loop_body(body)?;
                 self.scopes.pop();
             }
@@ -1217,7 +1407,7 @@ impl Checker {
                 if multi {
                     return err("'|' ile birleştirilen desenler değişken bağlayamaz", pspan);
                 }
-                self.declare(n, VarInfo { ty: st.clone(), mutable: false }, pspan)?;
+                self.declare(n, VarInfo { ty: st.clone(), mutable: false, def: Span::default() }, pspan)?;
                 Ok(Cov::All)
             }
             PatKind::Int(_) if *st != Type::Int => Err(mismatch(st, &Type::Int, pspan)),
@@ -1282,6 +1472,9 @@ impl Checker {
             _ => return err("atanabilir bir yer (değişken, alan ya da dizi elemanı) bekleniyordu", span),
         };
         e.ty = r.0.clone();
+        if self.index {
+            self.record(e);
+        }
         Ok(r)
     }
 
@@ -1363,6 +1556,15 @@ impl Checker {
     // ---- ifadeler ----
 
     fn expr(&mut self, e: &mut Expr, expected: Option<&Type>) -> R<Type> {
+        let fresh = e.ty == Type::Unknown;
+        let r = self.expr_body(e, expected);
+        if fresh && self.index && r.is_ok() {
+            self.record(e);
+        }
+        r
+    }
+
+    fn expr_body(&mut self, e: &mut Expr, expected: Option<&Type>) -> R<Type> {
         // zaten denetlenmiş (örn. bir dönüşüm sırasında yeniden kullanılan) ifade
         if e.ty != Type::Unknown {
             return Ok(e.ty.clone());
@@ -1690,6 +1892,7 @@ impl Checker {
                             return err(format!("'{}' bir metot; 'x.{}(...)' biçiminde çağırın", m, m), span);
                         }
                         let (_, ret) = self.call_fn(&sig, args, None, &[("Self".into(), t.clone())], expected, span)?;
+                        self.record_trait_call(&sig, span);
                         *callee = Callee::Fn(String::new());
                         return Ok(ret);
                     }
@@ -1790,6 +1993,7 @@ impl Checker {
                     let root = if inout { need_mut(self, &pinfo)? } else { None };
                     args.insert(0, Arg { inout, expr: recv, span: rspan });
                     let (_, ret) = self.call_fn(&sig, args, Some((rt.clone(), root)), &[], expected, span)?;
+                    self.record_trait_call(&sig, span);
                     *callee = Callee::Fn(String::new());
                     return Ok(ret);
                 }
@@ -1918,7 +2122,7 @@ impl Checker {
         self.scopes.push(HashMap::new());
         let r = (|| -> R<Type> {
             for ((name, _, pspan), t) in l.params.iter().zip(&ptys) {
-                self.declare(name, VarInfo { ty: t.clone(), mutable: false }, *pspan)?;
+                self.declare(name, VarInfo { ty: t.clone(), mutable: false, def: Span::default() }, *pspan)?;
             }
             if l.expr_body {
                 let Some(Stmt::Expr(e)) = l.body.first_mut() else { unreachable!() };
