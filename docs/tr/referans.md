@@ -185,6 +185,7 @@ Panik, stderr'e `panik: <mesaj>` yazar ve programı **101** çıkış koduyla so
 - `unwrap`/`expect` çağrısının `None` ya da `Err` üzerinde yapılması
 - `assert` başarısızlığı, `panic(mesaj)` çağrısı
 - `to_int` ile int'e sığmayan bir float'ın dönüştürülmesi
+- `split` metoduna boş ayraç verilmesi (`s.split("")`; karakterler için `chars()` kullanın)
 - bellek yetersizliği
 
 ## 11. Standart kütüphane
@@ -226,7 +227,7 @@ Metotlar bayt indeksleriyle çalışır; `chars()` UTF-8 karakterlerine böler. 
 | `substr(i, j)` | `str`: [i, j) aralığı |
 | `contains(s)`, `starts_with(s)`, `ends_with(s)` | `bool` |
 | `find(s)` | `Option<int>`: ilk geçtiği yer |
-| `split(ayraç)` | `[str]` |
+| `split(ayraç)` | `[str]` (ayraç boşsa panik) |
 | `chars()` | `[str]`: UTF-8 karakterleri |
 | `trim()` | `str`: baştaki ve sondaki boşluklar atılır |
 | `upper()`, `lower()` | `str` |
@@ -319,7 +320,7 @@ Tekrarsız elemanlar kümesi (`Map<T, bool>` üzerine kuruludur). Yazdırıldı�
 
 ```text
 alang run <dosya.al> [argümanlar...]   derle ve çalıştır
-alang build <dosya.al> [-o çıktı]      çalıştırılabilir dosya üret
+alang build <dosya.al> [-o çıktı]      çalıştırılabilir dosya üret (Windows'ta uzantısız çıktıya .exe eklenir)
 alang check <dosya.al>                 yalnızca denetle
 alang emit-c <dosya.al>                üretilen C kodunu yazdır
 alang interp <dosya.al> [argümanlar...] C derleyicisi olmadan yorumlayıcıyla çalıştır (çıktı `run` ile aynı)
@@ -327,7 +328,7 @@ alang lsp                              dil sunucusu (LSP, stdin/stdout): tanıla
 alang version
 ```
 
-Ortam değişkenleri: `CC` (C derleyicisi, varsayılan `cc`) ve `ALANG_CFLAGS` (ek C derleyici bayrakları).
+Ortam değişkenleri: `CC` (C derleyicisi, örn. `clang` ya da `zig cc`; verilmemişse `cc`, `gcc`, `clang` sırayla denenir) ve `ALANG_CFLAGS` (ek C derleyici bayrakları).
 
 Derleyici çıkış kodları: `0` başarı, `1` derleme hatası, `2` kullanım hatası. `run` komutu programın kendi çıkış kodunu döndürür.
 

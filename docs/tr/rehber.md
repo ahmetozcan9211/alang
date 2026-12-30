@@ -35,7 +35,9 @@ Dilin tüm ayrıntılarına bakmak isterseniz [Dil Başvuru Kılavuzu](referans.
 alang derleyicisi Rust ile yazılmıştır ve programlarınızı C'ye çevirir. Gerekenler:
 
 - [Rust](https://rustup.rs) (derleyiciyi derlemek için)
-- Bir C derleyicisi: macOS'ta `xcode-select --install`, Linux'ta `gcc` ya da `clang`
+- Bir C derleyicisi (GCC ya da Clang uyumlu): macOS'ta `xcode-select --install`, Linux'ta `gcc` ya da `clang`, Windows'ta aşağıdakilerden biri
+
+C derleyicisi yalnızca `alang run` ve `alang build` için gerekir; `alang check` ve `alang interp` onsuz çalışır.
 
 ```sh
 cd alang
@@ -43,6 +45,14 @@ cargo build --release
 # isterseniz PATH'e ekleyin:
 cp target/release/alang /usr/local/bin/
 ```
+
+**Windows'ta:** MSVC (`cl.exe`) desteklenmez; GCC ya da Clang uyumlu bir derleyici gerekir. Seçenekler:
+
+- [LLVM](https://github.com/llvm/llvm-project/releases) kurun (`winget install LLVM.LLVM`); `clang` PATH'e eklenir.
+- [MSYS2](https://www.msys2.org) ile MinGW-w64 GCC kurun (`pacman -S mingw-w64-ucrt-x86_64-gcc`) ve `...\msys64\ucrt64\bin` klasörünü PATH'e ekleyin.
+- Tek dosyalık [Zig](https://ziglang.org/download/) arşivini açın ve derleyici olarak gösterin: `set CC=zig cc` (PowerShell'de `$env:CC = "zig cc"`).
+
+`CC` verilmemişse alang sırayla `cc`, `gcc` ve `clang` komutlarını dener. Derleyici `target\release\alang.exe` olur; onu PATH'teki bir klasöre kopyalayın.
 
 `merhaba.al` adında bir dosya oluşturun:
 
@@ -63,7 +73,7 @@ Bu kadar. Her alang programı bir `main` fonksiyonuyla başlar. `print` verdiği
 Çalıştırılabilir bir dosya üretmek için `build` komutunu kullanın:
 
 ```sh
-alang build merhaba.al      # ./merhaba dosyasını üretir
+alang build merhaba.al      # ./merhaba dosyasını üretir (Windows'ta merhaba.exe)
 ./merhaba
 ```
 
@@ -1434,7 +1444,7 @@ Aynı yorumlayıcı WebAssembly'ye derlenerek [playground](https://ahmetozcan921
 
 ### Ortam değişkenleri
 
-- `CC`: kullanılacak C derleyicisi (varsayılan `cc`)
+- `CC`: kullanılacak C derleyicisi; birden fazla sözcük olabilir, örn. `zig cc` (verilmemişse sırayla `cc`, `gcc`, `clang` denenir)
 - `ALANG_CFLAGS`: C derleyicisine eklenecek bayraklar. Örneğin hata ayıklamak için:
 
 ```sh

@@ -81,12 +81,17 @@ fn main() {
                     process::exit(2);
                 }
             }
-            let out = output.unwrap_or_else(|| PathBuf::from(Path::new(file).file_stem().unwrap()));
+            let mut out = output.unwrap_or_else(|| PathBuf::from(Path::new(file).file_stem().unwrap()));
+            // Windows'ta çalıştırılabilir dosyalar .exe uzantısı ister.
+            if !env::consts::EXE_EXTENSION.is_empty() && out.extension().is_none() {
+                out.set_extension(env::consts::EXE_EXTENSION);
+            }
             cc(&c_src, &out);
             eprintln!("derlendi: {}", out.display());
         }
         _ => {
-            let exe = env::temp_dir().join(format!("alang-run-{}", process::id()));
+            let mut exe = env::temp_dir().join(format!("alang-run-{}", process::id()));
+            exe.set_extension(env::consts::EXE_EXTENSION);
             cc(&c_src, &exe);
             let status = Command::new(&exe).args(rest).status();
             let _ = fs::remove_file(&exe);
@@ -202,18 +207,34 @@ fn cc(c_src: &str, out: &Path) {
         eprintln!("hata: geçici C dosyası yazılamadı: {e}");
         process::exit(1);
     }
-    let compiler = env::var("CC").unwrap_or_else(|_| "cc".into());
     let extra: Vec<String> = env::var("ALANG_CFLAGS")
         .map(|v| v.split_whitespace().map(String::from).collect())
         .unwrap_or_default();
-    let status = Command::new(&compiler)
-        .args(["-std=c11", "-O2", "-w", "-fno-strict-aliasing"])
-        .args(&extra)
-        .arg("-o")
-        .arg(out)
-        .arg(&c_path)
-        .arg("-lm")
-        .status();
+    // CC verilmemişse sırayla cc, gcc ve clang denenir (Windows'ta genellikle cc yoktur).
+    let candidates: Vec<String> = match env::var("CC") {
+        Ok(c) if !c.trim().is_empty() => vec![c],
+        _ => ["cc", "gcc", "clang"].map(String::from).to_vec(),
+    };
+    let mut compiler = candidates[0].clone();
+    let mut status = Err(std::io::Error::from(std::io::ErrorKind::NotFound));
+    for c in &candidates {
+        compiler = c.clone();
+        // CC birden fazla sözcük içerebilir, örn. "zig cc".
+        let mut parts = c.split_whitespace();
+        let Some(prog) = parts.next() else { continue };
+        status = Command::new(prog)
+            .args(parts)
+            .args(["-std=c11", "-O2", "-w", "-fno-strict-aliasing"])
+            .args(&extra)
+            .arg("-o")
+            .arg(out)
+            .arg(&c_path)
+            .arg("-lm")
+            .status();
+        if !matches!(&status, Err(e) if e.kind() == std::io::ErrorKind::NotFound) {
+            break;
+        }
+    }
     match status {
         Ok(s) if s.success() => {
             let _ = fs::remove_file(&c_path);
@@ -227,7 +248,16 @@ fn cc(c_src: &str, out: &Path) {
         }
         Err(e) => {
             let _ = fs::remove_file(&c_path);
-            eprintln!("hata: C derleyicisi '{compiler}' çalıştırılamadı: {e}");
+            if e.kind() == std::io::ErrorKind::NotFound {
+                eprintln!(
+                    "hata: C derleyicisi bulunamadı (denenen: {}). Bir C derleyicisi kurun (GCC, Clang ya da zig cc) \
+                     ve gerekirse CC ortam değişkeniyle belirtin; C derleyicisi olmadan çalıştırmak için: alang interp {}",
+                    candidates.join(", "),
+                    env::args().nth(2).unwrap_or_else(|| "<dosya.al>".into())
+                );
+            } else {
+                eprintln!("hata: C derleyicisi '{compiler}' çalıştırılamadı: {e}");
+            }
             process::exit(1);
         }
     }

@@ -1008,11 +1008,18 @@ impl Checker {
             for b in bs {
                 if !self.implements(t, b, 0) {
                     let n = name.split('<').next().unwrap_or(name);
-                    return err(
+                    let hint = if b == "Show" && matches!(t, Type::Int | Type::Float | Type::Bool | Type::Str) {
                         format!(
-                            "'{}' tipi '{}' trait'ini uygulamıyor ('{}' için {}: {} gerekli; 'impl {} for {}' ekleyin)",
-                            t, b, n, tp, b, b, t
-                        ),
+                            "yerleşik tipler için 'impl Show' yazılamaz; '{}' tanımındaki '{}: Show' sınırını kaldırıp x.show() yerine to_str(x) kullanın (to_str her tipte çalışır)",
+                            n, tp
+                        )
+                    } else if let Type::Param(p) = t {
+                        format!("trait sınırı ekleyin: {}: {}", p, b)
+                    } else {
+                        format!("'impl {} for {}' ekleyin", b, t)
+                    };
+                    return err(
+                        format!("'{}' tipi '{}' trait'ini uygulamıyor ('{}' için {}: {} gerekli; {})", t, b, n, tp, b, hint),
                         span,
                     );
                 }

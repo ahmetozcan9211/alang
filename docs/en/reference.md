@@ -185,6 +185,7 @@ A panic writes `panik: <message>` to stderr and exits with code **101**. Causes:
 - `unwrap`/`expect` on `None` or `Err`
 - a failing `assert`, or a call to `panic(message)`
 - `to_int` on a float that doesn't fit in an int
+- `split` with an empty separator (`s.split("")`; use `chars()` for characters)
 - out of memory
 
 ## 11. Standard library
@@ -226,7 +227,7 @@ Methods use byte positions; `chars()` splits into UTF-8 characters. Case convers
 | `substr(i, j)` | `str`: the range [i, j) |
 | `contains(s)`, `starts_with(s)`, `ends_with(s)` | `bool` |
 | `find(s)` | `Option<int>`: first occurrence |
-| `split(sep)` | `[str]` |
+| `split(sep)` | `[str]` (panics if sep is empty) |
 | `chars()` | `[str]`: UTF-8 characters |
 | `trim()` | `str`: leading and trailing whitespace removed |
 | `upper()`, `lower()` | `str` |
@@ -319,7 +320,7 @@ A collection of unique elements (built on `Map<T, bool>`). Printed as `{1, 2}`.
 
 ```text
 alang run <file.al> [args...]    compile and run
-alang build <file.al> [-o out]   produce an executable
+alang build <file.al> [-o out]   produce an executable (on Windows, .exe is added to an output without extension)
 alang check <file.al>            check only
 alang emit-c <file.al>           print the generated C code
 alang interp <file.al> [args...] run with the interpreter, no C compiler (same output as `run`)
@@ -327,7 +328,7 @@ alang lsp                        language server (LSP over stdin/stdout): diagno
 alang version
 ```
 
-Environment variables: `CC` (the C compiler, default `cc`) and `ALANG_CFLAGS` (extra C compiler flags).
+Environment variables: `CC` (the C compiler, e.g. `clang` or `zig cc`; if unset, `cc`, `gcc` and `clang` are tried in order) and `ALANG_CFLAGS` (extra C compiler flags).
 
 Compiler exit codes: `0` success, `1` compile error, `2` usage error. `run` returns the program's own exit code.
 

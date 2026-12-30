@@ -80,6 +80,7 @@ python3 -m http.server -d site/_site 8000      # http://localhost:8000
 ## Hızlı başlangıç / Quick start
 
 Gerekenler / Requirements: [Rust](https://rustup.rs) ve bir C derleyicisi / and a C compiler (`cc`, `clang` or `gcc`).
+Windows'ta / On Windows: MSVC desteklenmez; LLVM `clang`, MinGW-w64 `gcc` ya da / or `CC="zig cc"` kullanın / use. Ayrıntılar / Details: [rehber §1](docs/tr/rehber.md#1-kurulum-ve-ilk-program) · [guide §1](docs/en/guide.md#1-installation-and-your-first-program)
 
 ```sh
 cargo build --release

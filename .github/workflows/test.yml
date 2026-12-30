@@ -26,3 +26,25 @@ jobs:
         run: cargo rustc --lib --release --target wasm32-unknown-unknown --crate-type cdylib
       - name: Site üretilebiliyor mu
         run: python3 site/build.py -o /tmp/alang-site
+
+  windows:
+    # Windows'ta derleyicinin derlenip örnekleri çalıştırabildiğini denetler (runner'da MinGW gcc bulunur).
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Derle
+        run: cargo build --release
+      - name: Örnekleri çalıştır
+        shell: bash
+        run: |
+          for f in examples/*.al; do
+            [ -f "${f%.al}.out" ] || continue
+            ./target/release/alang.exe run "$f" | tr -d '\r' | diff - "${f%.al}.out"
+            ./target/release/alang.exe interp "$f" | tr -d '\r' | diff - "${f%.al}.out"
+          done
+      - name: build .exe üretir
+        shell: bash
+        run: |
+          ./target/release/alang.exe build examples/merhaba.al -o merhaba
+          test -f merhaba.exe && ./merhaba.exe

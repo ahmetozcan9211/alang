@@ -37,7 +37,9 @@ For complete details, see the [Language Reference](reference.md).
 The alang compiler is written in Rust and translates your programs to C. You need:
 
 - [Rust](https://rustup.rs) (to build the compiler)
-- A C compiler: on macOS run `xcode-select --install`; on Linux, `gcc` or `clang`
+- A C compiler (GCC- or Clang-compatible): on macOS run `xcode-select --install`; on Linux, `gcc` or `clang`; on Windows, one of the options below
+
+The C compiler is only needed for `alang run` and `alang build`; `alang check` and `alang interp` work without one.
 
 ```sh
 cd alang
@@ -45,6 +47,14 @@ cargo build --release
 # optionally put it on your PATH:
 cp target/release/alang /usr/local/bin/
 ```
+
+**On Windows:** MSVC (`cl.exe`) is not supported; you need a GCC- or Clang-compatible compiler. Options:
+
+- Install [LLVM](https://github.com/llvm/llvm-project/releases) (`winget install LLVM.LLVM`); it puts `clang` on your PATH.
+- Install MinGW-w64 GCC with [MSYS2](https://www.msys2.org) (`pacman -S mingw-w64-ucrt-x86_64-gcc`) and add `...\msys64\ucrt64\bin` to your PATH.
+- Unpack the single-archive [Zig](https://ziglang.org/download/) toolchain and point alang at it: `set CC=zig cc` (in PowerShell, `$env:CC = "zig cc"`).
+
+If `CC` is not set, alang tries `cc`, `gcc` and `clang` in that order. The compiler binary is `target\release\alang.exe`; copy it to a folder on your PATH.
 
 Create a file called `hello.al`:
 
@@ -65,7 +75,7 @@ That's it. Every alang program starts at `main`. `print` writes a value followed
 To produce an executable, use `build`:
 
 ```sh
-alang build hello.al      # creates ./hello
+alang build hello.al      # creates ./hello (hello.exe on Windows)
 ./hello
 ```
 
@@ -1442,7 +1452,7 @@ The same interpreter, compiled to WebAssembly, powers the [playground](https://a
 
 ### Environment variables
 
-- `CC`: the C compiler to use (default `cc`)
+- `CC`: the C compiler to use; may be several words, e.g. `zig cc` (if unset, `cc`, `gcc` and `clang` are tried in order)
 - `ALANG_CFLAGS`: extra flags passed to the C compiler, for example when debugging:
 
 ```sh
