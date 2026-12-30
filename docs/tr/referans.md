@@ -19,7 +19,7 @@ Bir harf ya da `_` ile başlar; harf, rakam ve `_` içerir. Unicode harfleri (`�
 fn let var const struct enum impl import return if else while for in
 break continue match true false inout trait extern
 ```
-`self` ve `Self` anahtar kelime değildir, ancak metotlarda ve trait'lerde özel anlam taşır.
+`self` ve `Self` anahtar kelime değildir, ancak metotlarda ve trait'lerde özel anlam taşır. `dyn` de yalnızca tip konumunda (`dyn Trait`) özel anlam taşır.
 
 ### Sabit değerler (literal)
 | Tür | Örnekler |
@@ -42,6 +42,7 @@ Metin kaçış dizileri: `\n` `\t` `\r` `\0` `\\` `\"`, `\xHH` (en fazla `7F` ol
 | `[T]` | dinamik dizi (referans sayımlı, copy-on-write) | |
 | `Ad`, `Ad<T, ...>` | kullanıcı tanımlı struct ya da enum | |
 | `fn(A, B) -> R`, `fn(A)` | fonksiyon değeri (kapanış ya da adlı fonksiyon; ortam referans sayımlı) | |
+| `dyn Trait` | trait nesnesi: `Trait`'i uygulayan herhangi bir tipin değeri (kutulanmış, referans sayımlı; metotlar sanal tablodan çağrılır) | |
 
 Tüm tipler **değer semantiğine** sahiptir: atama, parametre geçirme ve değer döndürme mantıksal olarak kopyalar. Örtük tip dönüşümü yoktur.
 
@@ -57,7 +58,7 @@ const AD: tip = sabit_değer;
 struct Ad<T, ...> { alan: tip, ... }
 enum Ad<T, ...> { Varyant, Varyant(tip, ...), ... }
 impl<T, ...> Ad<T, ...> { fn ... }
-trait Ad { fn metot(self, ...) -> tip; fn varsayilan(self) { ... } ... }
+trait Ad: ÜstTrait + ... { fn metot(self, ...) -> tip; fn varsayilan(self) { ... } ... }
 impl<T: Sınır, ...> Trait for Tip { fn ... }
 fn ad<T: Sınır + Sınır, ...>(param: tip, inout param: tip, ...) -> dönüş_tipi { ... }
 extern fn ad(param: tip, ...) -> dönüş_tipi;
@@ -70,7 +71,8 @@ extern include "dosya.c";   extern object "dosya.c" "bayraklar";   extern lib "a
 - **struct:** alanlar virgülle ayrılır; sondaki virgül isteğe bağlıdır. Bir struct kendini doğrudan ya da dolaylı olarak değer olarak içeremez (sonsuz boyut); bunun yerine `[T]` kullanılır.
 - **enum:** varyantlar değer taşıyabilir. Özyinelemeli enum'lar dizi üzerinden kurulur: `enum Agac { Yaprak(int), Dal([Agac]) }`.
 - **impl:** metotları bir tipe bağlar. İlk parametre `self` ya da `inout self` olabilir. `self` almayan fonksiyonlar statiktir ve `Tip::ad(...)` biçiminde çağrılır. Prelude tipleri ve yerleşik tipler (`int`, `float`, `bool`, `str`, `[T]`) dahil her tipe `impl` eklenebilir. Bir tipte aynı adda iki metot olamaz; yerleşik bir metotla aynı ada sahip metot tanımlanamaz.
-- **trait:** metot imzalarından oluşur. `;` ile biten metotlar zorunludur, gövdesi olanlar varsayılandır. `Self`, uygulayan tipin yerine geçer. `self` almayan trait metotları statiktir ve generic kodda `T::metot()` ile çağrılır.
+- **trait:** metot imzalarından oluşur. `;` ile biten metotlar zorunludur, gövdesi olanlar varsayılandır. `Self`, uygulayan tipin yerine geçer. `self` almayan trait metotları statiktir ve generic kodda `T::metot()` ile çağrılır. `trait A: B + C` yazımı üst trait bildirir: `A`'yı uygulayan her tip `B` ve `C`'yi de uygulamalıdır; `T: A` sınırı `B` ve `C`'nin metotlarını da kullandırır. Üst trait zinciri döngü oluşturamaz.
+- **dyn Trait:** beklenen tip `dyn T` olduğunda `T`'yi uygulayan bir değer kendiliğinden `dyn T`'ye çevrilir. `dyn T` üzerinden `T`'nin ve üst trait'lerinin, `self` (inout olmayan) alan ve imzasında başka yerde `Self` geçmeyen metotları çağrılabilir. `==` gerçek tipler ve değerler aynıysa doğrudur; yazdırma ve `hash` gerçek tipe devredilir. `dyn T`, generic bir `U: T` sınırını karşılar.
 - **impl Trait for Tip:** tüm zorunlu metotlar sağlanmalı, imzalar trait'tekiyle aynı olmalıdır; trait'te olmayan metot eklenemez. Bir trait, aynı tip başı (`Kutu`, `int`, `[]` ...) için en fazla bir kez uygulanabilir. `impl<T: Show> Show for Kutu<T>` gibi koşullu uygulamalar yazılabilir.
 - **fn:** dönüş tipi yazılmazsa fonksiyon değer döndürmez. Değer döndüren fonksiyonlar her yolda `return` etmelidir. Ancak `panic(...)`, `exit(...)` ve içinde `break` olmayan bir `while true` döngüsü de yolu sonlandırmış sayılır.
 - **main:** parametre almaz, dönüş tipi yoktur ya da `int`'tir (çıkış kodu olarak kullanılır).
@@ -428,7 +430,7 @@ Yollar, bulundukları dosyaya göredir; `"std/handles.c"` standart tutamaç tabl
 ## 15. Bilinen kısıtlar (1.0)
 
 - Kapanışlar değerleri kopyalayarak yakalar; yakalanan değerler kapanış içinde değiştirilemez.
-- Trait'ler generic parametre almaz; üst trait (supertrait) ve dinamik dağıtım (`dyn`) yoktur. Farklı tipleri tek dizide tutmak için enum kullanılır.
+- Trait'ler generic parametre almaz (`trait Donustur<T>` yazılamaz).
 - Bir trait, aynı tip başı için yalnızca bir kez uygulanabilir (`impl Show for Kutu<int>` ve `impl Show for Kutu<str>` birlikte yazılamaz).
 - Generic fonksiyonlar yalnızca tip parametreleri beklenen tipten çıkarılabiliyorsa değer olarak kullanılabilir (`xs.map(id)` gibi çağrılarda dönüş tipi bilinmediği için tip notu gerekir).
 - Tek tamsayı tipi vardır (`int`, 64 bit) ve tek ondalıklı tip vardır (`float`, 64 bit).

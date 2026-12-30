@@ -792,6 +792,10 @@ impl<'a, H: Host> Interp<'a, H> {
                 }
             }
             ExprKind::Match(x, arms) => self.match_expr(env, x, arms, &e.ty)?,
+            ExprKind::ToDyn(x, vt) => {
+                let v = self.eval(env, x)?;
+                V::Enum(*vt as u32, Rc::new(vec![v]))
+            }
             ExprKind::Lambda(l) => {
                 let caps = l.captures.iter().map(|(n, _)| env.get(n).clone()).collect();
                 V::Fn(Rc::new(FnV::Lam(l, caps)))
@@ -826,6 +830,13 @@ impl<'a, H: Host> Interp<'a, H> {
                     V::Enum(*idx as u32, Rc::new(vs))
                 }
                 Callee::Builtin(b) => self.builtin(env, *b, args, e)?,
+                Callee::DynMethod(slot) => {
+                    let mut vs = self.eval_args(env, args)?;
+                    let V::Enum(vt, p) = vs[0].clone() else { unreachable!("dyn değer bekleniyordu") };
+                    vs[0] = p[0].clone();
+                    let key = self.ch.vtables[vt as usize].methods[*slot].as_str();
+                    self.call(key, vs)?.0
+                }
                 _ => unreachable!("çözümlenmemiş çağrı"),
             },
         })
@@ -954,6 +965,10 @@ impl<'a, H: Host> Interp<'a, H> {
             return Ok(());
         }
         match (t, v) {
+            (Type::Dyn(_), V::Enum(vt, p)) => {
+                let ty = self.ch.vtables[*vt as usize].ty.clone();
+                return self.repr(&p[0], &ty, out);
+            }
             (Type::Int, V::Int(n)) => out.extend_from_slice(n.to_string().as_bytes()),
             (Type::Float, V::Float(f)) => out.extend_from_slice(fmt_float(*f).as_bytes()),
             (Type::Bool, V::Bool(b)) => out.extend_from_slice(if *b { b"true" } else { b"false" }),
@@ -1008,6 +1023,7 @@ impl<'a, H: Host> Interp<'a, H> {
 
     fn hash(&self, v: &V<'a>, t: &Type) -> u64 {
         match (t, v) {
+            (Type::Dyn(_), V::Enum(vt, p)) => self.hash(&p[0], &self.ch.vtables[*vt as usize].ty),
             (_, V::Int(n)) => mix(*n as u64),
             (_, V::Bool(b)) => mix(if *b { 1 } else { 2 }),
             (_, V::Float(f)) => mix((if *f == 0.0 { 0.0f64 } else { *f }).to_bits()),

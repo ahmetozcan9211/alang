@@ -28,12 +28,35 @@ pub struct Checked {
     pub externs: Vec<crate::sys::ExternSig>,
     /// Programla birlikte derlenecek C dosyaları ve kütüphaneler.
     pub natives: Vec<Native>,
+    /// `dyn Trait` değerlerinin metot tabloları.
+    pub vtables: Vec<VTable>,
+    /// Her trait için `dyn` üzerinden çağrılabilen metotlar (vtable sırası).
+    pub dyn_slots: HashMap<String, Vec<DynSlot>>,
+}
+
+/// Bir somut tipin bir trait için metot tablosu.
+#[derive(Debug, Clone)]
+pub struct VTable {
+    pub tr: String,
+    pub ty: Type,
+    /// `dyn_slots[tr]` sırasıyla metot örnek anahtarları
+    pub methods: Vec<String>,
+}
+
+/// `dyn` üzerinden çağrılabilen bir metot: `self` dışındaki parametreler ve dönüş tipi.
+#[derive(Debug, Clone)]
+pub struct DynSlot {
+    pub name: String,
+    pub params: Vec<Type>,
+    pub ret: Type,
 }
 
 /// Bir trait'in bilgileri.
 struct TraitInfo {
     /// Ayrıştırıcıdan geldiği gibi (varsayılan gövdeler kopyalanırken kullanılır).
     raw: Vec<(FnDef, bool)>,
+    supers: Vec<String>,
+    span: Span,
 }
 
 /// `impl Trait for Tip` kaydı.
@@ -205,6 +228,9 @@ struct Checker {
     item_spans: HashMap<String, Span>,
     externs: Vec<crate::sys::ExternSig>,
     extern_idx: HashMap<String, u16>,
+    trait_names: HashSet<String>,
+    vtables: Vec<VTable>,
+    vt_index: HashMap<(String, Type), usize>,
 }
 
 pub fn check(prog: Program) -> Result<Checked, Vec<Error>> {
@@ -239,6 +265,9 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
         item_spans: HashMap::new(),
         externs: vec![],
         extern_idx: HashMap::new(),
+        trait_names: HashSet::new(),
+        vtables: vec![],
+        vt_index: HashMap::new(),
     };
     let Program { structs, enums, mut fns, consts, traits, impls, externs, natives } = prog;
     if index {
@@ -259,6 +288,8 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
             c.errors.push(Error::new(format!("'{}' tipi zaten tanımlı", name), span));
         }
     }
+
+    c.trait_names = traits.iter().map(|t| t.name.clone()).collect();
 
     // 2. struct ve enum gövdeleri
     for mut s in structs {
@@ -345,7 +376,7 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
             }
             c.trait_sigs.insert(format!("{}::{}", t.name, m.name), sig);
         }
-        c.traits.insert(t.name.clone(), TraitInfo { raw: t.methods });
+        c.traits.insert(t.name.clone(), TraitInfo { raw: t.methods, supers: t.supers, span: t.span });
     }
 
     // 2c. impl Trait for Tip
@@ -447,6 +478,34 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
                 self_ty: imp.self_ty.clone(),
                 head,
             });
+        }
+    }
+
+    // 2d. üst trait'ler: var olmalı, döngü olmamalı ve her uygulama üst trait'leri de uygulamalı
+    let mut tnames: Vec<String> = c.traits.keys().cloned().collect();
+    tnames.sort();
+    for t in &tnames {
+        let info = &c.traits[t];
+        for s in &info.supers {
+            if !c.traits.contains_key(s) {
+                c.errors.push(Error::new(format!("bilinmeyen üst trait '{}'", s), info.span));
+            }
+        }
+        if c.super_closure(t).contains(t) {
+            c.errors.push(Error::new(format!("'{}' trait'i kendi üst trait'i olamaz (döngü)", t), info.span));
+        }
+    }
+    for t in &tnames {
+        let sups = c.super_closure(t);
+        for r in c.impls.get(t).map(|v| v.as_slice()).unwrap_or(&[]) {
+            for s in &sups {
+                if s != t && !c.impls.get(s).is_some_and(|v| v.iter().any(|x| x.head == r.head)) {
+                    c.errors.push(Error::new(
+                        format!("'{}' için '{}' uygulanmış ama üst trait'i '{}' uygulanmamış; 'impl {} for {}' ekleyin", r.head, t, s, s, r.self_ty),
+                        c.traits[t].span,
+                    ));
+                }
+            }
         }
     }
 
@@ -686,7 +745,8 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
     }
     c.done.sort_by(|a, b| a.name.cmp(&b.name));
     let syms = std::mem::take(&mut c.syms);
-    (Ok(Checked { env: c.env, fns: c.done, consts: kept_consts, show, externs: c.externs, natives }), syms)
+    let dyn_slots = c.trait_names.iter().map(|t| (t.clone(), c.dyn_slots(t))).collect();
+    (Ok(Checked { env: c.env, fns: c.done, consts: kept_consts, show, externs: c.externs, natives, vtables: c.vtables, dyn_slots }), syms)
 }
 
 fn builtin_head(n: &str) -> bool {
@@ -804,6 +864,17 @@ fn diverges(b: &[Stmt]) -> bool {
     })
 }
 
+/// Tip `Self` içeriyor mu?
+fn mentions_self(t: &Type) -> bool {
+    match t {
+        Type::Named(n, a) => n == "Self" || a.iter().any(mentions_self),
+        Type::Param(p) => p == "Self",
+        Type::Array(e) => mentions_self(e),
+        Type::Fn(ps, r) => ps.iter().any(mentions_self) || mentions_self(r),
+        _ => false,
+    }
+}
+
 /// İki dalın tiplerini birleştirir (`None`: dal çıkıyor, değer üretmiyor).
 fn unify_branches(a: Option<Type>, b: Option<Type>, span: Span) -> R<Option<Type>> {
     match (a, b) {
@@ -905,6 +976,9 @@ impl Checker {
                     self.resolve_type(a, tps, span)?;
                 }
                 Ok(())
+            }
+            Type::Dyn(t) if !self.trait_names.contains(t.as_str()) => {
+                err(format!("'dyn {}': '{}' adında bir trait yok", t, t), span)
             }
             _ => Ok(()),
         }
@@ -1035,7 +1109,7 @@ impl Checker {
         let map: HashMap<String, Type> =
             f.tparams.iter().map(|p| (p.clone(), Type::Param(format!("{}'", p)))).collect();
         self.abstract_mode = true;
-        self.cur_bounds = f.bounds.iter().map(|(p, b)| (format!("{}'", p), b.clone())).collect();
+        self.cur_bounds = f.bounds.iter().map(|(p, b)| (format!("{}'", p), self.expand_bounds(b))).collect();
         self.cur_map = map.clone();
         let r = self.check_body(&mut f, &map, name);
         self.abstract_mode = false;
@@ -1072,6 +1146,9 @@ impl Checker {
         if let Type::Param(p) = ty {
             return self.cur_bounds.get(p).is_some_and(|b| b.iter().any(|x| x == tr));
         }
+        if let Type::Dyn(d) = ty {
+            return d == tr || self.super_closure(d).iter().any(|x| x == tr);
+        }
         let Some(head) = ty.head() else { return false };
         let Some(recs) = self.impls.get(tr) else { return false };
         for r in recs.iter().filter(|r| r.head == head) {
@@ -1091,6 +1168,35 @@ impl Checker {
     }
 
     /// Generic çağrının tip argümanları sınırları karşılıyor mu?
+    /// Trait'in tüm üst trait'leri (dolaylılar dahil; kendisi yalnızca döngü varsa).
+    fn super_closure(&self, t: &str) -> Vec<String> {
+        let mut out: Vec<String> = vec![];
+        let mut stack: Vec<String> = self.traits.get(t).map(|i| i.supers.clone()).unwrap_or_default();
+        while let Some(s) = stack.pop() {
+            if out.contains(&s) {
+                continue;
+            }
+            if let Some(i) = self.traits.get(&s) {
+                stack.extend(i.supers.iter().cloned());
+            }
+            out.push(s);
+        }
+        out
+    }
+
+    /// Sınır listesine üst trait'leri ekler (`T: A` ve `trait A: B` ise `T: B` de geçerlidir).
+    fn expand_bounds(&self, bs: &[String]) -> Vec<String> {
+        let mut out: Vec<String> = bs.to_vec();
+        for b in bs {
+            for s in self.super_closure(b) {
+                if !out.contains(&s) {
+                    out.push(s);
+                }
+            }
+        }
+        out
+    }
+
     fn check_bounds(&self, name: &str, bounds: &[(String, Vec<String>)], map: &HashMap<String, Type>, span: Span) -> R<()> {
         for (tp, bs) in bounds {
             let Some(t) = map.get(tp) else { continue };
@@ -1741,7 +1847,87 @@ impl Checker {
         if fresh && self.index && r.is_ok() {
             self.record(e);
         }
+        // beklenen tip `dyn Trait` ise trait'i uygulayan değer kendiliğinden çevrilir
+        if let (Ok(t), Some(Type::Dyn(tr))) = (&r, expected) {
+            if !matches!(t, Type::Dyn(_) | Type::Unknown | Type::Void) && self.implements(t, tr, 0) {
+                let tr = tr.clone();
+                let t = t.clone();
+                let vt = self.vtable(&tr, &t, e.span)?;
+                let span = e.span;
+                let inner = std::mem::replace(e, Expr::new(ExprKind::Int(0), span));
+                *e = Expr::new(ExprKind::ToDyn(Box::new(inner), vt), span);
+                e.ty = Type::Dyn(tr);
+                return Ok(e.ty.clone());
+            }
+            if !matches!(t, Type::Dyn(_) | Type::Unknown | Type::Void | Type::Param(_))
+                && self.trait_names.contains(tr)
+            {
+                return err(
+                    &format!(
+                        "'{}' tipi '{}' trait'ini uygulamıyor; 'dyn {}' olarak kullanılamaz (bir 'impl {} for {}' bloğu ekleyin)",
+                        t, tr, tr, tr, t
+                    ),
+                    e.span,
+                );
+            }
+        }
         r
+    }
+
+    /// Trait'in `dyn` üzerinden çağrılabilen metotları: alıcısı `self` (inout olmayan) olan ve
+    /// imzasında başka yerde `Self` geçmeyen metotlar; trait'in kendisi, sonra üst trait'leri.
+    fn dyn_slots(&self, tr: &str) -> Vec<DynSlot> {
+        let mut order = vec![tr.to_string()];
+        let mut sups = self.super_closure(tr);
+        sups.sort();
+        order.extend(sups.into_iter().filter(|s| s != tr));
+        let mut out: Vec<DynSlot> = vec![];
+        for t in order {
+            let Some(info) = self.traits.get(&t) else { continue };
+            for (m, _) in &info.raw {
+                let Some(sig) = self.trait_sigs.get(&format!("{}::{}", t, m.name)) else { continue };
+                let Some(first) = sig.params.first() else { continue };
+                if first.name != "self" || first.inout || out.iter().any(|s| s.name == m.name) {
+                    continue;
+                }
+                let rest: Vec<Type> = sig.params[1..].iter().map(|p| p.ty.clone()).collect();
+                if rest.iter().chain([&sig.ret]).any(mentions_self) || sig.params[1..].iter().any(|p| p.inout) {
+                    continue;
+                }
+                out.push(DynSlot { name: m.name.clone(), params: rest, ret: sig.ret.clone() });
+            }
+        }
+        out
+    }
+
+    /// `ty` tipinin `tr` için metot tablosu (gerekirse oluşturur).
+    fn vtable(&mut self, tr: &str, ty: &Type, span: Span) -> R<usize> {
+        if self.abstract_mode || !is_concrete(ty) || matches!(ty, Type::Param(_)) {
+            // generic şablon: tablo somut örneklerde kurulur
+            return Ok(usize::MAX);
+        }
+        if let Some(&i) = self.vt_index.get(&(tr.to_string(), ty.clone())) {
+            return Ok(i);
+        }
+        let head = ty.head().unwrap_or_default();
+        let mut methods = vec![];
+        for slot in self.dyn_slots(tr) {
+            let full = format!("{}::{}", head, slot.name);
+            let mut recv = Expr::new(ExprKind::Var("self".into()), span);
+            recv.ty = ty.clone();
+            let mut args = vec![Arg { inout: false, expr: recv, span }];
+            for p in &slot.params {
+                let mut x = Expr::new(ExprKind::Var("_".into()), span);
+                x.ty = p.clone();
+                args.push(Arg { inout: false, expr: x, span });
+            }
+            let (key, _) = self.call_fn(&full, &mut args, Some((ty.clone(), None)), &[], None, span)?;
+            methods.push(key);
+        }
+        let i = self.vtables.len();
+        self.vtables.push(VTable { tr: tr.to_string(), ty: ty.clone(), methods });
+        self.vt_index.insert((tr.to_string(), ty.clone()), i);
+        Ok(i)
     }
 
     fn expr_body(&mut self, e: &mut Expr, expected: Option<&Type>) -> R<Type> {
@@ -1814,6 +2000,7 @@ impl Checker {
             }
             ExprKind::Var(n) => self.lookup_var(n).map(|v| v.0).unwrap(),
             ExprKind::If(c, then, els) => self.if_expr(c, then, els.as_mut(), expected, span)?,
+            ExprKind::ToDyn(..) => return err("iç hata: dyn dönüşümü iki kez denetlendi", span),
             ExprKind::Match(x, arms) => self.check_match(x, arms, span, Some(expected))?,
             ExprKind::FnRef(_) => return err("iç hata: fonksiyon değeri iki kez denetlendi", span),
             ExprKind::Lambda(l) => self.lambda(l, expected, span)?,
@@ -2182,6 +2369,27 @@ impl Checker {
                     *callee = Callee::Fn(String::new());
                     return Ok(ret);
                 }
+                if let Type::Dyn(tr) = &rt {
+                    let slots = self.dyn_slots(tr);
+                    let Some(i) = slots.iter().position(|s| s.name == m) else {
+                        let in_trait = std::iter::once(tr.clone())
+                            .chain(self.super_closure(tr))
+                            .any(|t| self.trait_sigs.contains_key(&format!("{}::{}", t, m)));
+                        return err(
+                            if in_trait {
+                                format!("'{}' metodu 'dyn {}' üzerinden çağrılamaz (statik, 'inout self' alıyor ya da imzasında Self geçiyor)", m, tr)
+                            } else {
+                                format!("'dyn {}' tipinin '{}' adında bir metodu yok", tr, m)
+                            },
+                            span,
+                        );
+                    };
+                    let slot = slots[i].clone();
+                    self.args_typed(args, &slot.params, &m, span)?;
+                    args.insert(0, Arg { inout: false, expr: recv, span: rspan });
+                    *callee = Callee::DynMethod(i);
+                    return Ok(slot.ret);
+                }
                 let Some(head) = rt.head() else {
                     return err(format!("'{}' tipinin metodu yok", rt), span);
                 };
@@ -2214,7 +2422,7 @@ impl Checker {
                 *callee = Callee::Fn(key);
                 Ok(ret)
             }
-            Callee::Fn(_) | Callee::Builtin(_) | Callee::Variant(_) => {
+            Callee::Fn(_) | Callee::Builtin(_) | Callee::Variant(_) | Callee::DynMethod(_) => {
                 err("iç hata: çağrı iki kez denetlendi", span)
             }
         }

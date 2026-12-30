@@ -1150,6 +1150,108 @@ fn main() {
 
 `Kutu<T>` yalnızca `T` de `Show` uyguluyorsa `Show` uygular. `int` `Show` uygulamadığı için `Kutu<int>` varsayılan gösterimle yazılır.
 
+### Üst trait'ler
+
+Bir trait başka trait'leri gerektirebilir: `trait Selamlar: Adli + Show` yazıldığında, `Selamlar`'ı uygulayan her tip `Adli` ve `Show`'u da uygulamak zorundadır. Karşılığında `T: Selamlar` sınırı olan generic kod üst trait'lerin metotlarını da kullanabilir:
+
+```alang
+trait Adli {
+    fn ad(self) -> str;
+}
+
+trait Selamlar: Adli {
+    fn selam(self) -> str {
+        return "merhaba {self.ad()}";
+    }
+}
+
+struct Kisi {
+    isim: str,
+}
+
+impl Adli for Kisi {
+    fn ad(self) -> str {
+        return self.isim;
+    }
+}
+
+impl Selamlar for Kisi {}
+
+fn tanit<T: Selamlar>(x: T) {
+    print("{x.selam()} ({x.ad()})");
+}
+
+fn main() {
+    tanit(Kisi { isim: "Ada" });   // merhaba Ada (Ada)
+}
+```
+
+`impl Adli for Kisi` unutulursa derleyici bunu söyler. Üst trait zinciri döngü oluşturamaz.
+
+### Trait nesneleri: dyn
+
+Generic'ler her tip için ayrı kod üretir; bu hızlıdır ama bir dizideki bütün elemanlar aynı tipte olmalıdır. Farklı tipleri tek bir yerde tutmak için **trait nesnesi** kullanılır: `dyn Sekil`, `Sekil`'i uygulayan *herhangi* bir tipin değeridir. Metot çağrısı çalışma anında, değerin gerçek tipine göre seçilir (dinamik dağıtım):
+
+```alang
+trait Sekil {
+    fn alan(self) -> float;
+    fn ad(self) -> str;
+}
+
+struct Daire {
+    r: float,
+}
+
+struct Kare {
+    a: float,
+}
+
+impl Sekil for Daire {
+    fn alan(self) -> float {
+        return 3.0 * self.r * self.r;
+    }
+    fn ad(self) -> str {
+        return "daire";
+    }
+}
+
+impl Sekil for Kare {
+    fn alan(self) -> float {
+        return self.a * self.a;
+    }
+    fn ad(self) -> str {
+        return "kare";
+    }
+}
+
+fn toplam(xs: [dyn Sekil]) -> float {
+    var t = 0.0;
+    for s in xs {
+        t = t + s.alan();
+    }
+    return t;
+}
+
+fn main() {
+    var sekiller: [dyn Sekil] = [Daire { r: 1.0 }, Kare { a: 2.0 }];
+    sekiller.push(Kare { a: 3.0 });
+    for s in sekiller {
+        print("{s.ad()}: {s.alan()}");
+    }
+    print(toplam(sekiller));   // 16.0
+    print(sekiller[1]);        // Kare { a: 2.0 }
+}
+```
+
+Kurallar:
+
+- Beklenen tip `dyn T` olduğunda (`let`, fonksiyon argümanı, dizi elemanı, struct alanı, `return`), `T`'yi uygulayan bir değer kendiliğinden çevrilir.
+- `dyn T` üzerinden `T`'nin ve üst trait'lerinin metotları çağrılabilir. Yalnızca `self` alan ve imzasının başka bir yerinde `Self` geçmeyen metotlar bu şekilde çağrılabilir; statik metotlar, `inout self` ve `-> Self` döndüren metotlar çağrılamaz.
+- `dyn T` değerleri diğer değerler gibi kopyalanır, karşılaştırılır (`==` gerçek tipler ve değerler aynıysa doğrudur), yazdırılır, `Map` anahtarı ya da görevlere (`spawn`) aktarılabilir.
+- Generic bir `T: Sekil` sınırına `dyn Sekil` de uyar.
+
+Hangisini seçmeli? Tip kümesi sabit ve sizin elinizdeyse **enum**, performans önemliyse **generic**, dışarıdan yeni tiplerin eklenebilmesi gerekiyorsa **dyn**.
+
 **Alıştırma 12.1:** `ses(self) -> str` ve `ad(self) -> str` metotları olan bir `Hayvan` trait'i tanımlayın. `Kedi` ve `Kopek` için uygulayın. Bir dizideki her hayvan için `"<ad> der ki <ses>"` yazdıran generic bir `koro` fonksiyonu yazın.
 
 ---

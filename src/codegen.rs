@@ -54,6 +54,10 @@ fn m(t: &Type) -> String {
             }
             s
         }
+        Type::Dyn(n) => {
+            let mn = mangle_ident(n);
+            format!("D{}{}", mn.len(), mn)
+        }
         Type::Fn(ps, r) => {
             let mut s = format!("F{}", ps.len());
             for p in ps {
@@ -161,6 +165,10 @@ struct Gen<'a> {
     lam_caps: Vec<(usize, Vec<(String, Type)>)>,
     deep_emitted: HashSet<Type>,
     task_emitted: HashSet<Type>,
+    vtables: &'a [crate::checker::VTable],
+    dyn_slots: &'a HashMap<String, Vec<crate::checker::DynSlot>>,
+    vt_emitted: HashSet<usize>,
+    dyn_code: String,
     /// upper/lower kullanıldı mı (harf tabloları yalnızca o zaman eklenir)
     case_used: bool,
 }
@@ -210,6 +218,10 @@ pub fn generate_full(ch: &Checked) -> Output {
         lam_caps: vec![],
         deep_emitted: HashSet::new(),
         task_emitted: HashSet::new(),
+        vtables: &ch.vtables,
+        dyn_slots: &ch.dyn_slots,
+        vt_emitted: HashSet::new(),
+        dyn_code: String::new(),
         case_used: false,
     };
     g.ensure(&Type::Array(Box::new(Type::Str)));
@@ -278,6 +290,8 @@ pub fn generate_full(ch: &Checked) -> Output {
     o.push_str(&g.lam_protos);
     o.push_str("\n/* ===== tip yardımcıları ===== */\n");
     o.push_str(&g.helpers);
+    o.push_str("\n/* ===== dyn tabloları ===== */\n");
+    o.push_str(&g.dyn_code);
     o.push_str("\n/* ===== program ===== */\n");
     o.push_str(&g.fns);
     o.push_str(&g.lam_fns);
@@ -533,7 +547,7 @@ impl<'a> Gen<'a> {
 
     fn needs_drop(&self, t: &Type) -> bool {
         match t {
-            Type::Str | Type::Array(_) | Type::Fn(..) => true,
+            Type::Str | Type::Array(_) | Type::Fn(..) | Type::Dyn(_) => true,
             Type::Named(..) => {
                 if let Some(&b) = self.drop_memo.borrow().get(t) {
                     return b;
@@ -561,7 +575,7 @@ impl<'a> Gen<'a> {
             Type::Str => "AlStr*".into(),
             Type::Void => "void".into(),
             Type::Array(_) => format!("{}*", sname(t)),
-            Type::Named(..) | Type::Fn(..) => sname(t),
+            Type::Named(..) | Type::Fn(..) | Type::Dyn(_) => sname(t),
             Type::Param(_) | Type::Unknown => unreachable!("somut olmayan tip: {}", t),
         }
     }
@@ -628,7 +642,7 @@ impl<'a> Gen<'a> {
 
     /// Bir tip için C tanımını ve yardımcı fonksiyonlarını (bir kez) üretir.
     fn ensure(&mut self, t: &Type) {
-        if !matches!(t, Type::Array(_) | Type::Named(..) | Type::Fn(..)) || !self.emitted.insert(t.clone()) {
+        if !matches!(t, Type::Array(_) | Type::Named(..) | Type::Fn(..) | Type::Dyn(_)) || !self.emitted.insert(t.clone()) {
             return;
         }
         let sn = sname(t);
@@ -636,6 +650,7 @@ impl<'a> Gen<'a> {
         match t {
             Type::Array(e) => self.gen_array(t, e),
             Type::Fn(ps, r) => self.gen_fnty(t, ps, r),
+            Type::Dyn(tr) => self.gen_dyn(t, tr),
             _ => {
                 if let Some(fields) = self.env.struct_fields(t) {
                     self.gen_struct(t, fields)
@@ -683,6 +698,86 @@ impl<'a> Gen<'a> {
         }
         self.protos.push_str(&protos);
         self.helpers.push_str(&body);
+    }
+
+    /// `dyn Trait` tipi: { kutu, tablo } ve trait'e özgü tablo yapısı.
+    fn gen_dyn(&mut self, t: &Type, tr: &str) {
+        let sn = sname(t);
+        let mm = m(t);
+        self.defs.push((sn.clone(), format!("struct {} {{ AlFnHdr *b; const AlVtBase *vt; }};\n", sn), vec![]));
+        let slots = self.dyn_slots.get(tr).cloned().unwrap_or_default();
+        let mut vs = format!("struct AlVt_{} {{ AlVtBase base;", mm);
+        for (i, s) in slots.iter().enumerate() {
+            let rc = self.ctype(&s.ret);
+            let mut ps = vec!["AlFnHdr *".to_string()];
+            for p in &s.params {
+                ps.push(self.ctype(p));
+            }
+            write!(vs, " {} (*s{})({});", rc, i, ps.join(", ")).unwrap();
+        }
+        vs.push_str(" };\n");
+        self.defs.push((format!("AlVt_{}", mm), vs, vec![]));
+        writeln!(
+            self.protos,
+            "static {sn} al_copy_{mm}({sn} v);\nstatic void al_drop_{mm}({sn} v);\nstatic bool al_eq_{mm}({sn} a, {sn} b);\nstatic AlStr *al_str_{mm}({sn} v);\nstatic uint64_t al_hash_{mm}({sn} v);"
+        )
+        .unwrap();
+        writeln!(
+            self.helpers,
+            "static {sn} al_copy_{mm}({sn} v) {{ al_env_retain(v.b); return v; }}\n\
+             static void al_drop_{mm}({sn} v) {{ al_env_release(v.b); }}\n\
+             static bool al_eq_{mm}({sn} a, {sn} b) {{ return a.vt == b.vt && a.vt->eq(a.b, b.b); }}\n\
+             static AlStr *al_str_{mm}({sn} v) {{ return v.vt->repr(v.b); }}\n\
+             static uint64_t al_hash_{mm}({sn} v) {{ return v.vt->hash(v.b); }}"
+        )
+        .unwrap();
+    }
+
+    /// Bir somut tipin trait tablosu: kutu yapısı, sarmalayıcılar ve tablo (bir kez).
+    fn ensure_vtable(&mut self, i: usize) {
+        if !self.vt_emitted.insert(i) {
+            return;
+        }
+        let vt = self.vtables[i].clone();
+        let dty = Type::Dyn(vt.tr.clone());
+        self.ensure(&dty);
+        let dm = m(&dty);
+        let tc = self.ctype(&vt.ty);
+        let bx = format!("struct AlBox{}", i);
+        let mut o = format!("{bx} {{ AlFnHdr h; {tc} v; }};\n");
+        let vdrop = self.drop_stmt(&vt.ty, "b->v").unwrap_or_default();
+        let vdeep = self.deep_expr(&vt.ty, "s->v");
+        let eq = self.eq_expr(&vt.ty, &format!("(({bx} *)a)->v"), &format!("(({bx} *)b)->v"));
+        let hash = self.hash_expr(&vt.ty, &format!("(({bx} *)h)->v"));
+        let repr = self.repr_fn(&vt.ty);
+        write!(
+            o,
+            "static void al_boxdrop{i}(AlFnHdr *h) {{ {bx} *b = ({bx} *)h; {vdrop} free(b); }}\n\
+             static AlFnHdr *al_boxclone{i}(AlFnHdr *h) {{ {bx} *s = ({bx} *)h; {bx} *d = ({bx} *)al_env_alloc(sizeof({bx}), al_boxdrop{i}, al_boxclone{i}); d->v = {vdeep}; return &d->h; }}\n\
+             static bool al_vteq{i}(AlFnHdr *a, AlFnHdr *b) {{ return {eq}; }}\n\
+             static uint64_t al_vthash{i}(AlFnHdr *h) {{ return {hash}; }}\n\
+             static AlStr *al_vtrepr{i}(AlFnHdr *h) {{ return {repr}((({bx} *)h)->v); }}\n"
+        )
+        .unwrap();
+        let slots = self.dyn_slots.get(&vt.tr).cloned().unwrap_or_default();
+        let mut names = vec![];
+        for (k, (s, key)) in slots.iter().zip(&vt.methods).enumerate() {
+            let rc = self.ctype(&s.ret);
+            let mut decl = vec!["AlFnHdr *h".to_string()];
+            let mut call = vec![format!("(({bx} *)h)->v")];
+            for (j, p) in s.params.iter().enumerate() {
+                decl.push(format!("{} a{}", self.ctype(p), j));
+                call.push(format!("a{}", j));
+            }
+            let body = format!("f_{}({})", mangle_ident(key), call.join(", "));
+            let body = if s.ret == Type::Void { format!("{};", body) } else { format!("return {};", body) };
+            writeln!(o, "static {} al_vtm{}_{}({}) {{ {} }}", rc, i, k, decl.join(", "), body).unwrap();
+            names.push(format!("al_vtm{}_{}", i, k));
+        }
+        let mut init = vec![format!("{{ al_vteq{i}, al_vthash{i}, al_vtrepr{i} }}")];
+        init.extend(names);
+        writeln!(o, "static const struct AlVt_{} al_vt{} = {{ {} }};", dm, i, init.join(", ")).unwrap();
+        self.dyn_code.push_str(&o);
     }
 
     fn gen_fnty(&mut self, t: &Type, ps: &[Type], r: &Type) {
@@ -1658,6 +1753,19 @@ impl<'a> Gen<'a> {
                 Val::Own(format!("al_{}_lit({}, ({}[]){{{}}})", m(&e.ty), os.len(), ce, os.join(", ")))
             }
             ExprKind::Try(inner) => self.gen_try(inner),
+            ExprKind::ToDyn(x, vt) => {
+                let vt = *vt;
+                self.ensure_vtable(vt);
+                let v = self.gen(x);
+                let o = self.owned(v, &x.ty);
+                let bx = self.new_tmp();
+                self.line(&format!(
+                    "struct AlBox{vt} *{bx} = (struct AlBox{vt} *)al_env_alloc(sizeof(struct AlBox{vt}), al_boxdrop{vt}, al_boxclone{vt});"
+                ));
+                self.line(&format!("{bx}->v = {o};"));
+                let dc = self.ctype(&e.ty);
+                Val::Own(format!("(({dc}){{ .b = &{bx}->h, .vt = &al_vt{vt}.base }})"))
+            }
             ExprKind::If(c, then, els) => self.gen_if_expr(&e.ty, c, then, els.as_deref()),
             ExprKind::Match(x, arms) => self.gen_match_expr(&e.ty, x, arms),
             ExprKind::Lambda(l) => self.gen_lambda(l, &e.ty),
@@ -1706,6 +1814,25 @@ impl<'a> Gen<'a> {
                     Val::Own(self.variant_lit(&e.ty, &vname, &os))
                 }
                 Callee::Builtin(b) => self.gen_builtin(*b, args, &e.ty, e.span.line),
+                Callee::DynMethod(slot) => {
+                    let dty = args[0].expr.ty.clone();
+                    let dm = m(&dty);
+                    let avs = self.eval_args(args);
+                    let mut cs = vec![];
+                    for (a, v) in args.iter().zip(avs) {
+                        cs.push(match v {
+                            ArgV::Val(v) => self.borrowed(v, &a.expr.ty),
+                            ArgV::Ref(lv) => format!("&({})", lv),
+                        });
+                    }
+                    let dc = self.ctype(&dty);
+                    let d = self.temp_nodrop(&dty, &cs[0]);
+                    let _ = dc;
+                    let mut call = vec![format!("{}.b", d)];
+                    call.extend(cs[1..].iter().cloned());
+                    let c = format!("((const struct AlVt_{} *){}.vt)->s{}({})", dm, d, slot, call.join(", "));
+                    self.call_result(&e.ty, c)
+                }
                 _ => unreachable!("çözümlenmemiş çağrı"),
             },
         }
@@ -1904,6 +2031,7 @@ impl<'a> Gen<'a> {
             Type::Fn(..) => b.push_str("    if (v.env) v.env = v.env->clone(v.env);
     return v;
 "),
+            Type::Dyn(_) => b.push_str("    v.b = v.b->clone(v.b);\n    return v;\n"),
             _ => {
                 b.push_str(&format!("    {ct} r = v;
 "));

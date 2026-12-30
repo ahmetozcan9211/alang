@@ -316,6 +316,9 @@ static inline AlFnHdr *al_env_alloc(size_t size, void (*drop)(AlFnHdr *), AlFnHd
     h->clone = clone;
     return h;
 }
+/* dyn Trait değerleri: { kutu, metot tablosu }. Kutu bir AlFnHdr başlığı taşır; tablonun
+   başında her tip için ortak eşitlik, hash ve gösterim fonksiyonları bulunur. */
+typedef struct { bool (*eq)(AlFnHdr *, AlFnHdr *); uint64_t (*hash)(AlFnHdr *); struct AlStr *(*repr)(AlFnHdr *); } AlVtBase;
 static inline void al_env_retain(AlFnHdr *h) { if (h) h->rc++; }
 static inline void al_env_release(AlFnHdr *h) { if (h && --h->rc == 0) h->drop(h); }
 

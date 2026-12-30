@@ -19,7 +19,7 @@ Start with a letter or `_`, followed by letters, digits or `_`. Unicode letters 
 fn let var const struct enum impl import return if else while for in
 break continue match true false inout trait extern
 ```
-`self` and `Self` are not keywords, but they have a special meaning in methods and traits.
+`self` and `Self` are not keywords, but they have a special meaning in methods and traits. `dyn` likewise only has a special meaning in type position (`dyn Trait`).
 
 ### Literals
 | Kind | Examples |
@@ -42,6 +42,7 @@ String escapes: `\n` `\t` `\r` `\0` `\\` `\"`, `\xHH` (a byte up to `7F`) and `\
 | `[T]` | growable array (reference counted, copy-on-write) | |
 | `Name`, `Name<T, ...>` | user-defined struct or enum | |
 | `fn(A, B) -> R`, `fn(A)` | function value (a closure or a named function; the environment is reference counted) | |
+| `dyn Trait` | trait object: a value of any type that implements `Trait` (boxed, reference counted; methods are called through a virtual table) | |
 
 All types have **value semantics**: assignment, parameter passing and returning logically copy. There are no implicit conversions.
 
@@ -57,7 +58,7 @@ const NAME: type = literal;
 struct Name<T, ...> { field: type, ... }
 enum Name<T, ...> { Variant, Variant(type, ...), ... }
 impl<T, ...> Name<T, ...> { fn ... }
-trait Name { fn method(self, ...) -> type; fn default_method(self) { ... } ... }
+trait Name: SuperTrait + ... { fn method(self, ...) -> type; fn default_method(self) { ... } ... }
 impl<T: Bound, ...> Trait for Type { fn ... }
 fn name<T: Bound + Bound, ...>(param: type, inout param: type, ...) -> return_type { ... }
 extern fn name(param: type, ...) -> return_type;
@@ -70,7 +71,8 @@ extern include "file.c";   extern object "file.c" "flags";   extern lib "name";
 - **struct:** fields are comma-separated; a trailing comma is optional. A struct may not contain itself by value, directly or indirectly (infinite size); use `[T]` instead.
 - **enum:** variants may carry values. Recursive enums go through arrays: `enum Tree { Leaf(int), Node([Tree]) }`.
 - **impl:** attaches methods to a type. The first parameter may be `self` or `inout self`. Functions without `self` are static and called as `Type::name(...)`. You can add an `impl` to any type, including prelude types and the built-in types (`int`, `float`, `bool`, `str`, `[T]`). A type can't have two methods with the same name, and you can't define a method with the same name as a built-in method.
-- **trait:** a set of method signatures. Methods ending in `;` are required; methods with a body are defaults. `Self` stands for the implementing type. Trait methods without `self` are static and are called as `T::method()` in generic code.
+- **trait:** a set of method signatures. Methods ending in `;` are required; methods with a body are defaults. `Self` stands for the implementing type. Trait methods without `self` are static and are called as `T::method()` in generic code. `trait A: B + C` declares supertraits: every type implementing `A` must also implement `B` and `C`, and a `T: A` bound gives access to the methods of `B` and `C` too. Supertraits cannot form a cycle.
+- **dyn Trait:** where the expected type is `dyn T`, a value whose type implements `T` is converted to `dyn T` automatically. Through a `dyn T` you can call the methods of `T` and its supertraits that take (non-`inout`) `self` and don't mention `Self` anywhere else in their signature. `==` is true when the real types and the values are equal; printing and `hash` defer to the real type. `dyn T` satisfies a generic `U: T` bound.
 - **impl Trait for Type:** every required method must be provided, with exactly the trait's signature; methods not in the trait can't be added. A trait can be implemented at most once per type head (`Box`, `int`, `[]` ...). Conditional impls such as `impl<T: Show> Show for Box<T>` are allowed.
 - **fn:** without a return type the function returns nothing. A function returning a value must `return` on every path, but `panic(...)`, `exit(...)` and a `while true` loop without `break` also count as ending a path.
 - **main:** takes no parameters; its return type is either absent or `int` (used as the exit code).
@@ -428,7 +430,7 @@ Paths are relative to the file that contains them; `"std/handles.c"` is the stan
 ## 15. Known limitations (1.0)
 
 - Closures capture values by copy; captured values can't be changed inside the closure.
-- Traits take no generic parameters; there are no supertraits and no dynamic dispatch (`dyn`). Use an enum to keep different types in one array.
+- Traits take no generic parameters (you can't write `trait Convert<T>`).
 - A trait can be implemented only once per type head (`impl Show for Box<int>` and `impl Show for Box<str>` can't both exist).
 - A generic function can be used as a value only when its type parameters can be inferred from the expected type (calls like `xs.map(id)` need an annotation, because the result type is unknown).
 - There is one integer type (`int`, 64-bit) and one floating-point type (`float`, 64-bit).

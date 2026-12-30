@@ -1,0 +1,16 @@
+daire: 3.0 / iki kat: 6.0
+kare: 9.0 / iki kat: 18.0
+üçgen: 6.0 / iki kat: 12.0
+18.0
+en büyük: kare
+[Daire { r: 1.0 }, Kare { a: 3.0 }, Dik(3.0, 4.0)]
+true
+false
+true
+true
+[elma (5 TL)]
+ELMA
+elma (5 TL)
+4.0
+Some(Kare { a: 1.0 })
+18.0

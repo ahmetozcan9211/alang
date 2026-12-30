@@ -1155,6 +1155,108 @@ fn main() {
 
 `Box<T>` implements `Show` only when `T` implements `Show` too. `int` doesn't implement `Show`, so `Box<int>` uses the default form.
 
+### Supertraits
+
+A trait can require other traits: with `trait Greeter: Named + Show`, every type that implements `Greeter` must also implement `Named` and `Show`. In return, generic code bounded by `T: Greeter` can call the supertraits' methods too:
+
+```alang
+trait Named {
+    fn name(self) -> str;
+}
+
+trait Greeter: Named {
+    fn greet(self) -> str {
+        return "hello {self.name()}";
+    }
+}
+
+struct Person {
+    first: str,
+}
+
+impl Named for Person {
+    fn name(self) -> str {
+        return self.first;
+    }
+}
+
+impl Greeter for Person {}
+
+fn introduce<T: Greeter>(x: T) {
+    print("{x.greet()} ({x.name()})");
+}
+
+fn main() {
+    introduce(Person { first: "Ada" });   // hello Ada (Ada)
+}
+```
+
+If you forget `impl Named for Person`, the compiler tells you. A chain of supertraits cannot form a cycle.
+
+### Trait objects: dyn
+
+Generics produce separate code for each type. That is fast, but every element of an array must have the same type. To keep different types in one place, use a **trait object**: `dyn Shape` is a value of *any* type that implements `Shape`. The method to call is picked at run time from the value's real type (dynamic dispatch):
+
+```alang
+trait Shape {
+    fn area(self) -> float;
+    fn name(self) -> str;
+}
+
+struct Circle {
+    r: float,
+}
+
+struct Square {
+    a: float,
+}
+
+impl Shape for Circle {
+    fn area(self) -> float {
+        return 3.0 * self.r * self.r;
+    }
+    fn name(self) -> str {
+        return "circle";
+    }
+}
+
+impl Shape for Square {
+    fn area(self) -> float {
+        return self.a * self.a;
+    }
+    fn name(self) -> str {
+        return "square";
+    }
+}
+
+fn total(xs: [dyn Shape]) -> float {
+    var t = 0.0;
+    for s in xs {
+        t = t + s.area();
+    }
+    return t;
+}
+
+fn main() {
+    var shapes: [dyn Shape] = [Circle { r: 1.0 }, Square { a: 2.0 }];
+    shapes.push(Square { a: 3.0 });
+    for s in shapes {
+        print("{s.name()}: {s.area()}");
+    }
+    print(total(shapes));   // 16.0
+    print(shapes[1]);       // Square { a: 2.0 }
+}
+```
+
+Rules:
+
+- Where the expected type is `dyn T` (a `let`, a function argument, an array element, a struct field, a `return`), a value whose type implements `T` is converted automatically.
+- Through a `dyn T` you can call the methods of `T` and of its supertraits. Only methods that take `self` and don't mention `Self` anywhere else in their signature can be called this way. Static methods, `inout self` methods and methods returning `Self` cannot.
+- A `dyn T` value can be copied, compared, printed, used as a `Map` key and passed to tasks (`spawn`) like any other value. `==` is true when both the real types and the values are equal.
+- A `dyn Shape` also satisfies a generic `T: Shape` bound.
+
+Which one should you pick? Use an **enum** when the set of types is fixed and yours, a **generic** when speed matters, and **dyn** when new types must be addable from outside.
+
 **Exercise 12.1:** Define an `Animal` trait with methods `sound(self) -> str` and `name(self) -> str`. Implement it for `Cat` and `Dog`. Write a generic `choir` function that prints `"<name> says <sound>"` for each animal in an array.
 
 ---

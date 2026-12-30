@@ -16,6 +16,8 @@ pub enum Type {
     Named(String, Vec<Type>),
     /// Fonksiyon tipi: `fn(int, str) -> bool`
     Fn(Vec<Type>, Box<Type>),
+    /// Trait nesnesi: `dyn Sekil` (trait'i uygulayan herhangi bir tipin değeri)
+    Dyn(String),
     /// generic tanım içindeki tip parametresi: `T`.
     /// Sonu `'` ile biten adlar soyut denetimdeki "katı" (rigid) parametrelerdir.
     Param(String),
@@ -61,6 +63,7 @@ impl fmt::Display for Type {
                 Ok(())
             }
             Type::Param(p) => write!(f, "{}", p.trim_end_matches('\'')),
+            Type::Dyn(t) => write!(f, "dyn {}", t),
             Type::Unknown => write!(f, "?"),
         }
     }
@@ -107,6 +110,8 @@ pub struct Native {
 #[derive(Debug, Clone)]
 pub struct TraitDef {
     pub name: String,
+    /// Üst trait'ler: `trait A: B + C`
+    pub supers: Vec<String>,
     /// Gövdesi olan metotlar varsayılan uygulamadır.
     pub methods: Vec<(FnDef, bool)>,
     pub span: Span,
@@ -308,6 +313,8 @@ pub enum ExprKind {
     If(Box<Expr>, Vec<Stmt>, Option<Vec<Stmt>>),
     /// İfade olarak `match`: her kolun son deyimi kolun değeridir.
     Match(Box<Expr>, Vec<Arm>),
+    /// Değerin `dyn Trait`'e çevrilmesi (denetleyici ekler): `Checked::vtables` indeksi.
+    ToDyn(Box<Expr>, usize),
 }
 
 #[derive(Debug, Clone)]
@@ -341,6 +348,8 @@ pub enum Callee {
     Fn(String),
     Builtin(Builtin),
     Variant(usize),
+    /// `dyn` değer üzerinde metot çağrısı (alıcı ilk argümandır): vtable'daki sıra.
+    DynMethod(usize),
 }
 
 #[derive(Debug, Clone)]
@@ -519,7 +528,7 @@ pub fn walk_expr(e: &mut Expr, fe: &mut dyn FnMut(&mut Expr), fs: &mut dyn FnMut
                 }
             }
         }
-        ExprKind::Unary(_, x) | ExprKind::Field(x, _) | ExprKind::Try(x) => walk_expr(x, fe, fs),
+        ExprKind::Unary(_, x) | ExprKind::Field(x, _) | ExprKind::Try(x) | ExprKind::ToDyn(x, _) => walk_expr(x, fe, fs),
         ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => {
             walk_expr(a, fe, fs);
             walk_expr(b, fe, fs);

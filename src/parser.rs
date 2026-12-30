@@ -208,6 +208,13 @@ impl Parser {
         if self.check(&Tok::Lt) {
             return Err(Error::new("trait'ler tip parametresi almaz", self.span()));
         }
+        let mut supers = vec![];
+        if self.eat(&Tok::Colon) {
+            supers.push(self.ident("üst trait adı")?.0);
+            while self.eat(&Tok::Plus) {
+                supers.push(self.ident("üst trait adı")?.0);
+            }
+        }
         self.expect(Tok::LBrace)?;
         let self_ty = Type::Named("Self".into(), vec![]);
         let mut methods = vec![];
@@ -217,7 +224,7 @@ impl Parser {
             }
             methods.push(self.fn_def(Some(("", &self_ty, &[], &[])), true)?);
         }
-        Ok(TraitDef { name, methods, span })
+        Ok(TraitDef { name, supers, methods, span })
     }
 
     fn struct_def(&mut self) -> Result<StructDef, Error> {
@@ -292,6 +299,10 @@ impl Parser {
             return Ok(Type::Array(Box::new(inner)));
         }
         let (name, _) = self.ident("tip adı")?;
+        if name == "dyn" && matches!(self.peek(), Tok::Ident(_)) {
+            let (tr, _) = self.ident("trait adı")?;
+            return Ok(Type::Dyn(tr));
+        }
         let args = if self.eat(&Tok::Lt) { self.list(Tok::Gt, |p| p.ty())? } else { vec![] };
         Ok(match (name.as_str(), args.is_empty()) {
             ("int", true) => Type::Int,
