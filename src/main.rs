@@ -29,6 +29,8 @@ usage:
   alang fmt [files...] [--check]         format code (--check: only check)
   alang emit-c [file.al]                 print the generated C code
   alang interp [file.al] [args...]       run with the interpreter, without a C compiler
+  alang doc [file.al | std/mod] [-o out.md|out.html] [--all]
+                                         generate API docs from comments
   alang lsp                              start the language server (for editors)
   alang version                          print the version
 
@@ -67,6 +69,8 @@ kullanım:
   alang fmt [dosyalar...] [--check]      kodu standart biçime getir (--check: yalnızca denetle)
   alang emit-c [dosya.al]                üretilen C kodunu yazdır
   alang interp [dosya.al] [argümanlar...] C derleyicisi olmadan yorumlayıcıyla çalıştır
+  alang doc [dosya.al | std/mod] [-o çıktı.md|çıktı.html] [--all]
+                                         yorumlardan API belgesi üret
   alang lsp                              dil sunucusunu başlat (editörler için)
   alang version                          sürümü yazdır
 
@@ -248,6 +252,9 @@ fn main() {
     if cmd == "fmt" {
         process::exit(format_command(&args[1..]));
     }
+    if cmd == "doc" {
+        process::exit(doc_command(&args[1..]));
+    }
     if matches!(cmd.as_str(), "new" | "init" | "add" | "remove" | "fetch" | "update") {
         package_command(cmd, &args[1..]);
         return;
@@ -357,6 +364,84 @@ fn report(sm: &SourceMap, errors: &[Error]) -> ! {
 }
 
 /// `alang fmt`: dosyaları (verilmezse projedeki tüm .al dosyalarını) biçimlendirir.
+/// `alang doc [dosya.al | std/modül] [-o çıktı.md|.html] [--all]`
+fn doc_command(args: &[String]) -> i32 {
+    let mut out: Option<PathBuf> = None;
+    let mut all = false;
+    let mut target: Option<String> = None;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "-o" if i + 1 < args.len() => {
+                out = Some(PathBuf::from(&args[i + 1]));
+                i += 1;
+            }
+            "--all" => all = true,
+            a if target.is_none() && !a.starts_with('-') => target = Some(a.to_string()),
+            a => fail(format!("bilinmeyen argüman: {a}")),
+        }
+        i += 1;
+    }
+    let target = target.unwrap_or_else(|| {
+        let root = project_root();
+        let m = pkg::read_manifest(&root).unwrap_or_else(|e| fail(e));
+        root.join(&m.main).to_string_lossy().into_owned()
+    });
+    let mut sm = SourceMap::default();
+    let mut mods = vec![];
+    // (gösterilen ad, dosya yolu; std modülleri için None)
+    let mut queue: Vec<(String, Option<PathBuf>)> = vec![];
+    if let Some(name) = target.strip_prefix("std/") {
+        if !alang::STD.iter().any(|(n, _)| *n == name) {
+            fail(format!("'{}' adında bir standart modül yok", target));
+        }
+        queue.push((target.clone(), None));
+    } else {
+        queue.push((target.clone(), Some(PathBuf::from(&target))));
+    }
+    let mut seen: Vec<PathBuf> = vec![];
+    while let Some((shown, path)) = queue.pop() {
+        let src = match &path {
+            Some(p) => fs::read_to_string(p).unwrap_or_else(|e| fail(format!("{}: {}", p.display(), e))),
+            None => alang::STD.iter().find(|(n, _)| Some(*n) == shown.strip_prefix("std/")).unwrap().1.to_string(),
+        };
+        let idx = sm.add(shown.clone(), src.clone());
+        let parsed = alang::lexer::lex(&src, idx).and_then(alang::parser::parse).unwrap_or_else(|e| report(&sm, &[e]));
+        mods.push(alang::doc::module(&shown, &src, &parsed.prog, all));
+        // projenin kendi dosyaları (yerel .al importları) da belgelenir
+        if let Some(p) = &path {
+            let dir = p.parent().map(Path::to_path_buf).unwrap_or_default();
+            for (imp, _, _) in parsed.imports.iter() {
+                if imp.ends_with(".al") {
+                    let q = dir.join(imp);
+                    let key = q.canonicalize().unwrap_or_else(|_| q.clone());
+                    if !seen.contains(&key) {
+                        seen.push(key);
+                        let shown = q.to_string_lossy().trim_start_matches("./").to_string();
+                        queue.insert(0, (shown, Some(q)));
+                    }
+                }
+            }
+        }
+        if let Some(p) = &path {
+            seen.push(p.canonicalize().unwrap_or_else(|_| p.clone()));
+        }
+    }
+    match out {
+        None => print!("{}", alang::doc::markdown(&mods)),
+        Some(o) => {
+            let text = if o.extension().is_some_and(|e| e == "html" || e == "htm") {
+                alang::doc::html(&mods, &target)
+            } else {
+                alang::doc::markdown(&mods)
+            };
+            fs::write(&o, text).unwrap_or_else(|e| fail(format!("{}: {}", o.display(), e)));
+            say_err!("yazıldı: {}", o.display());
+        }
+    }
+    0
+}
+
 fn format_command(args: &[String]) -> i32 {
     let check = args.iter().any(|a| a == "--check");
     let mut files: Vec<PathBuf> = args.iter().filter(|a| *a != "--check").map(PathBuf::from).collect();

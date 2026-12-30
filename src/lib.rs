@@ -11,6 +11,7 @@ pub mod lsp;
 pub mod modules;
 pub mod parser;
 pub mod fmt;
+pub mod doc;
 pub mod i18n;
 pub mod pkg;
 pub mod sys;

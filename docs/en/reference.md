@@ -431,6 +431,7 @@ alang emit-c <file.al>           print the generated C code
 alang interp [file.al] [args...] run with the interpreter, no C compiler (same output as `run`)
 alang test [file.al]             run the test_* functions, each in its own process
 alang fmt [files...] [--check]   format source code (in a project without files: every .al file); --check only reports
+alang doc [file.al | std/mod] [-o out.md|.html] [--all]   API docs from comments (pub items only; --all for everything)
 alang new <name>                 create a project directory
 alang init                       turn the current directory into a project
 alang add <name> --git <url> [--tag t | --branch b | --rev r] [--dir d]

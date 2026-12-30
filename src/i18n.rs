@@ -626,6 +626,8 @@ const MESSAGES: &[(&str, &str)] = &[
     ("kaldırıldı: {}", "removed: {}"),
     ("hata yok: {}", "no errors: {}"),
     ("bilinmeyen argüman: {}", "unknown argument: {}"),
+    ("yazıldı: {}", "written: {}"),
+    ("'{}' adında bir standart modül yok", "there is no standard module named '{}'"),
     ("bilinmeyen komut: {}", "unknown command: {}"),
     ("program çalıştırılamadı: {}", "could not run the program: {}"),
     ("atlandı (sözcük hatası var, önce 'alang check'): {}", "skipped (has a syntax error, run 'alang check' first): {}"),

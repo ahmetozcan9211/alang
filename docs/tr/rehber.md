@@ -2203,10 +2203,46 @@ alang emit-c dosya.al                # üretilen C kodunu göster
 alang interp dosya.al [argümanlar...] # C derleyicisi olmadan yorumlayıcıyla çalıştır
 alang test dosya.al                  # test_ fonksiyonlarını çalıştır (bölüm 23)
 alang fmt dosya.al                   # kodu standart biçime getir (--check: yalnızca denetle)
+alang doc dosya.al -o api.html       # yorumlardan API belgesi üret
 alang lsp                            # dil sunucusu (editörler için)
 alang new ad / add / remove / fetch / update   # projeler ve paketler (bölüm 20)
 alang version
 ```
+
+### Belge üretmek
+
+`alang doc`, kaynak koddaki yorumlardan API belgesi üretir. Bir öğenin (fonksiyon, tip, trait, sabit, metot) hemen üstündeki `//` satırları onun açıklamasıdır; dosyanın başındaki, ardından boş satır gelen yorum bloğu modülün açıklamasıdır. Yorumda dört boşlukla girintilenen satırlar (ya da ```` ``` ```` arasındaki satırlar) kod örneği olarak gösterilir:
+
+```alang
+// Geometri yardımcıları.
+//
+//     let p = Nokta { x: 3.0, y: 4.0 };
+//     print(p.uzunluk());   // 5.0
+
+// İki boyutlu nokta.
+pub struct Nokta {
+    pub x: float,
+    pub y: float,
+}
+
+impl Nokta {
+    // Başlangıç noktasına uzaklık.
+    pub fn uzunluk(self) -> float {
+        return sqrt(self.x * self.x + self.y * self.y);
+    }
+}
+
+fn main() {}
+```
+
+```sh
+alang doc geo.al                 # Markdown, standart çıktıya
+alang doc geo.al -o api.md       # Markdown dosyası
+alang doc -o api.html            # projenin tamamı, tek sayfalık HTML
+alang doc std/json               # standart kütüphane modülünün belgesi
+```
+
+Yalnızca `pub` öğeler (ve struct'ların `pub` alanları) belgelenir; `--all` hepsini gösterir. Giriş dosyasının içe aktardığı yerel dosyalar (`import "geo.al";`) da aynı belgeye eklenir. Bir tipin metotları tipin altında, uyguladığı trait'ler "Uygular" satırında listelenir.
 
 ### Hata mesajlarını okumak
 

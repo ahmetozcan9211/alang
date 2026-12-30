@@ -18,6 +18,7 @@ pub fn path_exists(path: str) -> bool {
     return al_sys_fs_exists(path);
 }
 
+// Yol bir klasör mü?
 pub fn is_dir(path: str) -> bool {
     return al_sys_fs_is_dir(path);
 }

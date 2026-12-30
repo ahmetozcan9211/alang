@@ -13,6 +13,7 @@ extern fn al_sys_proc_free(h: int);
 extern fn al_sys_env_get(name: str) -> Result<str, str>;
 extern fn al_sys_sleep_ms(ms: int);
 
+// Biten sürecin çıkış kodu, standart çıktısı ve hata çıktısı.
 pub struct ProcessOutput {
     // çıkış kodu (sinyalle sonlandıysa 128 + sinyal)
     pub code: int,

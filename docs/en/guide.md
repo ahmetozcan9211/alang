@@ -2209,22 +2209,59 @@ alang emit-c file.al           # show the generated C code
 alang interp file.al [args...] # run with the interpreter, no C compiler needed
 alang test file.al             # run the test_ functions (chapter 23)
 alang fmt file.al              # format the code (--check: only check)
+alang doc file.al -o api.html  # generate API docs from comments
 alang lsp                      # language server (for editors)
 alang new name / add / remove / fetch / update   # projects and packages (chapter 20)
 alang version
 ```
 
+### Generating documentation
+
+`alang doc` builds API documentation from the comments in your source. The `//` lines directly above an item (function, type, trait, constant, method) are its description; a comment block at the top of the file followed by a blank line describes the module. Comment lines indented by four spaces (or lines between ```` ``` ```` fences) are shown as code examples:
+
+```alang
+// Geometry helpers.
+//
+//     let p = Point { x: 3.0, y: 4.0 };
+//     print(p.length());   // 5.0
+
+// A point in two dimensions.
+pub struct Point {
+    pub x: float,
+    pub y: float,
+}
+
+impl Point {
+    // Distance from the origin.
+    pub fn length(self) -> float {
+        return sqrt(self.x * self.x + self.y * self.y);
+    }
+}
+
+fn main() {}
+```
+
+```sh
+alang doc geo.al                 # Markdown, to standard output
+alang doc geo.al -o api.md       # a Markdown file
+alang doc -o api.html            # the whole project, as a single HTML page
+alang doc std/json               # docs for a standard library module
+```
+
+Only `pub` items (and the `pub` fields of structs) are documented; `--all` shows everything. Local files imported by the entry file (`import "geo.al";`) are added to the same document. A type's methods are listed under it, and the traits it implements on an "Implements" line.
+
 ### Reading error messages
 
+Messages are in Turkish by default; `--lang en` (or `ALANG_LANG=en`) switches them to English:
+
 ```text
-hata: 'x' değiştirilemez; değiştirmek için 'var' ile tanımlayın (parametreler için 'inout')
+$ alang --lang en check program.al
+error: 'x' cannot be changed; declare it with 'var' to change it ('inout' for parameters)
  --> program.al:3:5
   |
 3 |     x = 2;
   |     ^
 ```
-
-(Translation: "'x' cannot be modified; declare it with 'var' to modify it ('inout' for parameters)".)
 
 Each error shows the file name, line and column, the source line, and a caret pointing at the exact spot. The compiler reports several errors at once (the first error in each function).
 

@@ -6,6 +6,7 @@
 //     print(v.get("ad").unwrap().as_str().unwrap());   // Ada
 //     print(json_object().with("tamam", Bool(true)));  // {"tamam":true}
 
+// JSON değeri.
 pub enum Json {
     Null,
     Bool(bool),
@@ -21,10 +22,12 @@ pub struct JsonField {
     pub value: Json,
 }
 
+// Boş JSON nesnesi; with() ile alan eklenir.
 pub fn json_object() -> Json {
     return Obj([]);
 }
 
+// Boş JSON dizisi; push() ile eleman eklenir.
 pub fn json_array() -> Json {
     return Arr([]);
 }
@@ -67,6 +70,7 @@ impl Json {
         }
     }
 
+    // Nesnenin anahtarları (sırası korunur); diğerleri için boş.
     pub fn keys(self) -> [str] {
         var out: [str] = [];
         match self {
@@ -80,6 +84,7 @@ impl Json {
         return out;
     }
 
+    // Dizinin elemanları; diğerleri için boş.
     pub fn items(self) -> [Json] {
         match self {
             Arr(items) => return items,
@@ -87,6 +92,7 @@ impl Json {
         }
     }
 
+    // Değer null mı?
     pub fn is_null(self) -> bool {
         match self {
             Null => return true,
@@ -94,6 +100,7 @@ impl Json {
         }
     }
 
+    // Metinse içeriği.
     pub fn as_str(self) -> Option<str> {
         match self {
             Str(s) => return Some(s),
@@ -101,6 +108,7 @@ impl Json {
         }
     }
 
+    // Sayıysa değeri.
     pub fn as_float(self) -> Option<float> {
         match self {
             Num(n) => return Some(n),
@@ -121,6 +129,7 @@ impl Json {
         }
     }
 
+    // Bool ise değeri.
     pub fn as_bool(self) -> Option<bool> {
         match self {
             Bool(b) => return Some(b),

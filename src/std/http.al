@@ -13,6 +13,7 @@ import "std/process";
 
 // ---- yardımcılar ----
 
+// parse_url'un sonucu: şema, sunucu, port ve yol.
 pub struct Url {
     pub scheme: str,
     pub host: str,
@@ -21,6 +22,7 @@ pub struct Url {
     pub path: str,
 }
 
+// "http://sunucu:port/yol?sorgu" biçimindeki adresi parçalarına ayırır.
 pub fn parse_url(url: str) -> Result<Url, str> {
     var rest = url;
     var scheme = "http";
@@ -158,6 +160,7 @@ fn __parse_hex(s: str) -> Option<int> {
     return Some(v);
 }
 
+// Durum kodunun standart açıklaması: 404 → "Not Found".
 pub fn http_reason(code: int) -> str {
     if code == 200 { return "OK"; }
     if code == 201 { return "Created"; }
@@ -231,6 +234,7 @@ fn __dechunk(body: str) -> Result<str, str> {
 
 // ---- istemci ----
 
+// HTTP yanıtı: durum kodu, başlıklar ve gövde.
 pub struct HttpResponse {
     pub status: int,
     pub reason: str,
@@ -240,33 +244,40 @@ pub struct HttpResponse {
 }
 
 impl HttpResponse {
+    // Başlıksız yanıt.
     pub fn new(status: int, body: str) -> HttpResponse {
         var h: Map<str, str> = Map::new();
         return HttpResponse { status: status, reason: http_reason(status), headers: h, body: body };
     }
 
+    // Düz metin yanıtı (text/plain; charset=utf-8).
     pub fn text(status: int, body: str) -> HttpResponse {
         return HttpResponse::new(status, body).with_header("content-type", "text/plain; charset=utf-8");
     }
 
+    // HTML yanıtı (text/html; charset=utf-8).
     pub fn html(status: int, body: str) -> HttpResponse {
         return HttpResponse::new(status, body).with_header("content-type", "text/html; charset=utf-8");
     }
 
+    // JSON yanıtı (application/json).
     pub fn json(status: int, body: str) -> HttpResponse {
         return HttpResponse::new(status, body).with_header("content-type", "application/json");
     }
 
+    // Başlık eklenmiş bir kopya.
     pub fn with_header(self, name: str, value: str) -> HttpResponse {
         var r = self;
         r.headers.set(name.lower(), value);
         return r;
     }
 
+    // Başlığın değeri (ad büyük/küçük harf duyarsız).
     pub fn header(self, name: str) -> Option<str> {
         return self.headers.get(name.lower());
     }
 
+    // Durum kodu 200..299 arasında mı?
     pub fn ok(self) -> bool {
         return self.status >= 200 && self.status < 300;
     }
@@ -427,6 +438,7 @@ pub fn http_get(url: str) -> Result<HttpResponse, str> {
     return Err("çok fazla yönlendirme");
 }
 
+// POST isteği gönderir.
 pub fn http_post(url: str, content_type: str, body: str) -> Result<HttpResponse, str> {
     var h: Map<str, str> = Map::new();
     h.set("Content-Type", content_type);
@@ -435,6 +447,7 @@ pub fn http_post(url: str, content_type: str, body: str) -> Result<HttpResponse,
 
 // ---- sunucu ----
 
+// Sunucuya gelen istek: yöntem, yol, sorgu, başlıklar ve gövde.
 pub struct HttpRequest {
     pub method: str,
     // sorgu hariç: "/ara"
@@ -449,6 +462,7 @@ pub struct HttpRequest {
 }
 
 impl HttpRequest {
+    // Başlığın değeri (ad büyük/küçük harf duyarsız).
     pub fn header(self, name: str) -> Option<str> {
         return self.headers.get(name.lower());
     }
@@ -546,6 +560,7 @@ pub fn write_response(conn: TcpStream, resp: HttpResponse) -> Result<int, str> {
     return conn.write(out.join(""));
 }
 
+// Basit HTTP sunucusu.
 pub struct HttpServer {
     listener: TcpListener,
 }
@@ -557,6 +572,7 @@ impl HttpServer {
         return Ok(HttpServer { listener: l });
     }
 
+    // Dinlenen port.
     pub fn port(self) -> int {
         return self.listener.port();
     }

@@ -431,6 +431,7 @@ alang emit-c <dosya.al>                üretilen C kodunu yazdır
 alang interp [dosya.al] [argümanlar...] C derleyicisi olmadan yorumlayıcıyla çalıştır (çıktı `run` ile aynı)
 alang test [dosya.al]                  test_* fonksiyonlarını her biri ayrı süreçte çalıştır
 alang fmt [dosyalar...] [--check]      kodu biçimlendir (projede dosya verilmezse tüm .al dosyaları); --check yalnızca bildirir
+alang doc [dosya.al | std/mod] [-o çıktı.md|.html] [--all]   yorumlardan API belgesi (yalnızca pub öğeler; --all hepsi)
 alang new <ad>                         proje dizini oluştur
 alang init                             bulunulan dizini projeye çevir
 alang add <ad> --git <url> [--tag t | --branch b | --rev r] [--dir d]

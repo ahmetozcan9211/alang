@@ -25,6 +25,7 @@ extern fn al_sys_dns_lookup(host: str) -> Result<str, str>;
 
 // ---- TCP bağlantısı ----
 
+// TCP bağlantısı. Kopyaları aynı bağlantıyı paylaşır; close() ile kapatılır.
 pub struct TcpStream {
     handle: int,
     // read_line ve read_exact'in fazladan okuduğu veri
@@ -129,10 +130,12 @@ impl TcpStream {
         return al_sys_tcp_peer(self.handle);
     }
 
+    // Bu ucun yerel port numarası.
     pub fn local_port(self) -> int {
         return al_sys_tcp_port(self.handle);
     }
 
+    // Soketi kapatır; sonraki işlemler hata döndürür.
     pub fn close(self) {
         al_sys_tcp_close(self.handle);
     }
@@ -140,6 +143,7 @@ impl TcpStream {
 
 // ---- TCP sunucusu ----
 
+// Gelen TCP bağlantılarını bekleyen soket.
 pub struct TcpListener {
     handle: int,
 }
@@ -157,10 +161,12 @@ impl TcpListener {
         return Ok(TcpStream { handle: h, buf: "" });
     }
 
+    // Dinlenen port (bind'a 0 verildiyse seçilen port).
     pub fn port(self) -> int {
         return al_sys_tcp_port(self.handle);
     }
 
+    // Soketi kapatır; sonraki işlemler hata döndürür.
     pub fn close(self) {
         al_sys_tcp_close(self.handle);
     }
@@ -168,12 +174,14 @@ impl TcpListener {
 
 // ---- UDP ----
 
+// recv_from ile alınan paket: veri ve gönderenin adresi.
 pub struct UdpPacket {
     pub data: str,
     // gönderen ("adres:port")
     pub from: str,
 }
 
+// UDP soketi.
 pub struct UdpSocket {
     handle: int,
 }
@@ -185,23 +193,28 @@ impl UdpSocket {
         return Ok(UdpSocket { handle: h });
     }
 
+    // Veriyi verilen adrese tek paket olarak gönderir; gönderilen bayt sayısını döndürür.
     pub fn send_to(self, host: str, port: int, data: str) -> Result<int, str> {
         return al_sys_udp_send(self.handle, host, port, data);
     }
 
+    // En fazla max baytlık bir paket bekler.
     pub fn recv_from(self, max: int) -> Result<UdpPacket, str> {
         let data = al_sys_udp_recv(self.handle, max)?;
         return Ok(UdpPacket { data: data, from: al_sys_udp_from(self.handle) });
     }
 
+    // Okuma ve yazma için zaman aşımı (ms; 0 = yok).
     pub fn set_timeout(self, ms: int) -> Result<int, str> {
         return al_sys_tcp_timeout(self.handle, ms);
     }
 
+    // Dinlenen port (bind'a 0 verildiyse seçilen port).
     pub fn port(self) -> int {
         return al_sys_tcp_port(self.handle);
     }
 
+    // Soketi kapatır; sonraki işlemler hata döndürür.
     pub fn close(self) {
         al_sys_tcp_close(self.handle);
     }

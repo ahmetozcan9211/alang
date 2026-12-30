@@ -95,6 +95,25 @@ fn ingilizce_mesajlar() {
     }
 }
 
+/// `alang doc` yorumlardan Markdown ve HTML belge üretmeli.
+#[test]
+fn belge_uretilir() {
+    let out = alang().args(["doc", "std/json"]).output().unwrap();
+    assert!(out.status.success());
+    let md = String::from_utf8_lossy(&out.stdout);
+    assert!(md.starts_with("# std/json"), "{md}");
+    assert!(md.contains("fn json_parse(text: str) -> Result<Json, str>"), "{md}");
+    assert!(md.contains("#### Json::get"), "{md}");
+    let dir = std::env::temp_dir().join(format!("alang_doc_{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let html = dir.join("api.html");
+    let out = alang().args(["doc", "std/http", "-o"]).arg(&html).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let h = fs::read_to_string(&html).unwrap();
+    assert!(h.starts_with("<!DOCTYPE html>") && h.contains("HttpServer") && h.contains("&lt;"), "html");
+    fs::remove_dir_all(&dir).ok();
+}
+
 /// Yorumlayıcı (`alang interp`, playground'un da kullandığı) derlenmiş programla aynı çıktıyı vermeli.
 #[test]
 fn yorumlayici_ayni_cikti_verir() {
