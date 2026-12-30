@@ -137,4 +137,4 @@ site/           web sitesi üreticisi / website generator
 
 ## Lisans / License
 
-MIT
+MIT, bkz. / see [LICENSE](LICENSE)

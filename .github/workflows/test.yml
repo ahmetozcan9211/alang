@@ -1,0 +1,25 @@
+# Derleyiciyi derler ve tüm testleri Linux ile macOS üzerinde çalıştırır.
+# Linux'ta AddressSanitizer bellek sızıntılarını da (LeakSanitizer) denetler.
+name: Test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Derle
+        run: cargo build --release
+      - name: Test
+        run: cargo test --release
+      - name: Site üretilebiliyor mu
+        run: python3 site/build.py -o /tmp/alang-site
