@@ -739,6 +739,7 @@ impl<'a, H: Host> Interp<'a, H> {
                     },
                     (UnOp::Neg, V::Float(f)) => V::Float(-f),
                     (UnOp::Not, V::Bool(b)) => V::Bool(!b),
+                    (UnOp::Not, V::Int(n)) => V::Int(!n),
                     _ => unreachable!(),
                 }
             }
@@ -923,8 +924,22 @@ impl<'a, H: Host> Interp<'a, H> {
                     Le => V::Bool(x <= y),
                     Gt => V::Bool(x > y),
                     Ge => V::Bool(x >= y),
+                    BitAnd => V::Int(x & y),
+                    BitOr => V::Int(x | y),
+                    BitXor => V::Int(x ^ y),
+                    Shl | Shr => {
+                        if !(0..=63).contains(&y) {
+                            return panic("kaydırma miktarı 0 ile 63 arasında olmalı");
+                        }
+                        V::Int(if op == Shl { ((x as u64) << y) as i64 } else { x >> y })
+                    }
                     _ => unreachable!(),
                 },
+                (Type::Bool, V::Bool(x), V::Bool(y)) if matches!(op, BitAnd | BitOr | BitXor) => V::Bool(match op {
+                    BitAnd => x & y,
+                    BitOr => x | y,
+                    _ => x ^ y,
+                }),
                 (Type::Float, V::Float(x), V::Float(y)) => match op {
                     Add => V::Float(x + y),
                     Sub => V::Float(x - y),

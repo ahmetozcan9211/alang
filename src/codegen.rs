@@ -1617,6 +1617,9 @@ impl<'a> Gen<'a> {
             (Type::Int, Div) => Val::Bor(format!("al_div({a}, {b})")),
             (Type::Int, Mod) => Val::Bor(format!("al_mod({a}, {b})")),
             (Type::Float, Mod) => Val::Bor(format!("fmod({a}, {b})")),
+            (Type::Int, Shl) => Val::Bor(format!("al_shl({a}, {b})")),
+            (Type::Int, Shr) => Val::Bor(format!("al_shr({a}, {b})")),
+            (Type::Bool, BitAnd | BitOr | BitXor) => Val::Bor(format!("(bool)({a} {} {b})", op.symbol())),
             (Type::Float, _) | (Type::Int, _) => Val::Bor(format!("({a} {} {b})", op.symbol())),
             (Type::Str, Add) => Val::Own(format!("al_str_concat({a}, {b})")),
             (Type::Str, _) => Val::Bor(format!("(al_cmp_s({a}, {b}) {} 0)", op.symbol())),
@@ -1673,6 +1676,7 @@ impl<'a> Gen<'a> {
                 match (op, &x.ty) {
                     (UnOp::Neg, Type::Int) => Val::Bor(format!("al_neg({})", v)),
                     (UnOp::Neg, _) => Val::Bor(format!("(-{})", v)),
+                    (UnOp::Not, Type::Int) => Val::Bor(format!("(~{})", v)),
                     (UnOp::Not, _) => Val::Bor(format!("(!{})", v)),
                 }
             }

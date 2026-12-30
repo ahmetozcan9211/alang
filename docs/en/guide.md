@@ -218,7 +218,35 @@ panik: toplama taşması        (panic: addition overflow)
 
 A panicking program exits with status code 101.
 
-Operator precedence (high to low): `!` and unary `-`, then `* / %`, `+ -`, `< <= > >=`, `== !=`, `&&`, `||`.
+### Bitwise operations
+
+Integers can also be manipulated bit by bit. Numbers can be written in hex (`0xff`), octal (`0o17`) and binary (`0b1010`) too:
+
+```alang
+const READ: int = 0b001;
+const WRITE: int = 0b010;
+const EXEC: int = 0b100;
+
+fn main() {
+    print(0b1100 & 0b1010);   // 8   (and)
+    print(0b1100 | 0b0011);   // 15  (or)
+    print(0b1100 ^ 0b1010);   // 6   (xor)
+    print(1 << 10);           // 1024
+    print(-16 >> 2);          // -4  (sign is kept)
+    print(!0);                // -1  (! on an int flips its bits)
+    print(0xff);              // 255
+
+    var perm = READ | WRITE;
+    print(perm & WRITE != 0); // true
+    perm &= !WRITE;           // clear the WRITE bit
+    perm |= EXEC;
+    print(perm);              // 5
+}
+```
+
+The shift amount must be between 0 and 63; otherwise the program panics. `&`, `|` and `^` also work on bools (without short-circuiting).
+
+Operator precedence (high to low): `!` and unary `-`, then `* / %`, `+ -`, `<< >>`, `&`, `^`, `|`, `< <= > >=`, `== !=`, `&&`, `||`.
 
 ---
 

@@ -624,6 +624,9 @@ impl Parser {
                     Tok::StarEq => Some(Some(BinOp::Mul)),
                     Tok::SlashEq => Some(Some(BinOp::Div)),
                     Tok::PercentEq => Some(Some(BinOp::Mod)),
+                    Tok::AmpEq => Some(Some(BinOp::BitAnd)),
+                    Tok::PipeEq => Some(Some(BinOp::BitOr)),
+                    Tok::CaretEq => Some(Some(BinOp::BitXor)),
                     _ => None,
                 };
                 if let Some(op) = op {
@@ -769,23 +772,44 @@ impl Parser {
             Tok::Le => (BinOp::Le, 4),
             Tok::Gt => (BinOp::Gt, 4),
             Tok::Ge => (BinOp::Ge, 4),
-            Tok::Plus => (BinOp::Add, 5),
-            Tok::Minus => (BinOp::Sub, 5),
-            Tok::Star => (BinOp::Mul, 6),
-            Tok::Slash => (BinOp::Div, 6),
-            Tok::Percent => (BinOp::Mod, 6),
+            Tok::Pipe => (BinOp::BitOr, 5),
+            Tok::Caret => (BinOp::BitXor, 6),
+            Tok::Amp => (BinOp::BitAnd, 7),
+            Tok::Plus => (BinOp::Add, 9),
+            Tok::Minus => (BinOp::Sub, 9),
+            Tok::Star => (BinOp::Mul, 10),
+            Tok::Slash => (BinOp::Div, 10),
+            Tok::Percent => (BinOp::Mod, 10),
             _ => return None,
         })
+    }
+
+    /// Sıradaki ikili işleç ve kaç belirteç tuttuğu. `<<` ve `>>` iki bitişik `<`/`>` olarak
+    /// okunur (`Option<Option<int>>` yazımı bozulmasın diye ayrı belirteç değildirler).
+    fn peek_binop(&self) -> Option<(BinOp, u8, usize)> {
+        let t = self.peek();
+        if matches!(t, Tok::Lt | Tok::Gt) {
+            if let Some(n) = self.toks.get(self.pos + 1) {
+                let s = self.span();
+                if n.tok == *t && n.span.line == s.line && n.span.col == s.col + 1 {
+                    return Some((if *t == Tok::Lt { BinOp::Shl } else { BinOp::Shr }, 8, 2));
+                }
+            }
+        }
+        Self::binop(t).map(|(o, p)| (o, p, 1))
     }
 
     /// Öncelik tırmanma (precedence climbing); tüm işleçler sola bağlıdır.
     fn binary(&mut self, min_prec: u8) -> Result<Expr, Error> {
         let mut lhs = self.unary()?;
-        while let Some((op, prec)) = Self::binop(self.peek()) {
+        while let Some((op, prec, n)) = self.peek_binop() {
             if prec < min_prec {
                 break;
             }
             let span = self.advance().span;
+            if n == 2 {
+                self.advance();
+            }
             let rhs = self.binary(prec + 1)?;
             lhs = Expr::new(ExprKind::Binary(op, Box::new(lhs), Box::new(rhs)), span);
         }

@@ -24,7 +24,7 @@ break continue match true false inout trait extern
 ### Literals
 | Kind | Examples |
 |---|---|
-| Integer | `0`, `42`, `1_000_000` |
+| Integer | `0`, `42`, `1_000_000`, `0xff` (hex), `0o17` (octal), `0b1010` (binary) |
 | Float | `3.14`, `0.5`, `1e9`, `2.5E-3` |
 | Boolean | `true`, `false` |
 | String | `"hello"`, `"line\n"`, `"value: {x}"` |
@@ -130,10 +130,14 @@ From highest to lowest precedence. All binary operators are left-associative.
 | 2 | `-x`, `!x` |
 | 3 | `*` `/` `%` |
 | 4 | `+` `-` |
-| 5 | `<` `<=` `>` `>=` |
-| 6 | `==` `!=` |
-| 7 | `&&` (short-circuit) |
-| 8 | `\|\|` (short-circuit) |
+| 5 | `<<` `>>` |
+| 6 | `&` |
+| 7 | `^` |
+| 8 | `\|` |
+| 9 | `<` `<=` `>` `>=` |
+| 10 | `==` `!=` |
+| 11 | `&&` (short-circuit) |
+| 12 | `\|\|` (short-circuit) |
 
 Operator types:
 
@@ -145,6 +149,11 @@ Operator types:
 | `< <= > >=` | int, float, str | bool |
 | `== !=` | two values of the same type | bool |
 | `&& \|\| !` | bool | bool |
+| `& \| ^` | int (bitwise), bool (not short-circuit) | same type |
+| `<< >>` | int | int |
+| `!x` | int (bitwise complement) | int |
+
+`>>` keeps the sign (arithmetic shift); `<<` doesn't check for overflow (bits shifted out are dropped). A shift amount outside 0–63 panics. Compound assignments: `+= -= *= /= %= &= |= ^=`.
 
 int overflow, division by zero and `-INT_MIN` panic. float arithmetic follows IEEE rules (`1.0 / 0.0` is `inf`).
 
@@ -196,6 +205,7 @@ A panic writes `panik: <message>` to stderr and exits with code **101**. Causes:
 - a failing `assert`, or a call to `panic(message)`
 - `to_int` on a float that doesn't fit in an int
 - `split` with an empty separator (`s.split("")`; use `chars()` for characters)
+- a shift amount outside 0–63 (`<<`, `>>`)
 - `byte(i)` out of bounds, `chr` with an invalid code point, `from_byte` outside 0–255
 - `join`/`detach` called twice for the same task
 - `send` on a closed channel, or closing a channel twice

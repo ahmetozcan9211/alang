@@ -1886,6 +1886,15 @@ impl Checker {
                 (Type::Array(a), Type::Array(b)) if a == b => Ok(lt.clone()),
                 _ => bad(),
             },
+            BitAnd | BitOr | BitXor => match (lt, rt) {
+                (Type::Int, Type::Int) => Ok(Type::Int),
+                (Type::Bool, Type::Bool) => Ok(Type::Bool),
+                _ => bad(),
+            },
+            Shl | Shr => match (lt, rt) {
+                (Type::Int, Type::Int) => Ok(Type::Int),
+                _ => bad(),
+            },
             Sub | Mul | Div | Mod => match (lt, rt) {
                 (Type::Int, Type::Int) => Ok(Type::Int),
                 (Type::Float, Type::Float) => Ok(Type::Float),
@@ -2107,8 +2116,12 @@ impl Checker {
                 t
             }
             ExprKind::Unary(UnOp::Not, x) => {
-                self.expect_ty(x, &Type::Bool)?;
-                Type::Bool
+                // bool için mantıksal, int için bit düzeyinde değil
+                let t = self.expr(x, expected.filter(|t| matches!(t, Type::Int | Type::Bool)))?;
+                if !matches!(t, Type::Int | Type::Bool) {
+                    return err(format!("'!' işlemi '{}' tipine uygulanamaz (bool ya da int bekleniyordu)", t), span);
+                }
+                t
             }
             ExprKind::Binary(op, l, r) => {
                 let op = *op;

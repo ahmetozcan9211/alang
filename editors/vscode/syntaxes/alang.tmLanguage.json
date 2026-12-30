@@ -37,7 +37,7 @@
     "numbers": {
       "patterns": [
         { "name": "constant.numeric.float.alang", "match": "\\b[0-9][0-9_]*\\.[0-9][0-9_]*([eE][+-]?[0-9]+)?\\b" },
-        { "name": "constant.numeric.integer.alang", "match": "\\b[0-9][0-9_]*\\b" }
+        { "name": "constant.numeric.integer.alang", "match": "\\b0[xX][0-9a-fA-F_]+\\b|\\b0[oO][0-7_]+\\b|\\b0[bB][01_]+\\b|\\b[0-9][0-9_]*\\b" }
       ]
     },
     "keywords": {
@@ -63,7 +63,7 @@
     },
     "operators": {
       "patterns": [
-        { "name": "keyword.operator.alang", "match": "=>|->|::|\\.\\.|[+\\-*/%]=?|==|!=|<=|>=|&&|\\|\\||[<>!=&|?]" }
+        { "name": "keyword.operator.alang", "match": "=>|->|::|\\.\\.|[+\\-*/%]=?|==|!=|<=|>=|&&|\\|\\||[<>!=&|^?]=?" }
       ]
     }
   }

@@ -24,7 +24,7 @@ break continue match true false inout trait extern
 ### Sabit değerler (literal)
 | Tür | Örnekler |
 |---|---|
-| Tamsayı | `0`, `42`, `1_000_000` |
+| Tamsayı | `0`, `42`, `1_000_000`, `0xff` (onaltılık), `0o17` (sekizlik), `0b1010` (ikilik) |
 | Ondalıklı | `3.14`, `0.5`, `1e9`, `2.5E-3` |
 | Mantıksal | `true`, `false` |
 | Metin | `"merhaba"`, `"satır\n"`, `"değer: {x}"` |
@@ -130,10 +130,14 @@ let Desen(adlar) = ifade else { ... };
 | 2 | `-x`, `!x` |
 | 3 | `*` `/` `%` |
 | 4 | `+` `-` |
-| 5 | `<` `<=` `>` `>=` |
-| 6 | `==` `!=` |
-| 7 | `&&` (kısa devre) |
-| 8 | `\|\|` (kısa devre) |
+| 5 | `<<` `>>` |
+| 6 | `&` |
+| 7 | `^` |
+| 8 | `\|` |
+| 9 | `<` `<=` `>` `>=` |
+| 10 | `==` `!=` |
+| 11 | `&&` (kısa devre) |
+| 12 | `\|\|` (kısa devre) |
 
 İşleç tipleri:
 
@@ -145,6 +149,11 @@ let Desen(adlar) = ifade else { ... };
 | `< <= > >=` | int, float, str | bool |
 | `== !=` | aynı tipte iki değer | bool |
 | `&& \|\| !` | bool | bool |
+| `& \| ^` | int (bit düzeyinde), bool (kısa devresiz) | aynı tip |
+| `<< >>` | int | int |
+| `!x` | int (bitlerin tersi) | int |
+
+`>>` işaretini korur (aritmetik kaydırma); `<<` taşmayı denetlemez (dışarı kayan bitler atılır). Kaydırma miktarı 0–63 dışındaysa panik oluşur. Bileşik atamalar: `+= -= *= /= %= &= |= ^=`.
 
 int işlemlerinde taşma, sıfıra bölme ve `-INT_MIN` panik üretir. float işlemleri IEEE kurallarına uyar (`1.0 / 0.0` sonucu `inf`).
 
@@ -196,6 +205,7 @@ Panik, stderr'e `panik: <mesaj>` yazar ve programı **101** çıkış koduyla so
 - `assert` başarısızlığı, `panic(mesaj)` çağrısı
 - `to_int` ile int'e sığmayan bir float'ın dönüştürülmesi
 - `split` metoduna boş ayraç verilmesi (`s.split("")`; karakterler için `chars()` kullanın)
+- 0–63 dışında bir kaydırma miktarı (`<<`, `>>`)
 - sınır dışı `byte(i)`, geçersiz kod noktasıyla `chr`, 0–255 dışında `from_byte`
 - aynı görev için `join`/`detach` çağrısının iki kez yapılması
 - kapalı bir kanala `send`, bir kanalın iki kez `close` edilmesi

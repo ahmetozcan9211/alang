@@ -60,6 +60,10 @@ pub enum Tok {
     StarEq,
     SlashEq,
     PercentEq,
+    Caret,
+    AmpEq,
+    PipeEq,
+    CaretEq,
     EqEq,
     Ne,
     Lt,
@@ -129,6 +133,10 @@ impl Tok {
             Tok::StarEq => "*=",
             Tok::SlashEq => "/=",
             Tok::PercentEq => "%=",
+            Tok::Caret => "^",
+            Tok::AmpEq => "&=",
+            Tok::PipeEq => "|=",
+            Tok::CaretEq => "^=",
             Tok::EqEq => "==",
             Tok::Ne => "!=",
             Tok::Lt => "<",
@@ -299,8 +307,29 @@ pub fn lex_from(src: &str, start: Span) -> Result<Vec<Token>, Error> {
                 '!' => lx.follow('=', Tok::Ne, Tok::Not),
                 '<' => lx.follow('=', Tok::Le, Tok::Lt),
                 '>' => lx.follow('=', Tok::Ge, Tok::Gt),
-                '&' => lx.follow('&', Tok::AndAnd, Tok::Amp),
-                '|' => lx.follow('|', Tok::OrOr, Tok::Pipe),
+                '&' => match lx.peek() {
+                    Some('&') => {
+                        lx.bump();
+                        Tok::AndAnd
+                    }
+                    Some('=') => {
+                        lx.bump();
+                        Tok::AmpEq
+                    }
+                    _ => Tok::Amp,
+                },
+                '|' => match lx.peek() {
+                    Some('|') => {
+                        lx.bump();
+                        Tok::OrOr
+                    }
+                    Some('=') => {
+                        lx.bump();
+                        Tok::PipeEq
+                    }
+                    _ => Tok::Pipe,
+                },
+                '^' => lx.follow('=', Tok::CaretEq, Tok::Caret),
                 _ => return Err(Error::new(format!("beklenmeyen karakter '{}'", c), span)),
             }
         };
@@ -337,6 +366,38 @@ fn keyword(s: &str) -> Option<Tok> {
 }
 
 fn lex_number(lx: &mut Lexer, span: Span) -> Result<Tok, Error> {
+    // 0x (onaltılık), 0o (sekizlik), 0b (ikilik)
+    if lx.peek() == Some('0') {
+        let radix = match lx.peek_n(1) {
+            Some('x') | Some('X') => 16,
+            Some('o') | Some('O') => 8,
+            Some('b') | Some('B') => 2,
+            _ => 0,
+        };
+        if radix != 0 {
+            lx.bump();
+            let p = lx.bump().unwrap_or('x');
+            let mut s = String::new();
+            while let Some(d) = lx.peek() {
+                if d.is_ascii_alphanumeric() || d == '_' {
+                    if d != '_' {
+                        s.push(d);
+                    }
+                    lx.bump();
+                } else {
+                    break;
+                }
+            }
+            if s.is_empty() {
+                return Err(Error::new(format!("'0{}' sonrasında rakam bekleniyordu", p), span));
+            }
+            if let Some(bad) = s.chars().find(|c| !c.is_digit(radix)) {
+                return Err(Error::new(format!("'{}' {} tabanında geçerli bir rakam değil", bad, radix), span));
+            }
+            let n = i64::from_str_radix(&s, radix).map_err(|_| Error::new(format!("'0{}{}' sayısı çok büyük (int 64 bittir)", p, s), span))?;
+            return Ok(Tok::Int(n));
+        }
+    }
     let mut s = String::new();
     let mut is_float = false;
     let digits = |lx: &mut Lexer, s: &mut String| {

@@ -56,6 +56,8 @@ static inline int64_t al_sub(int64_t a, int64_t b) { int64_t r; if (__builtin_su
 static inline int64_t al_mul(int64_t a, int64_t b) { int64_t r; if (__builtin_mul_overflow(a, b, &r)) al_panic("çarpma taşması"); return r; }
 static inline int64_t al_div(int64_t a, int64_t b) { if (b == 0) al_panic("sıfıra bölme"); if (a == INT64_MIN && b == -1) al_panic("bölme taşması"); return a / b; }
 static inline int64_t al_mod(int64_t a, int64_t b) { if (b == 0) al_panic("sıfıra bölme"); if (a == INT64_MIN && b == -1) return 0; return a % b; }
+static inline int64_t al_shl(int64_t a, int64_t b) { if (b < 0 || b > 63) al_panic("kaydırma miktarı 0 ile 63 arasında olmalı"); return (int64_t)((uint64_t)a << b); }
+static inline int64_t al_shr(int64_t a, int64_t b) { if (b < 0 || b > 63) al_panic("kaydırma miktarı 0 ile 63 arasında olmalı"); return a < 0 ? ~(~a >> b) : a >> b; }
 static inline int64_t al_neg(int64_t a) { if (a == INT64_MIN) al_panic("eksi taşması"); return -a; }
 static inline int64_t al_abs_i(int64_t a) { if (a == INT64_MIN) al_panic("abs taşması"); return a < 0 ? -a : a; }
 static inline int64_t al_to_int(double f) {

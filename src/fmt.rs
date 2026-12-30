@@ -264,9 +264,9 @@ fn respace(line: &str) -> String {
 }
 
 /// `cs[i]`'de belirsiz olmayan bir operatör başlıyor mu? (`-`, `<`, `>`, `!`, `&` tekli ya da
-/// generic olabildiği için dokunulmaz.)
+/// generic olabildiği için dokunulmaz; `<<` ve `>>` bu yüzden bitişik kalır.)
 fn operator(cs: &[char], i: usize) -> Option<&'static str> {
-    const TWO: [&str; 15] = ["::", "..", "->", "=>", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "%="];
+    const TWO: [&str; 18] = ["::", "..", "->", "=>", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "|=", "&=", "^="];
     let two: String = cs[i..(i + 2).min(cs.len())].iter().collect();
     if let Some(op) = TWO.iter().find(|o| **o == two) {
         return Some(op);
@@ -276,6 +276,7 @@ fn operator(cs: &[char], i: usize) -> Option<&'static str> {
         '=' => "=",
         ':' => ":",
         '|' => "|",
+        '^' => "^",
         '*' => "*",
         '%' => "%",
         '/' if cs.get(i + 1) != Some(&'/') && cs.get(i + 1) != Some(&'*') => "/",
@@ -317,6 +318,13 @@ mod tests {
     fn cok_satirli_yorum_ve_zincir() {
         let src = "/* bir\n   iki */\nfn f() -> int {\nreturn [1, 2]\n.map(fn(x) => x)\n.len();\n}\n";
         let want = "/* bir\n   iki */\nfn f() -> int {\n    return [1, 2]\n        .map(fn(x) => x)\n        .len();\n}\n";
+        assert_eq!(format(src), want);
+    }
+
+    #[test]
+    fn bit_islemleri() {
+        let src = "fn main() {\n    var d=1<<3;\n    d|=2;\n    d^=d^1;\n    d&=7;\n    print(d>>1|d);\n}\n";
+        let want = "fn main() {\n    var d = 1<<3;\n    d |= 2;\n    d ^= d ^ 1;\n    d &= 7;\n    print(d>>1 | d);\n}\n";
         assert_eq!(format(src), want);
     }
 }

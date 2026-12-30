@@ -216,7 +216,35 @@ panik: toplama taşması
 
 Panikle biten bir program 101 çıkış koduyla sonlanır.
 
-İşleç önceliği (yüksekten düşüğe): `!` ve tekli `-`, ardından `* / %`, `+ -`, `< <= > >=`, `== !=`, `&&`, `||`.
+### Bit işlemleri
+
+Tamsayılar bit düzeyinde de işlenebilir. Sayılar onaltılık (`0xff`), sekizlik (`0o17`) ve ikilik (`0b1010`) olarak da yazılabilir:
+
+```alang
+const OKU: int = 0b001;
+const YAZ: int = 0b010;
+const CALISTIR: int = 0b100;
+
+fn main() {
+    print(0b1100 & 0b1010);   // 8   (ve)
+    print(0b1100 | 0b0011);   // 15  (veya)
+    print(0b1100 ^ 0b1010);   // 6   (özel veya)
+    print(1 << 10);           // 1024
+    print(-16 >> 2);          // -4  (işaret korunur)
+    print(!0);                // -1  (int üzerinde ! bitleri tersine çevirir)
+    print(0xff);              // 255
+
+    var izin = OKU | YAZ;
+    print(izin & YAZ != 0);   // true
+    izin &= !YAZ;             // YAZ bitini temizle
+    izin |= CALISTIR;
+    print(izin);              // 5
+}
+```
+
+Kaydırma miktarı 0 ile 63 arasında olmalıdır; değilse program panikle durur. `&`, `|` ve `^` bool değerlerde de kullanılabilir (kısa devre yapmadan).
+
+İşleç önceliği (yüksekten düşüğe): `!` ve tekli `-`, ardından `* / %`, `+ -`, `<< >>`, `&`, `^`, `|`, `< <= > >=`, `== !=`, `&&`, `||`.
 
 ---
 
