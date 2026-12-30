@@ -410,6 +410,9 @@ impl interp::Host for NativeHost {
         let _ = self.out.flush();
         self.native.call(name, args)
     }
+    fn cpu_count(&mut self) -> i64 {
+        std::thread::available_parallelism().map(|n| n.get() as i64).unwrap_or(1)
+    }
     fn seed(&mut self) -> u64 {
         let n = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1);
         n.wrapping_mul(0x9E3779B97F4A7C15) ^ process::id() as u64

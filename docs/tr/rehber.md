@@ -27,8 +27,9 @@ Dilin tüm ayrıntılarına bakmak isterseniz [Dil Başvuru Kılavuzu](referans.
 19. [Standart kütüphane: ağ, HTTP, JSON, süreçler, dosyalar](#19-standart-kütüphane-ağ-http-json-süreçler-dosyalar)
 20. [Projeler ve paketler](#20-projeler-ve-paketler)
 21. [C ile birlikte çalışma (FFI)](#21-c-ile-birlikte-çalışma-ffi)
-22. [Testler](#22-testler)
-23. [Sırada ne var?](#23-sırada-ne-var)
+22. [Görevler: eşzamanlılık](#22-görevler-eşzamanlılık)
+23. [Testler](#23-testler)
+24. [Sırada ne var?](#24-sırada-ne-var)
 
 ---
 
@@ -1829,7 +1830,90 @@ C kodu alang'ın güvenlik denetimlerinin dışındadır: hatalı bir C fonksiyo
 
 ---
 
-## 22. Testler
+## 22. Görevler: eşzamanlılık
+
+`spawn` bir fonksiyonu ayrı bir thread'de, programın geri kalanıyla **aynı anda** çalıştırır ve bir `Task<T>` döndürür. `join()` görevin bitmesini bekler ve sonucunu verir:
+
+```alang
+fn fib(n: int) -> int {
+    return if n < 2 { n } else { fib(n - 1) + fib(n - 2) };
+}
+
+fn main() {
+    let a = spawn(fn() => fib(30));
+    let b = spawn(fn() => fib(31));
+    print(a.join() + b.join());   // iki hesap aynı anda yapılır
+}
+```
+
+### Veri yarışı neden olamaz?
+
+Görev, yakaladığı değerlerin **kendi kopyasını** alır. alang'da referans saklanamadığı için görevlerin paylaştığı hiçbir değişken yoktur; biri değiştirirken diğerinin okuduğu bir bellek yoktur. Bu yüzden kilit (mutex) gerekmez ve veri yarışı dilde yazılamaz:
+
+```alang
+fn main() {
+    var liste = [1, 2, 3];
+    let t = spawn(fn() => {
+        var l = liste;          // görevin kendi kopyası
+        l.push(100);
+        l
+    });
+    liste.push(4);              // ana programın kopyası
+    print(t.join());            // [1, 2, 3, 100]
+    print(liste);               // [1, 2, 3, 4]
+}
+```
+
+Görevler sonuçlarını `join()` ile geri verir; iletişim bu kadar basittir.
+
+### Birçok görev ve par_map
+
+```alang
+fn main() {
+    var gorevler: [Task<int>] = [];
+    for i in 1..5 {
+        gorevler.push(spawn(fn() => i * i));
+    }
+    var toplam = 0;
+    for g in gorevler {
+        toplam += g.join();
+    }
+    print(toplam);                                   // 30
+
+    // par_map, işi işlemci sayısı kadar göreve böler; sonuçların sırası korunur
+    let kareler = par_map([1, 2, 3, 4, 5, 6], fn(x) => x * x);
+    print(kareler);                                  // [1, 4, 9, 16, 25, 36]
+    print(cpu_count() > 0);                          // işlemci sayısı
+}
+```
+
+- `spawn(f)`: `f` parametre almayan bir fonksiyondur (`fn() => ...` ya da `fn() { ... }`). Değer döndürmeyen görevlerin `join()`'i de değer döndürmez.
+- `t.join()` ya da `t.detach()` bir görev için **bir kez** çağrılabilir. `detach()` görevi bekletmeden bırakır (sonucu atılır); program bittiğinde bitmemiş görevler de durur.
+- Bir görevde panik olursa tüm program `panik: ...` mesajıyla sonlanır.
+- Aynı anda yazdıran görevlerin satırları birbirine karışmaz, ama hangi satırın önce geleceği belli değildir.
+
+### Paralel HTTP sunucusu
+
+`HttpServer::serve_parallel` her bağlantıyı ayrı bir görevde işler; yavaş bir istemci diğerlerini bekletmez:
+
+```text
+import "std/http";
+
+fn handle(r: HttpRequest) -> HttpResponse {
+    return HttpResponse::text(200, "merhaba");
+}
+
+fn main() {
+    let server = HttpServer::bind("0.0.0.0", 8080).unwrap();
+    server.serve_parallel(handle);
+}
+```
+
+> **Yorumlayıcıda** (`alang interp` ve playground) görevler `spawn` anında sırayla çalışır. Görevler değer paylaşmadığı için sonuçlar aynıdır; yalnızca birbirini bekleyen görevler (örneğin aynı programdaki bir sunucu ve istemcisi) yorumlayıcıda çalışmaz. Gerçek eşzamanlılık için `alang run` ya da `alang build` kullanın.
+
+---
+
+## 23. Testler
 
 `test_` ile başlayan, parametre almayan fonksiyonlar testtir. `alang test` hepsini ayrı süreçlerde çalıştırır; biri paniklerse (örneğin bir `assert` tutmazsa) diğerleri yine çalışır:
 
@@ -1866,7 +1950,7 @@ sonuç: 2 başarılı, 0 başarısız
 
 ---
 
-## 23. Sırada ne var?
+## 24. Sırada ne var?
 
 - `examples/` klasöründeki programları inceleyin. `hesap_makinesi.al` (sözcük çözümleyici ve ayrıştırıcı), `hayat_oyunu.al`, `kelime_sayaci.al`, `traitler.al` ve `kapanislar.al` dilin özelliklerini birlikte kullanır.
 - Ayrıntılar için [Dil Başvuru Kılavuzu](referans.md)'na bakın.

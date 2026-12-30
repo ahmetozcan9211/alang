@@ -104,6 +104,7 @@ cargo test                      # tüm testler / all tests
 - **Standart modüller / Standard modules:** `std/net` (TCP, UDP, DNS), `std/http` (istemci ve sunucu / client and server, https), `std/json`, `std/process`, `std/fs`
 - **Paketler / Packages:** `alang new`, `alang add` (git ya da yerel / git or local), `alang.toml` + `alang.lock`; örnek / example: [packages/sqlite](packages/sqlite) (SQLite veritabanı / database)
 - **C arayüzü / C interface (FFI):** `extern fn`, `extern include/object/lib` ile C kütüphanelerini sarmalama / wrap C libraries
+- **Görevler / Tasks:** `spawn`, `join`, `par_map`; değer semantiği sayesinde kilitsiz ve veri yarışsız eşzamanlılık / lock-free, data-race-free concurrency thanks to value semantics
 - **Testler / Tests:** `alang test`, `test_*` fonksiyonlarını ayrı süreçlerde çalıştırır / runs `test_*` functions in separate processes
 - **Araçlar / Tooling:** birden fazla hatayı birlikte raporlayan Türkçe hata mesajları / multi-error reporting with precise locations, dil sunucusu / language server `alang lsp` (anlık hatalar, hover, tanıma git, tamamlama / live errors, hover, go to definition, completion), VS Code eklentisi / extension (`editors/vscode`)
 - **Playground:** tarayıcıda çalıştırma / run alang in the browser — [ahmetozcan9211.github.io/alang/tr/playground.html](https://ahmetozcan9211.github.io/alang/tr/playground.html) (WebAssembly'ye derlenmiş yorumlayıcı / an interpreter compiled to WebAssembly); aynı yorumlayıcı komut satırında / the same interpreter on the command line: `alang interp`
@@ -157,6 +158,7 @@ site/           web sitesi üreticisi / website generator
 - çalışma zamanı hataları panik verir / runtime errors panic
 - AddressSanitizer + UBSan altında bellek hatası yoktur / no memory errors under AddressSanitizer + UBSan
 - macOS `leaks` ile bellek sızıntısı yoktur / no memory leaks (macOS `leaks`)
+- görevler ThreadSanitizer altında veri yarışı olmadan çalışır / tasks run without data races under ThreadSanitizer
 - ağ, JSON, süreç, C arayüzü, SQLite paketi ve paket yöneticisi çalışır / networking, JSON, processes, FFI, the SQLite package and the package manager work
 - belgelerdeki her kod örneği derlenir / every code example in the docs compiles
 - dil sunucusu tanı, hover ve tanıma git isteklerini doğru yanıtlar / the language server answers diagnostics, hover and definition requests correctly

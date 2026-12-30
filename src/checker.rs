@@ -125,6 +125,8 @@ pub fn builtin_fn(name: &str) -> Option<Builtin> {
         "hash" => Hash,
         "chr" => Chr,
         "from_byte" => FromByte,
+        "spawn" => Spawn,
+        "cpu_count" => CpuCount,
         _ => return None,
     })
 }
@@ -146,6 +148,8 @@ fn builtin_method(recv: &Type, name: &str) -> Option<Builtin> {
         (Type::Str, "repeat") => SRepeat,
         (Type::Str, "chars") => SChars,
         (Type::Str, "byte") => SByte,
+        (Type::Named(n, _), "join") if n == "Task" => TaskJoin,
+        (Type::Named(n, _), "detach") if n == "Task" => TaskDetach,
         (Type::Array(_), "len") => ALen,
         (Type::Array(_), "push") => APush,
         (Type::Array(_), "pop") => APop,
@@ -2494,6 +2498,20 @@ impl Checker {
                 self.args_typed(args, &[Int], "from_byte", span)?;
                 Str
             }
+            Spawn => {
+                if args.len() != 1 || args[0].inout {
+                    return err("spawn bir fonksiyon alır: spawn(fn() => ...)", span);
+                }
+                let t = self.expr(&mut args[0].expr, None)?;
+                match t {
+                    Fn(ps, r) if ps.is_empty() => Named("Task".into(), vec![*r]),
+                    other => return err(format!("spawn parametresiz bir fonksiyon ister (fn() => ...), '{}' verildi", other), args[0].expr.span),
+                }
+            }
+            CpuCount => {
+                self.args_typed(args, &[], "cpu_count", span)?;
+                Int
+            }
             ReadLine => {
                 self.args_typed(args, &[], "read_line", span)?;
                 opt(Str)
@@ -2581,6 +2599,11 @@ impl Checker {
             SRepeat => (vec![Int], Str),
             SChars => (vec![], arr(Str)),
             SByte => (vec![Int], Int),
+            TaskJoin => (vec![], match recv {
+                Named(_, ta) => ta[0].clone(),
+                _ => Unknown,
+            }),
+            TaskDetach => (vec![], Void),
             ALen => (vec![], Int),
             APush => (vec![elem.clone()], Void),
             APop => (vec![], elem.clone()),

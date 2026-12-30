@@ -29,8 +29,9 @@ For complete details, see the [Language Reference](reference.md).
 19. [The standard library: networking, HTTP, JSON, processes, files](#19-the-standard-library-networking-http-json-processes-files)
 20. [Projects and packages](#20-projects-and-packages)
 21. [Working with C (FFI)](#21-working-with-c-ffi)
-22. [Tests](#22-tests)
-23. [Where to go next](#23-where-to-go-next)
+22. [Tasks: concurrency](#22-tasks-concurrency)
+23. [Tests](#23-tests)
+24. [Where to go next](#24-where-to-go-next)
 
 ---
 
@@ -1837,7 +1838,90 @@ C code is outside alang's safety checks: a faulty C function can crash the progr
 
 ---
 
-## 22. Tests
+## 22. Tasks: concurrency
+
+`spawn` runs a function on a separate thread, **at the same time** as the rest of the program, and returns a `Task<T>`. `join()` waits for the task to finish and gives you its result:
+
+```alang
+fn fib(n: int) -> int {
+    return if n < 2 { n } else { fib(n - 1) + fib(n - 2) };
+}
+
+fn main() {
+    let a = spawn(fn() => fib(30));
+    let b = spawn(fn() => fib(31));
+    print(a.join() + b.join());   // both computations run at the same time
+}
+```
+
+### Why data races can't happen
+
+A task gets **its own copy** of the values it captures. Since alang can't store references, tasks share no variables at all; there is no memory that one task changes while another reads it. So no locks (mutexes) are needed, and a data race can't be written in the language:
+
+```alang
+fn main() {
+    var list = [1, 2, 3];
+    let t = spawn(fn() => {
+        var l = list;           // the task's own copy
+        l.push(100);
+        l
+    });
+    list.push(4);               // the main program's copy
+    print(t.join());            // [1, 2, 3, 100]
+    print(list);                // [1, 2, 3, 4]
+}
+```
+
+Tasks hand their results back with `join()`; that is all the communication there is.
+
+### Many tasks and par_map
+
+```alang
+fn main() {
+    var tasks: [Task<int>] = [];
+    for i in 1..5 {
+        tasks.push(spawn(fn() => i * i));
+    }
+    var total = 0;
+    for t in tasks {
+        total += t.join();
+    }
+    print(total);                                    // 30
+
+    // par_map splits the work into as many tasks as there are processors; the order is kept
+    let squares = par_map([1, 2, 3, 4, 5, 6], fn(x) => x * x);
+    print(squares);                                  // [1, 4, 9, 16, 25, 36]
+    print(cpu_count() > 0);                          // the number of processors
+}
+```
+
+- `spawn(f)`: `f` is a function without parameters (`fn() => ...` or `fn() { ... }`). For a task that returns nothing, `join()` returns nothing too.
+- `t.join()` or `t.detach()` may be called **once** per task. `detach()` lets a task go without waiting for it (its result is discarded); when the program ends, unfinished tasks stop too.
+- If a task panics, the whole program ends with a `panik: ...` message.
+- Lines printed by tasks at the same time don't get mixed up, but which line comes first is not determined.
+
+### A parallel HTTP server
+
+`HttpServer::serve_parallel` handles each connection in its own task, so a slow client doesn't hold up the others:
+
+```text
+import "std/http";
+
+fn handle(r: HttpRequest) -> HttpResponse {
+    return HttpResponse::text(200, "hello");
+}
+
+fn main() {
+    let server = HttpServer::bind("0.0.0.0", 8080).unwrap();
+    server.serve_parallel(handle);
+}
+```
+
+> **In the interpreter** (`alang interp` and the playground) tasks run one after another, when they are spawned. Because tasks share no values the results are the same; only tasks that wait for each other (for example a server and its client in the same program) don't work in the interpreter. Use `alang run` or `alang build` for real concurrency.
+
+---
+
+## 23. Tests
 
 Functions whose names start with `test_` and that take no parameters are tests. `alang test` runs each of them in its own process, so if one panics (for example because an `assert` fails) the others still run:
 
@@ -1874,7 +1958,7 @@ sonuç: 2 başarılı, 0 başarısız
 
 ---
 
-## 23. Where to go next
+## 24. Where to go next
 
 - Study the programs in `examples/`. `hesap_makinesi.al` (a tokenizer and parser for arithmetic), `hayat_oyunu.al` (Game of Life), `kelime_sayaci.al` (a word counter), `traitler.al` (traits) and `kapanislar.al` (closures) combine many features.
 - Read the [Language Reference](reference.md) for every detail.

@@ -563,18 +563,8 @@ impl HttpServer {
 
     // Tek bir isteği karşılar.
     fn handle_one(self, handler: fn(HttpRequest) -> HttpResponse) -> Result<int, str> {
-        var conn = self.listener.accept()?;
-        let _ = conn.set_timeout(30000);
-        let req = read_request(&conn);
-        var resp = HttpResponse::text(400, "Bad Request");
-        match req {
-            Ok(r) => resp = handler(r),
-            Err(_) => {}
-        }
-        let w = write_response(conn, resp);
-        conn.close();
-        let _ = w?;
-        return Ok(0);
+        let conn = self.listener.accept()?;
+        return __http_handle(conn, handler);
     }
 
     // İstekleri sonsuza kadar sırayla karşılar.
@@ -584,7 +574,31 @@ impl HttpServer {
         }
     }
 
+    // İstekleri sonsuza kadar karşılar; her bağlantı ayrı bir görevde (thread) işlenir,
+    // böylece yavaş bir istemci diğerlerini bekletmez.
+    fn serve_parallel(self, handler: fn(HttpRequest) -> HttpResponse) {
+        while true {
+            match self.listener.accept() {
+                Ok(conn) => spawn(fn() => __http_handle(conn, handler)).detach(),
+                Err(_) => {}
+            }
+        }
+    }
+
     fn close(self) {
         self.listener.close();
     }
+}
+
+fn __http_handle(conn: TcpStream, handler: fn(HttpRequest) -> HttpResponse) -> Result<int, str> {
+    var c = conn;
+    let _ = c.set_timeout(30000);
+    let resp = match read_request(&c) {
+        Ok(r) => handler(r),
+        Err(_) => HttpResponse::text(400, "Bad Request"),
+    };
+    let w = write_response(c, resp);
+    c.close();
+    let _ = w?;
+    return Ok(0);
 }

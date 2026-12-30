@@ -194,6 +194,7 @@ A panic writes `panik: <message>` to stderr and exits with code **101**. Causes:
 - `to_int` on a float that doesn't fit in an int
 - `split` with an empty separator (`s.split("")`; use `chars()` for characters)
 - `byte(i)` out of bounds, `chr` with an invalid code point, `from_byte` outside 0–255
+- `join`/`detach` called twice for the same task
 - out of memory
 
 ## 11. Standard library
@@ -225,6 +226,9 @@ A panic writes `panik: <message>` to stderr and exits with code **101**. Causes:
 | `hash(x: any) -> int` | structural hash; equal values have equal hashes |
 | `repr(x: any) -> str` | debug representation (strings are quoted) |
 | `chr(cp: int) -> str` | the character with Unicode code point `cp` (UTF-8) |
+| `spawn<T>(f: fn() -> T) -> Task<T>` | runs `f` on a new thread (section 11, Task) |
+| `cpu_count() -> int` | number of processors |
+| `par_map<T, U>(xs: [T], f: fn(T) -> U) -> [U]` | prelude; `map` split over `cpu_count()` tasks, order kept |
 | `from_byte(b: int) -> str` | a one-byte string (0–255; may build non-UTF-8 bytes that are joined later) |
 
 ### str methods
@@ -327,6 +331,17 @@ A collection of unique elements (built on `Map<T, bool>`). Printed as `{1, 2}`.
 | `remove(x)`* | `bool`: whether the element was there |
 | `items()` | `[T]` |
 
+### Task&lt;T&gt;
+
+Returned by `spawn`. The closure given to `spawn` is **deep-copied** first (no reference counts are shared between threads), so tasks share no values and data races are impossible.
+
+| Method | Result |
+|---|---|
+| `join()` | `T`: waits for the task and returns its result |
+| `detach()` | lets the task run on without waiting; its result is discarded |
+
+`join` or `detach` may be called once per task (also through copies of the `Task` value); a second call panics. A panic in any task ends the program. Unfinished tasks stop when `main` returns. In the interpreter, tasks run to completion when spawned.
+
 ### Standard modules
 
 Loaded with `import "std/name";`. Functions that can fail return `Result<_, str>`; the error text is in Turkish. In the interpreter they are implemented natively; in the playground only `std/json` works.
@@ -334,7 +349,7 @@ Loaded with `import "std/name";`. Functions that can fail return `Result<_, str>
 | Module | API |
 |---|---|
 | `std/net` | `TcpStream::connect(host, port)`, `connect_timeout(host, port, ms)`; methods `write(data) -> Result<int, str>`, `read(max)`*, `read_line()`* `-> Option<str>`, `read_exact(n)`*, `read_all()`*, `set_timeout(ms)`, `peer() -> str`, `local_port() -> int`, `close()`. `TcpListener::bind(host, port)`, `accept() -> Result<TcpStream, str>`, `port()`, `close()`. `UdpSocket::bind(host, port)`, `send_to(host, port, data)`, `recv_from(max) -> Result<UdpPacket, str>` (`UdpPacket { data, from }`), `set_timeout(ms)`, `port()`, `close()`. `resolve(host) -> Result<[str], str>` |
-| `std/http` | `http_get(url)` (follows up to 5 redirects), `http_post(url, content_type, body)`, `http_request(method, url, headers: Map<str, str>, body)`, all `-> Result<HttpResponse, str>`. `HttpResponse { status, reason, headers, body }` with `HttpResponse::new/text/html/json(status, body)`, `with_header(name, value)`, `header(name) -> Option<str>`, `ok() -> bool`. `HttpServer::bind(host, port)`, `port()`, `handle_one(handler)`, `serve(handler)`, `close()`, where `handler: fn(HttpRequest) -> HttpResponse`. `HttpRequest { method, path, query, headers, body, peer }` with `header(name)`, `param(name)`, `form(name)`. Lower level: `read_request(&conn)`, `write_response(conn, resp)`. URLs: `parse_url(url) -> Result<Url, str>` (`Url { scheme, host, port, path }`), `url_encode(s)`, `url_decode(s)`, `http_reason(code)`. `https://` uses the system `curl` |
+| `std/http` | `http_get(url)` (follows up to 5 redirects), `http_post(url, content_type, body)`, `http_request(method, url, headers: Map<str, str>, body)`, all `-> Result<HttpResponse, str>`. `HttpResponse { status, reason, headers, body }` with `HttpResponse::new/text/html/json(status, body)`, `with_header(name, value)`, `header(name) -> Option<str>`, `ok() -> bool`. `HttpServer::bind(host, port)`, `port()`, `handle_one(handler)`, `serve(handler)`, `serve_parallel(handler)` (each connection in its own task), `close()`, where `handler: fn(HttpRequest) -> HttpResponse`. `HttpRequest { method, path, query, headers, body, peer }` with `header(name)`, `param(name)`, `form(name)`. Lower level: `read_request(&conn)`, `write_response(conn, resp)`. URLs: `parse_url(url) -> Result<Url, str>` (`Url { scheme, host, port, path }`), `url_encode(s)`, `url_decode(s)`, `http_reason(code)`. `https://` uses the system `curl` |
 | `std/json` | `json_parse(text) -> Result<Json, str>`; `enum Json { Null, Bool(bool), Num(float), Str(str), Arr([Json]), Obj([JsonField]) }`, `JsonField { key, value }`; `json_object()`, `json_array()`, `json_quote(s)`; methods `get(key)`, `at(i)` `-> Option<Json>`, `len()`, `keys()`, `items()`, `is_null()`, `as_str()`, `as_float()`, `as_int()`, `as_bool()` (Options), `with(key, value)`, `push(value)` (return a new value), `to_json()`, `pretty()`. Printing a `Json` prints compact JSON |
 | `std/process` | `run_process(program, args: [str])`, `run_process_input(program, args, input)` `-> Result<ProcessOutput, str>` (`ProcessOutput { code, stdout, stderr }`, `success() -> bool`); `env_var(name) -> Option<str>`; `sleep_ms(ms)` |
 | `std/fs` | `path_exists(path)`, `is_dir(path)` `-> bool`; `create_dir(path)` (with parents), `remove_path(path)` (a file or an empty directory), `append_file(path, content)` `-> Result<int, str>`; `list_dir(path) -> Result<[str], str>` (sorted names); `join_path(a, b) -> str` |
@@ -417,6 +432,6 @@ Paths are relative to the file that contains them; `"std/handles.c"` is the stan
 - A generic function can be used as a value only when its type parameters can be inferred from the expected type (calls like `xs.map(id)` need an annotation, because the result type is unknown).
 - There is one integer type (`int`, 64-bit) and one floating-point type (`float`, 64-bit).
 - Strings are indexed by byte; `upper`/`lower` only convert ASCII letters.
-- There is no concurrency (thread) support.
+- Tasks communicate only through `spawn` captures and `join` results; there are no channels or shared state. In the interpreter (and the playground) tasks run one after another.
 - Modules don't have separate namespaces; packages share one namespace with the program (std modules use the `__` prefix for internal names).
 - Compiler messages are in Turkish.

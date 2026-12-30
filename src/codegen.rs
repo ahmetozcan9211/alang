@@ -19,6 +19,7 @@ use std::fmt::Write;
 
 const RUNTIME_CORE: &str = include_str!("runtime/core.c");
 const RUNTIME_STRARR: &str = include_str!("runtime/strarr.c");
+const RUNTIME_THREAD: &str = include_str!("runtime/thread.c");
 
 /// alang adlarını (Türkçe harfler dahil) geçerli C adlarına çevirir.
 pub fn mangle_ident(name: &str) -> String {
@@ -154,6 +155,12 @@ struct Gen<'a> {
     inout: HashSet<String>,
     cur_ret: Type,
     externs: &'a [crate::sys::ExternSig],
+    /// Program görev (thread) kullanıyor mu?
+    threads: bool,
+    /// Yakalama yapan kapanışlar: (numara, yakalananlar); ortam kopyalama fonksiyonları için.
+    lam_caps: Vec<(usize, Vec<(String, Type)>)>,
+    deep_emitted: HashSet<Type>,
+    task_emitted: HashSet<Type>,
 }
 
 /// Üretilen C kodu, ayrıca derlenecek C dosyaları ve bağlanacak kütüphaneler.
@@ -197,6 +204,10 @@ pub fn generate_full(ch: &Checked) -> Output {
         inout: HashSet::new(),
         cur_ret: Type::Void,
         externs: &ch.externs,
+        threads: false,
+        lam_caps: vec![],
+        deep_emitted: HashSet::new(),
+        task_emitted: HashSet::new(),
     };
     g.ensure(&Type::Array(Box::new(Type::Str)));
     for k in &ch.consts {
@@ -211,6 +222,7 @@ pub fn generate_full(ch: &Checked) -> Output {
     for f in &ch.fns {
         g.gen_fn(f);
     }
+    g.gen_env_clones();
     let main = ch.fns.iter().find(|f| f.name == "main").expect("main yok");
     let main_c = if main.ret == Type::Int {
         "int main(int argc, char **argv) {\n    al_argc = argc;\n    al_argv = argv;\n    int64_t r = f_main();\n    fflush(stdout);\n    return (int)r;\n}\n"
@@ -221,13 +233,16 @@ pub fn generate_full(ch: &Checked) -> Output {
     o.push_str("/* alang derleyicisi tarafından üretildi */\n");
     let mut seen = HashSet::new();
     let natives: Vec<&Native> = ch.natives.iter().filter(|n| seen.insert((n.kind, n.name.clone()))).collect();
-    if !natives.is_empty() {
+    if !natives.is_empty() || g.threads {
         // Sistem çağrıları POSIX/Windows başlıklarını gerektirir; -std=c11 altında
         // glibc'nin POSIX bildirimlerini açmak için tanım en başta yapılmalıdır.
         o.push_str("#if defined(__linux__) && !defined(_GNU_SOURCE)\n#define _GNU_SOURCE\n#endif\n");
         o.push_str("#ifdef _WIN32\n#ifndef _WIN32_WINNT\n#define _WIN32_WINNT 0x0601\n#endif\n#define WIN32_LEAN_AND_MEAN\n#define NOMINMAX\n#endif\n");
     }
     o.push_str(RUNTIME_CORE);
+    if g.threads {
+        o.push_str(RUNTIME_THREAD);
+    }
     o.push_str("\n/* ===== tipler ===== */\n");
     o.push_str(&g.decls);
     o.push_str(&order_defs(&g.defs));
@@ -262,7 +277,10 @@ pub fn generate_full(ch: &Checked) -> Output {
     o.push_str(&g.lam_fns);
     o.push_str(main_c);
     let objects = natives.iter().filter(|n| n.kind == NativeKind::Object).map(|n| (n.name.clone(), n.content.clone(), n.flags.clone())).collect();
-    let libs = natives.iter().filter(|n| n.kind == NativeKind::Lib).map(|n| n.name.clone()).collect();
+    let mut libs: Vec<String> = natives.iter().filter(|n| n.kind == NativeKind::Lib).map(|n| n.name.clone()).collect();
+    if g.threads {
+        libs.push("unix:pthread".into());
+    }
     Output { c: o, objects, libs }
 }
 
@@ -1709,6 +1727,8 @@ impl<'a> Gen<'a> {
             }
             d.push_str(" };\n");
             writeln!(d, "static void al_envdrop{}(AlFnHdr *al_h);", id).unwrap();
+            writeln!(d, "static AlFnHdr *al_envclone{}(AlFnHdr *al_h);", id).unwrap();
+            self.lam_caps.push((id, l.captures.clone()));
             self.lam_defs.push_str(&d);
             let mut dr = format!("static void al_envdrop{}(AlFnHdr *al_h) {{\n    {} *al_e = ({} *)al_h;\n", id, env, env);
             for (n, t, _) in &caps {
@@ -1766,8 +1786,8 @@ impl<'a> Gen<'a> {
         }
         let t = self.new_tmp();
         self.line(&format!(
-            "{} *{} = ({} *)al_env_alloc(sizeof({}), al_envdrop{});",
-            env, t, env, env, id
+            "{} *{} = ({} *)al_env_alloc(sizeof({}), al_envdrop{}, al_envclone{});",
+            env, t, env, env, id, id
         ));
         for (n, ty, _) in &caps {
             let src = if self.inout.contains(n) { format!("(*v_{})", mangle_ident(n)) } else { format!("v_{}", mangle_ident(n)) };
@@ -1775,6 +1795,153 @@ impl<'a> Gen<'a> {
             self.line(&format!("{}->c_{} = {};", t, mangle_ident(n), cp));
         }
         Val::Tmp(self.temp(fty, &format!("(({}){{ .call = {}, .env = (AlFnHdr *){} }})", ct, name, t)))
+    }
+
+    // ---- görevler: derin kopya ----
+
+    /// Hiçbir şeyi paylaşmayan kopya (C ifadesi). Görevlere geçen değerler için.
+    fn deep_expr(&mut self, t: &Type, x: &str) -> String {
+        if !self.needs_drop(t) {
+            return x.to_string();
+        }
+        if *t == Type::Str {
+            return format!("al_deep_s({})", x);
+        }
+        self.ensure(t);
+        self.ensure_deep(t);
+        format!("al_deep_{}({})", m(t), x)
+    }
+
+    fn ensure_deep(&mut self, t: &Type) {
+        if !self.deep_emitted.insert(t.clone()) {
+            return;
+        }
+        let sn = sname(t);
+        let mm = m(t);
+        let ct = self.ctype(t);
+        writeln!(self.protos, "static {ct} al_deep_{mm}({ct} v);").unwrap();
+        let mut b = format!("static {ct} al_deep_{mm}({ct} v) {{
+");
+        match t {
+            Type::Array(e) => {
+                let d = self.deep_expr(e, "v->data[i]");
+                write!(
+                    b,
+                    "    if (!v) return v;
+    {sn} *r = al_{mm}_alloc(v->len);
+    for (int64_t i = 0; i < v->len; i++) r->data[i] = {d};
+    r->len = v->len;
+    return r;
+"
+                )
+                .unwrap();
+            }
+            Type::Fn(..) => b.push_str("    if (v.env) v.env = v.env->clone(v.env);
+    return v;
+"),
+            _ => {
+                b.push_str(&format!("    {ct} r = v;
+"));
+                if let Some(fs) = self.env.struct_fields(t) {
+                    for (n, ft) in fs {
+                        if self.needs_drop(&ft) {
+                            let f = format!("f_{}", mangle_ident(&n));
+                            let d = self.deep_expr(&ft, &format!("v.{}", f));
+                            writeln!(b, "    r.{} = {};", f, d).unwrap();
+                        }
+                    }
+                } else if let Some(vs) = self.env.enum_variants(t) {
+                    b.push_str("    switch (v.tag) {
+");
+                    for (i, (vn, ts)) in vs.iter().enumerate() {
+                        let mem = format!("v_{}", mangle_ident(vn));
+                        let mut body = String::new();
+                        for (k, ft) in ts.iter().enumerate() {
+                            if self.needs_drop(ft) {
+                                let d = self.deep_expr(ft, &format!("v.u.{}._{}", mem, k));
+                                write!(body, " r.u.{}._{} = {};", mem, k, d).unwrap();
+                            }
+                        }
+                        if !body.is_empty() {
+                            writeln!(b, "    case {}:{} break;", i, body).unwrap();
+                        }
+                    }
+                    b.push_str("    default: break;
+    }
+");
+                }
+                b.push_str("    return r;
+");
+            }
+        }
+        b.push_str("}
+");
+        self.helpers.push_str(&b);
+    }
+
+    /// Kapanış ortamlarının derin kopyalama fonksiyonları (görevler yoksa hiç çağrılmaz).
+    fn gen_env_clones(&mut self) {
+        for (id, caps) in std::mem::take(&mut self.lam_caps) {
+            let env = format!("struct AlEnv{}", id);
+            let mut b = format!("static AlFnHdr *al_envclone{id}(AlFnHdr *al_h) {{
+");
+            if self.threads {
+                write!(b, "    {env} *s = ({env} *)al_h;
+    {env} *d = ({env} *)al_env_alloc(sizeof({env}), al_envdrop{id}, al_envclone{id});
+").unwrap();
+                for (n, t) in &caps {
+                    let f = format!("c_{}", mangle_ident(n));
+                    let dx = self.deep_expr(t, &format!("s->{}", f));
+                    writeln!(b, "    d->{} = {};", f, dx).unwrap();
+                }
+                b.push_str("    return &d->h;
+}
+");
+            } else {
+                b.push_str("    return al_h;
+}
+");
+            }
+            self.lam_fns.push_str(&b);
+        }
+    }
+
+    /// `fn() -> T` görevini çalıştıran thread fonksiyonu ve sonuç bırakıcısı.
+    fn ensure_task(&mut self, fty: &Type, r: &Type) -> String {
+        let fm = m(fty);
+        if self.task_emitted.insert(fty.clone()) {
+            let fc = self.ctype(fty);
+            let fdrop = self.drop_stmt(fty, "f").unwrap_or_default();
+            let mut b = format!("static void *al_task_run_{fm}(void *p) {{
+    {fc} f = *({fc} *)p;
+    free(p);
+");
+            if *r == Type::Void {
+                write!(b, "    f.call(f.env);
+    {fdrop}
+    return NULL;
+}}
+").unwrap();
+                writeln!(b, "static void al_task_free_{fm}(void *s) {{ free(s); }}").unwrap();
+            } else {
+                let rc = self.ctype(r);
+                let rdrop = self.drop_stmt(r, &format!("*({} *)s", rc)).unwrap_or_default();
+                write!(
+                    b,
+                    "    {rc} *slot = malloc(sizeof({rc}));
+    if (!slot) al_oom();
+    *slot = f.call(f.env);
+    {fdrop}
+    return slot;
+}}
+"
+                )
+                .unwrap();
+                writeln!(b, "static void al_task_free_{fm}(void *s) {{ {rdrop} free(s); }}").unwrap();
+            }
+            self.helpers.push_str(&b);
+        }
+        fm
     }
 
     fn current_ret(&self) -> Type {
@@ -1891,6 +2058,45 @@ impl<'a> Gen<'a> {
             Hash => {
                 let h = self.hash_expr(&t0, &a[0]);
                 Val::Bor(format!("al_hash_out({})", h))
+            }
+            Spawn => {
+                self.threads = true;
+                let Type::Fn(_, r) = &t0 else { unreachable!() };
+                let r = (**r).clone();
+                let fm = self.ensure_task(&t0, &r);
+                let fc = self.ctype(&t0);
+                let d = self.deep_expr(&t0, &a[0]);
+                let p = self.new_tmp();
+                self.line(&format!("{fc} *{p} = malloc(sizeof({fc})); if (!{p}) al_oom(); *{p} = {d};"));
+                let id = self.temp_nodrop(&Type::Int, &format!("al_task_spawn(al_task_run_{fm}, {p}, al_task_free_{fm})"));
+                let tc = self.ctype(ty);
+                Val::Own(format!("(({tc}){{ .f_id = {id} }})"))
+            }
+            TaskJoin => {
+                self.threads = true;
+                let sl = self.new_tmp();
+                self.line(&format!("void *{} = al_task_join(({}).f_id);", sl, a[0]));
+                if *ty == Type::Void {
+                    Val::Bor(String::new())
+                } else {
+                    let rc = self.ctype(ty);
+                    let rv = self.temp(ty, &format!("*({} *){}", rc, sl));
+                    self.line(&format!("free({});", sl));
+                    if self.needs_drop(ty) {
+                        Val::Tmp(rv)
+                    } else {
+                        Val::Bor(rv)
+                    }
+                }
+            }
+            TaskDetach => {
+                self.threads = true;
+                self.line(&format!("al_task_detach(({}).f_id);", a[0]));
+                Val::Bor(String::new())
+            }
+            CpuCount => {
+                self.threads = true;
+                Val::Bor(self.temp_nodrop(&Type::Int, "al_cpu_count()"))
             }
             Extern(i) => {
                 let sig = &self.externs[i as usize];

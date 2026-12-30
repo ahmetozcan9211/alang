@@ -106,6 +106,35 @@ fn bellek_hatasi_yok() {
     }
 }
 
+/// Görev (thread) kullanan programlar ThreadSanitizer altında veri yarışı olmadan çalışmalı.
+/// tests/gorev yorumlayıcıda çalıştırılmaz (görevler orada sırayla çalışır; sunucu testi bekler).
+#[test]
+fn veri_yarisi_yok() {
+    let mut files = al_files("tests/gorev");
+    files.push(root().join("tests/bellek/gorevler.al"));
+    // görevlerin yazdırma sırası belirsizdir: satırlar sıralanarak karşılaştırılır (satırlar bütün kalmalı)
+    let sorted = |s: &str| {
+        let mut v: Vec<String> = s.lines().map(String::from).collect();
+        v.sort();
+        v
+    };
+    for p in files {
+        let expected = sorted(&fs::read_to_string(p.with_extension("out")).unwrap());
+        let plain = alang().arg("run").arg(&p).output().unwrap();
+        assert!(plain.status.success(), "{}:\n{}", p.display(), String::from_utf8_lossy(&plain.stderr));
+        assert_eq!(sorted(&String::from_utf8_lossy(&plain.stdout)), expected, "{}", p.display());
+        let out = alang().env("ALANG_CFLAGS", "-g -O1 -fsanitize=thread").arg("run").arg(&p).output().unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        // bazı sistemlerde TSan hiç başlayamaz (desteklenmeyen derleyici ya da bellek düzeni): atla
+        if stderr.contains("FATAL: ThreadSanitizer") || stderr.contains("unsupported option") || stderr.contains("not supported") {
+            eprintln!("ThreadSanitizer kullanılamıyor, atlandı: {}", stderr.lines().next().unwrap_or(""));
+            return;
+        }
+        assert!(out.status.success() && !stderr.contains("WARNING: ThreadSanitizer"), "{}:\n{}", p.display(), stderr);
+        assert_eq!(sorted(&String::from_utf8_lossy(&out.stdout)), expected, "{}", p.display());
+    }
+}
+
 /// macOS'ta `leaks` aracıyla bellek sızıntısı denetimi (araç yoksa atlanır).
 #[test]
 fn bellek_sizintisi_yok() {

@@ -498,3 +498,36 @@ impl<T> Show for Set<T> {
         return "{{" + self.items().map(fn(x) => repr(x)).join(", ") + "}}";
     }
 }
+
+// ---- Görevler (thread'ler) ----
+
+// spawn(f) ile başlatılan, ayrı bir thread'de çalışan görev. Sonucu join() ile alınır;
+// sonucu gerekmeyen görevler detach() ile bırakılabilir. Göreve geçen değerler kopyalanır,
+// bu yüzden görevler hiçbir değeri paylaşmaz.
+struct Task<T> {
+    id: int,
+}
+
+// f'yi dizinin her elemanına paralel uygular (işlemci sayısı kadar görevle); sıra korunur.
+fn par_map<T, U>(xs: [T], f: fn(T) -> U) -> [U] {
+    let n = xs.len();
+    var out: [U] = [];
+    if n == 0 {
+        return out;
+    }
+    let k = min(cpu_count(), n);
+    let size = (n + k - 1) / k;
+    var tasks: [Task<[U]>] = [];
+    var i = 0;
+    while i < n {
+        let part = xs.slice(i, min(i + size, n));
+        tasks.push(spawn(fn() => part.map(f)));
+        i += size;
+    }
+    for t in tasks {
+        for y in t.join() {
+            out.push(y);
+        }
+    }
+    return out;
+}

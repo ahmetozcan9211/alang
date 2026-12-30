@@ -43,4 +43,4 @@ fn main() {
 Değerleri her zaman `?` parametresi olarak verin; SQL metnine yapıştırmayın.
 *Always pass values as `?` parameters; never paste them into the SQL text.*
 
-Yabancı anahtarlar varsayılan olarak açıktır / Foreign keys are enabled by default. Derleme bayrakları / build flags: `SQLITE_THREADSAFE=0`, `SQLITE_OMIT_LOAD_EXTENSION`, `SQLITE_DQS=0`, `SQLITE_DEFAULT_FOREIGN_KEYS=1`.
+Yabancı anahtarlar varsayılan olarak açıktır / Foreign keys are enabled by default. Derleme bayrakları / build flags: `SQLITE_THREADSAFE=2` (bir bağlantı aynı anda tek görevde kullanılmalı / use a connection from one task at a time), `SQLITE_OMIT_LOAD_EXTENSION`, `SQLITE_DQS=0`, `SQLITE_DEFAULT_FOREIGN_KEYS=1`.

@@ -194,6 +194,7 @@ Panik, stderr'e `panik: <mesaj>` yazar ve programı **101** çıkış koduyla so
 - `to_int` ile int'e sığmayan bir float'ın dönüştürülmesi
 - `split` metoduna boş ayraç verilmesi (`s.split("")`; karakterler için `chars()` kullanın)
 - sınır dışı `byte(i)`, geçersiz kod noktasıyla `chr`, 0–255 dışında `from_byte`
+- aynı görev için `join`/`detach` çağrısının iki kez yapılması
 - bellek yetersizliği
 
 ## 11. Standart kütüphane
@@ -225,6 +226,9 @@ Panik, stderr'e `panik: <mesaj>` yazar ve programı **101** çıkış koduyla so
 | `hash(x: herhangi) -> int` | yapısal hash; eşit değerlerin hash'i eşittir |
 | `repr(x: herhangi) -> str` | hata ayıklama gösterimi (metinler tırnaklı) |
 | `chr(kn: int) -> str` | Unicode kod noktası `kn` olan karakter (UTF-8) |
+| `spawn<T>(f: fn() -> T) -> Task<T>` | `f`'yi yeni bir thread'de çalıştırır (bölüm 11, Task) |
+| `cpu_count() -> int` | işlemci sayısı |
+| `par_map<T, U>(xs: [T], f: fn(T) -> U) -> [U]` | prelude; `cpu_count()` kadar göreve bölünmüş `map`, sıra korunur |
 | `from_byte(b: int) -> str` | tek baytlık metin (0–255; sonradan birleştirilecek UTF-8 olmayan baytlar kurulabilir) |
 
 ### str metotları
@@ -327,6 +331,17 @@ Tekrarsız elemanlar kümesi (`Map<T, bool>` üzerine kuruludur). Yazdırıldı�
 | `remove(x)`* | `bool`: eleman var mıydı |
 | `items()` | `[T]` |
 
+### Task&lt;T&gt;
+
+`spawn` tarafından döndürülür. `spawn`'a verilen kapanış önce **derin kopyalanır** (thread'ler arasında referans sayacı paylaşılmaz); bu yüzden görevler hiçbir değeri paylaşmaz ve veri yarışı oluşamaz.
+
+| Metot | Sonuç |
+|---|---|
+| `join()` | `T`: görevi bekler ve sonucunu döndürür |
+| `detach()` | görevi beklemeden bırakır; sonucu atılır |
+
+`join` ya da `detach` her görev için bir kez çağrılabilir (`Task` değerinin kopyaları üzerinden de); ikinci çağrı panik verir. Herhangi bir görevdeki panik programı sonlandırır. `main` bittiğinde bitmemiş görevler de durur. Yorumlayıcıda görevler `spawn` anında sonuna kadar çalışır.
+
 ### Standart modüller
 
 `import "std/ad";` ile yüklenir. Başarısız olabilen fonksiyonlar `Result<_, str>` döndürür. Yorumlayıcıda doğrudan Rust ile gerçeklenmişlerdir; playground'da yalnızca `std/json` çalışır.
@@ -334,7 +349,7 @@ Tekrarsız elemanlar kümesi (`Map<T, bool>` üzerine kuruludur). Yazdırıldı�
 | Modül | API |
 |---|---|
 | `std/net` | `TcpStream::connect(host, port)`, `connect_timeout(host, port, ms)`; metotlar `write(veri) -> Result<int, str>`, `read(en_fazla)`*, `read_line()`* `-> Option<str>`, `read_exact(n)`*, `read_all()`*, `set_timeout(ms)`, `peer() -> str`, `local_port() -> int`, `close()`. `TcpListener::bind(host, port)`, `accept() -> Result<TcpStream, str>`, `port()`, `close()`. `UdpSocket::bind(host, port)`, `send_to(host, port, veri)`, `recv_from(en_fazla) -> Result<UdpPacket, str>` (`UdpPacket { data, from }`), `set_timeout(ms)`, `port()`, `close()`. `resolve(host) -> Result<[str], str>` |
-| `std/http` | `http_get(url)` (en fazla 5 yönlendirmeyi izler), `http_post(url, içerik_tipi, gövde)`, `http_request(metot, url, başlıklar: Map<str, str>, gövde)`; hepsi `-> Result<HttpResponse, str>`. `HttpResponse { status, reason, headers, body }`: `HttpResponse::new/text/html/json(durum, gövde)`, `with_header(ad, değer)`, `header(ad) -> Option<str>`, `ok() -> bool`. `HttpServer::bind(host, port)`, `port()`, `handle_one(işleyici)`, `serve(işleyici)`, `close()`; `işleyici: fn(HttpRequest) -> HttpResponse`. `HttpRequest { method, path, query, headers, body, peer }`: `header(ad)`, `param(ad)`, `form(ad)`. Alt düzey: `read_request(&bağlantı)`, `write_response(bağlantı, yanıt)`. URL: `parse_url(url) -> Result<Url, str>` (`Url { scheme, host, port, path }`), `url_encode(s)`, `url_decode(s)`, `http_reason(kod)`. `https://` için sistemdeki `curl` kullanılır |
+| `std/http` | `http_get(url)` (en fazla 5 yönlendirmeyi izler), `http_post(url, içerik_tipi, gövde)`, `http_request(metot, url, başlıklar: Map<str, str>, gövde)`; hepsi `-> Result<HttpResponse, str>`. `HttpResponse { status, reason, headers, body }`: `HttpResponse::new/text/html/json(durum, gövde)`, `with_header(ad, değer)`, `header(ad) -> Option<str>`, `ok() -> bool`. `HttpServer::bind(host, port)`, `port()`, `handle_one(işleyici)`, `serve(işleyici)`, `serve_parallel(işleyici)` (her bağlantı ayrı bir görevde), `close()`; `işleyici: fn(HttpRequest) -> HttpResponse`. `HttpRequest { method, path, query, headers, body, peer }`: `header(ad)`, `param(ad)`, `form(ad)`. Alt düzey: `read_request(&bağlantı)`, `write_response(bağlantı, yanıt)`. URL: `parse_url(url) -> Result<Url, str>` (`Url { scheme, host, port, path }`), `url_encode(s)`, `url_decode(s)`, `http_reason(kod)`. `https://` için sistemdeki `curl` kullanılır |
 | `std/json` | `json_parse(metin) -> Result<Json, str>`; `enum Json { Null, Bool(bool), Num(float), Str(str), Arr([Json]), Obj([JsonField]) }`, `JsonField { key, value }`; `json_object()`, `json_array()`, `json_quote(s)`; metotlar `get(anahtar)`, `at(i)` `-> Option<Json>`, `len()`, `keys()`, `items()`, `is_null()`, `as_str()`, `as_float()`, `as_int()`, `as_bool()` (Option döndürür), `with(anahtar, değer)`, `push(değer)` (yeni değer döndürür), `to_json()`, `pretty()`. `Json` yazdırılınca sıkışık JSON çıkar |
 | `std/process` | `run_process(program, argümanlar: [str])`, `run_process_input(program, argümanlar, girdi)` `-> Result<ProcessOutput, str>` (`ProcessOutput { code, stdout, stderr }`, `success() -> bool`); `env_var(ad) -> Option<str>`; `sleep_ms(ms)` |
 | `std/fs` | `path_exists(yol)`, `is_dir(yol)` `-> bool`; `create_dir(yol)` (üst dizinlerle), `remove_path(yol)` (dosya ya da boş dizin), `append_file(yol, içerik)` `-> Result<int, str>`; `list_dir(yol) -> Result<[str], str>` (sıralı adlar); `join_path(a, b) -> str` |
@@ -417,5 +432,5 @@ Yollar, bulundukları dosyaya göredir; `"std/handles.c"` standart tutamaç tabl
 - Generic fonksiyonlar yalnızca tip parametreleri beklenen tipten çıkarılabiliyorsa değer olarak kullanılabilir (`xs.map(id)` gibi çağrılarda dönüş tipi bilinmediği için tip notu gerekir).
 - Tek tamsayı tipi vardır (`int`, 64 bit) ve tek ondalıklı tip vardır (`float`, 64 bit).
 - Metinler bayt tabanlı indekslenir; `upper`/`lower` yalnızca ASCII harfleri dönüştürür.
-- Eşzamanlılık (thread) desteği yoktur.
+- Görevler yalnızca `spawn` yakalamaları ve `join` sonuçları üzerinden iletişim kurar; kanal ya da paylaşılan durum yoktur. Yorumlayıcıda (ve playground'da) görevler sırayla çalışır.
 - Modüllerin ayrı ad alanları yoktur; paketler programla ortak ad alanını paylaşır (std modülleri iç adlarda `__` öneki kullanır).

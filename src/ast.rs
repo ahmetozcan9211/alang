@@ -380,6 +380,12 @@ pub enum Builtin {
     Hash,
     Chr,
     FromByte,
+    /// `spawn(f)`: görevi başlatır
+    Spawn,
+    CpuCount,
+    /// `Task<T>` metotları
+    TaskJoin,
+    TaskDetach,
     // str metotları
     SLen,
     SSubstr,

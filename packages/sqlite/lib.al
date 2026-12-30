@@ -16,7 +16,8 @@
 
 extern include "std/handles.c";
 extern include "glue.c";
-extern object "sqlite3.c" "-DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_DQS=0 -DSQLITE_DEFAULT_FOREIGN_KEYS=1";
+extern object "sqlite3.c" "-DSQLITE_THREADSAFE=2 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_DQS=0 -DSQLITE_DEFAULT_FOREIGN_KEYS=1";
+extern lib "unix:pthread";
 
 extern fn al_sqlite_open(path: str) -> Result<int, str>;
 extern fn al_sqlite_close(db: int);

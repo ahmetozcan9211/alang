@@ -102,9 +102,10 @@ static AlStr *al_addr_str(const struct sockaddr *sa, socklen_t len) {
     return al_str_c(out);
 }
 static AlHandle *al_sock_h(int64_t h) {
-    if (h < 1 || h > al_hn) return NULL;
-    AlHandle *x = &al_hs[h - 1];
-    return (x->kind == AL_H_TCP || x->kind == AL_H_LISTEN || x->kind == AL_H_UDP) ? x : NULL;
+    al_spin_lock(&al_hlock);
+    AlHandle *x = (h >= 1 && h <= al_hn) ? al_hs[h - 1] : NULL;
+    al_spin_unlock(&al_hlock);
+    return (x && (x->kind == AL_H_TCP || x->kind == AL_H_LISTEN || x->kind == AL_H_UDP)) ? x : NULL;
 }
 
 /* bağlantı kur (zaman aşımı ms, 0 = işletim sisteminin varsayılanı) */
@@ -279,7 +280,7 @@ static bool al_sys_udp_bind(AlStr *host, int64_t port, int64_t *out, AlStr **err
             int fam = ai->ai_family;
             freeaddrinfo(res);
             *out = al_h_new(AL_H_UDP, NULL, (int64_t)s);
-            al_hs[*out - 1].fam = fam;
+            al_h(*out, AL_H_UDP)->fam = fam;
             return true;
         }
         last = al_net_errno();

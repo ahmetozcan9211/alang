@@ -4,20 +4,31 @@
    verilir. Tanıtıcılar yeniden kullanılmaz: kapatılmış bir tanıtıcı geçersiz kalır. */
 enum { AL_H_FREE, AL_H_TCP, AL_H_LISTEN, AL_H_UDP, AL_H_PROC, AL_H_DB, AL_H_STMT };
 typedef struct { int kind; int fam; void *p; int64_t i; } AlHandle;
-static AlHandle *al_hs;
+/* Her tanıtıcı ayrı ayrılır (adresi değişmez); tablo görevler arasında kilitle korunur. */
+static AlHandle **al_hs;
 static int64_t al_hn, al_hcap;
+static AlSpin al_hlock;
 static int64_t al_h_new(int kind, void *p, int64_t i) {
+    AlHandle *x = malloc(sizeof *x);
+    if (!x) al_oom();
+    *x = (AlHandle){ kind, 0, p, i };
+    al_spin_lock(&al_hlock);
     if (al_hn == al_hcap) {
         al_hcap = al_hcap ? al_hcap * 2 : 16;
         al_hs = realloc(al_hs, (size_t)al_hcap * sizeof *al_hs);
         if (!al_hs) al_oom();
     }
-    al_hs[al_hn] = (AlHandle){ kind, 0, p, i };
-    return ++al_hn;
+    al_hs[al_hn] = x;
+    int64_t id = ++al_hn;
+    al_spin_unlock(&al_hlock);
+    return id;
 }
 static AlHandle *al_h(int64_t h, int kind) {
-    if (h < 1 || h > al_hn || al_hs[h - 1].kind != kind) return NULL;
-    return &al_hs[h - 1];
+    al_spin_lock(&al_hlock);
+    AlHandle *x = (h >= 1 && h <= al_hn) ? al_hs[h - 1] : NULL;
+    al_spin_unlock(&al_hlock);
+    if (!x || x->kind != kind) return NULL;
+    return x;
 }
 static AlHandle *al_h_must(int64_t h, int kind) {
     AlHandle *x = al_h(h, kind);

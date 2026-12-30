@@ -197,6 +197,10 @@ pub trait Host {
     fn args(&self) -> Vec<Vec<u8>>;
     fn clock_ms(&mut self) -> i64;
     fn seed(&mut self) -> u64;
+    /// İşlemci sayısı (`cpu_count`).
+    fn cpu_count(&mut self) -> i64 {
+        1
+    }
     /// Sistem çağrısı (`crate::sys::SYS[i]`). `R*` dönüşlü çağrılarda `Err` programa
     /// `Err(mesaj)` olarak, diğerlerinde panik olarak ulaşır.
     fn sys(&mut self, name: &str, args: &[crate::sys::Arg]) -> Result<crate::sys::Val, String> {
@@ -279,6 +283,9 @@ pub struct Interp<'a, H: Host> {
     fields: HashMap<&'a str, HashMap<&'a str, usize>>,
     consts: HashMap<&'a str, V<'a>>,
     rng: u64,
+    /// Görev sonuçları: yorumlayıcı görevleri spawn anında sırayla çalıştırır
+    /// (görevler değer paylaşmadığından sonuçlar aynıdır).
+    tasks: Vec<Option<V<'a>>>,
     steps: u64,
     max_steps: u64,
     depth: usize,
@@ -303,6 +310,7 @@ pub fn run<H: Host>(ch: &Checked, host: &mut H, max_steps: u64, max_depth: usize
             .collect(),
         consts: HashMap::new(),
         rng: 0,
+        tasks: vec![],
         steps: 0,
         max_steps,
         depth: 0,
@@ -1094,6 +1102,22 @@ impl<'a, H: Host> Interp<'a, H> {
         }
         let t0 = args.first().map(|x| &x.expr.ty).unwrap_or(&Type::Void);
         Ok(match b {
+            Spawn => {
+                let r = self.call_value(&a[0], vec![])?;
+                self.tasks.push(Some(r));
+                V::Rec(Rc::new(vec![V::Int(self.tasks.len() as i64)]))
+            }
+            TaskJoin | TaskDetach => {
+                let V::Rec(f) = &a[0] else { unreachable!() };
+                let id = f[0].int();
+                let slot = if id >= 1 && id as usize <= self.tasks.len() { self.tasks[id as usize - 1].take() } else { return panic("geçersiz görev") };
+                match slot {
+                    None => return panic("görev zaten beklendi ya da bırakıldı (join/detach bir kez çağrılabilir)"),
+                    Some(v) if b == TaskJoin => v,
+                    Some(_) => V::Void,
+                }
+            }
+            CpuCount => V::Int(self.host.cpu_count()),
             Print | Write => {
                 let mut out = vec![];
                 self.to_text(&a[0], t0, &mut out)?;

@@ -8,6 +8,15 @@
 #include <time.h>
 #include <ctype.h>
 #include <errno.h>
+#include <stdatomic.h>
+
+/* Kısa kritik bölgeler için döndürmeli kilit (görevler ve tanıtıcı tablosu). */
+typedef struct { atomic_flag f; } AlSpin;
+static inline void al_spin_lock(AlSpin *s) { while (atomic_flag_test_and_set_explicit(&s->f, memory_order_acquire)) {} }
+static inline void al_spin_unlock(AlSpin *s) { atomic_flag_clear_explicit(&s->f, memory_order_release); }
+/* Aynı anda iki görev paniklerse yalnızca ilki mesaj yazıp programı bitirir. */
+static atomic_flag al_dying;
+static void al_die_once(void) { if (atomic_flag_test_and_set(&al_dying)) for (;;) {} }
 
 /* Metinler referans sayımlıdır. rc < 0: ölümsüz (program içindeki sabit metinler). */
 typedef struct AlStr { int64_t rc; int64_t len; char data[]; } AlStr;
@@ -16,11 +25,13 @@ static int al_argc;
 static char **al_argv;
 
 static _Noreturn void al_panic(const char *msg) {
+    al_die_once();
     fflush(stdout);
     fprintf(stderr, "panik: %s\n", msg);
     exit(101);
 }
 static _Noreturn void al_panic_s(AlStr *s) {
+    al_die_once();
     fflush(stdout);
     fputs("panik: ", stderr);
     fwrite(s->data, 1, (size_t)s->len, stderr);
@@ -62,6 +73,8 @@ static AlStr *al_str_alloc(int64_t len) {
     return s;
 }
 static AlStr *al_str_new(const char *p, int64_t len) { AlStr *s = al_str_alloc(len); if (len > 0) memcpy(s->data, p, (size_t)len); return s; }
+/* Paylaşılmayan kopya (görevlere geçen değerler için); ölümsüz metinler paylaşılabilir. */
+static AlStr *al_deep_s(AlStr *s) { return s->rc < 0 ? s : al_str_new(s->data, s->len); }
 static AlStr *al_str_c(const char *p) { return al_str_new(p, (int64_t)strlen(p)); }
 static AlStr *al_copy_s(AlStr *s) { if (s->rc >= 0) s->rc++; return s; }
 static void al_drop_s(AlStr *s) { if (s->rc > 0 && --s->rc == 0) free(s); }
@@ -143,7 +156,18 @@ static AlStr *al_repr_s(AlStr *s) {
 }
 
 /* ---- çıktı ---- */
-static void al_print(AlStr *s, bool nl) { fwrite(s->data, 1, (size_t)s->len, stdout); if (nl) fputc('\n', stdout); }
+static void al_print(AlStr *s, bool nl) {
+    /* satır tek bir fwrite ile yazılır; böylece görevlerin satırları birbirine karışmaz */
+    if (nl && s->len < 4096) {
+        char tmp[4096];
+        memcpy(tmp, s->data, (size_t)s->len);
+        tmp[s->len] = '\n';
+        fwrite(tmp, 1, (size_t)s->len + 1, stdout);
+        return;
+    }
+    fwrite(s->data, 1, (size_t)s->len, stdout);
+    if (nl) fputc('\n', stdout);
+}
 static void al_print_own(AlStr *s, bool nl) { al_print(s, nl); al_drop_s(s); }
 
 /* ---- metin metotları ---- */
@@ -269,7 +293,7 @@ static bool al_write_file(AlStr *path, AlStr *content, AlStr **err) {
 
 /* ---- diğer ---- */
 static int64_t al_rand(int64_t lo, int64_t hi) {
-    static uint64_t st = 0;
+    static _Thread_local uint64_t st = 0;
     if (lo > hi) al_panic("rand: alt sınır üst sınırdan büyük");
     if (!st) { st = (uint64_t)time(NULL) * 0x9E3779B97F4A7C15ull ^ (uint64_t)clock(); if (!st) st = 88172645463325252ull; }
     st ^= st << 13; st ^= st >> 7; st ^= st << 17;
@@ -285,12 +309,13 @@ static int64_t al_clock_ms(void) {
 /* ---- fonksiyon değerleri (kapanışlar) ----
    Her fonksiyon değeri { çağrı işaretçisi, ortam } çiftidir. Ortam, yakalanan
    değerlerin kopyalarını tutan referans sayımlı bir bloktur (yakalama yoksa NULL). */
-typedef struct AlFnHdr { int64_t rc; void (*drop)(struct AlFnHdr *); } AlFnHdr;
-static inline AlFnHdr *al_env_alloc(size_t size, void (*drop)(AlFnHdr *)) {
+typedef struct AlFnHdr { int64_t rc; void (*drop)(struct AlFnHdr *); struct AlFnHdr *(*clone)(struct AlFnHdr *); } AlFnHdr;
+static inline AlFnHdr *al_env_alloc(size_t size, void (*drop)(AlFnHdr *), AlFnHdr *(*clone)(AlFnHdr *)) {
     AlFnHdr *h = malloc(size);
     if (!h) al_oom();
     h->rc = 1;
     h->drop = drop;
+    h->clone = clone;
     return h;
 }
 static inline void al_env_retain(AlFnHdr *h) { if (h) h->rc++; }
