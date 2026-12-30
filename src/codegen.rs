@@ -156,6 +156,10 @@ struct Gen<'a> {
     out: String,
     indent: usize,
     scopes: Vec<Scope>,
+    /// etiketli döngüler: (etiket, C etiketi, döngünün gövde kapsamının sırası (1'den))
+    labels: Vec<(String, String, usize)>,
+    /// sıradaki döngünün C etiketi (etiketli döngü üretilirken)
+    next_label: Option<String>,
     tmp: usize,
     inout: HashSet<String>,
     cur_ret: Type,
@@ -212,6 +216,8 @@ pub fn generate_full(ch: &Checked) -> Output {
         out: String::new(),
         indent: 1,
         scopes: vec![],
+        labels: vec![],
+        next_label: None,
         tmp: 0,
         inout: HashSet::new(),
         cur_ret: Type::Void,
@@ -1119,6 +1125,25 @@ impl<'a> Gen<'a> {
     }
 
     /// Kapsamlardan çıkarken (return / break / continue) gereken bırakmalar.
+    /// `break 'l` / `continue 'l`: `n`. döngü kapsamına kadar (o dahil) bırakmalar.
+    fn emit_drops_to_loop(&mut self, n: usize) {
+        let total = self.scopes.iter().filter(|s| s.is_loop).count();
+        let mut pass = total + 1 - n;
+        let mut all = vec![];
+        for s in self.scopes.iter().rev() {
+            all.extend(s.temps.iter().rev().cloned());
+            all.extend(s.vars.iter().rev().cloned());
+            if s.is_loop {
+                pass -= 1;
+                if pass == 0 {
+                    break;
+                }
+            }
+        }
+        all.reverse();
+        self.emit_drops(&all);
+    }
+
     fn emit_exit_drops(&mut self, to_loop: bool) {
         let mut all = vec![];
         for s in self.scopes.iter().rev() {
@@ -1372,6 +1397,7 @@ impl<'a> Gen<'a> {
                 self.line("}");
             }
             Stmt::While { cond, body } => {
+                let lbl = self.next_label.take();
                 self.line("while (1) {");
                 self.indent += 1;
                 self.push_scope(true);
@@ -1382,10 +1408,17 @@ impl<'a> Gen<'a> {
                 self.line(&format!("if (!{}) break;", cn));
                 self.stmts(body);
                 self.pop_scope();
+                if let Some(l) = &lbl {
+                    self.line(&format!("{l}_c:;"));
+                }
                 self.indent -= 1;
                 self.line("}");
+                if let Some(l) = &lbl {
+                    self.line(&format!("{l}_b:;"));
+                }
             }
             Stmt::ForRange { var, start, end, body, .. } => {
+                let lbl = self.next_label.take();
                 let vs = self.gen_seq(&[start, end]);
                 let mut it = vs.into_iter();
                 let a = it.next().unwrap();
@@ -1401,10 +1434,17 @@ impl<'a> Gen<'a> {
                 self.push_scope(true);
                 self.stmts(body);
                 self.pop_scope();
+                if let Some(l) = &lbl {
+                    self.line(&format!("{l}_c:;"));
+                }
                 self.indent -= 1;
                 self.line("}");
+                if let Some(l) = &lbl {
+                    self.line(&format!("{l}_b:;"));
+                }
             }
             Stmt::ForEach { var, iter, body, .. } => {
+                let lbl = self.next_label.take();
                 let it_ty = iter.ty.clone();
                 let Type::Array(elem) = &it_ty else { unreachable!() };
                 let v = self.gen(iter);
@@ -1424,8 +1464,14 @@ impl<'a> Gen<'a> {
                 }
                 self.stmts(body);
                 self.pop_scope();
+                if let Some(l) = &lbl {
+                    self.line(&format!("{l}_c:;"));
+                }
                 self.indent -= 1;
                 self.line("}");
+                if let Some(l) = &lbl {
+                    self.line(&format!("{l}_b:;"));
+                }
                 self.flush_temps();
             }
             Stmt::Break(_) => {
@@ -1435,6 +1481,21 @@ impl<'a> Gen<'a> {
             Stmt::Continue(_) => {
                 self.emit_exit_drops(true);
                 self.line("continue;");
+            }
+            Stmt::Labeled { label, body, .. } => {
+                let c = format!("L{}", self.new_tmp());
+                let depth = self.scopes.iter().filter(|s| s.is_loop).count() + 1;
+                self.labels.push((label.clone(), c.clone(), depth));
+                self.next_label = Some(c);
+                self.stmt(body);
+                self.next_label = None;
+                self.labels.pop();
+            }
+            Stmt::BreakTo(label, _) | Stmt::ContinueTo(label, _) => {
+                let (_, c, depth) = self.labels.iter().rev().find(|(l, _, _)| l == label).cloned().expect("denetlenmiş etiket");
+                self.emit_drops_to_loop(depth);
+                let suffix = if matches!(s, Stmt::BreakTo(..)) { "b" } else { "c" };
+                self.line(&format!("goto {c}_{suffix};"));
             }
             Stmt::Match { scrutinee, arms, .. } => self.gen_match(scrutinee, arms, None),
         }
@@ -2050,6 +2111,7 @@ impl<'a> Gen<'a> {
         let saved_out = std::mem::take(&mut self.out);
         let saved_indent = std::mem::replace(&mut self.indent, 1);
         let saved_scopes = std::mem::replace(&mut self.scopes, vec![Scope::default()]);
+        let saved_labels = std::mem::take(&mut self.labels);
         let saved_inout = std::mem::take(&mut self.inout);
         let saved_ret = std::mem::replace(&mut self.cur_ret, l.ret_ty.clone());
         if caps.is_empty() {
@@ -2075,6 +2137,7 @@ impl<'a> Gen<'a> {
         let body = std::mem::replace(&mut self.out, saved_out);
         self.indent = saved_indent;
         self.scopes = saved_scopes;
+        self.labels = saved_labels;
         self.inout = saved_inout;
         self.cur_ret = saved_ret;
         writeln!(self.lam_fns, "{} {{\n{}}}\n", sig, body).unwrap();

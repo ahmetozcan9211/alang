@@ -326,6 +326,12 @@ pub enum Stmt {
     Break(Span),
     Continue(Span),
     Match { scrutinee: Expr, arms: Vec<Arm>, span: Span },
+    /// `'dis: for ... { }`: etiketli döngü (gövde her zaman bir döngüdür)
+    Labeled { label: String, body: Box<Stmt>, span: Span },
+    /// `break 'dis;`
+    BreakTo(String, Span),
+    /// `continue 'dis;`
+    ContinueTo(String, Span),
 }
 
 #[derive(Debug, Clone)]
@@ -696,7 +702,8 @@ pub fn walk_stmts(stmts: &mut [Stmt], fe: &mut dyn FnMut(&mut Expr), fs: &mut dy
                     walk_stmts(&mut a.body, fe, fs);
                 }
             }
-            Stmt::Break(_) | Stmt::Continue(_) => {}
+            Stmt::Break(_) | Stmt::Continue(_) | Stmt::BreakTo(..) | Stmt::ContinueTo(..) => {}
+            Stmt::Labeled { body, .. } => walk_stmts(std::slice::from_mut(&mut **body), fe, fs),
         }
     }
 }

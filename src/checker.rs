@@ -248,6 +248,8 @@ struct Checker {
     scopes: Vec<HashMap<String, VarInfo>>,
     ret: Type,
     loops: usize,
+    /// açık etiketli döngüler (iç içe)
+    labels: Vec<String>,
     /// Generic gövdeyi tip parametreleri soyut haldeyken denetliyor muyuz?
     abstract_mode: bool,
     /// Katı parametre adı (`T'`) -> sınırları.
@@ -340,6 +342,7 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
         scopes: vec![],
         ret: Type::Void,
         loops: 0,
+        labels: vec![],
         abstract_mode: false,
         cur_bounds: HashMap::new(),
         cur_map: HashMap::new(),
@@ -1040,6 +1043,7 @@ fn stmt_returns(s: &Stmt) -> bool {
             matches!(e.kind, ExprKind::Call { callee: Callee::Builtin(Builtin::Panic | Builtin::Exit), .. })
         }
         Stmt::While { cond, body } => matches!(cond.kind, ExprKind::Bool(true)) && !has_break(body),
+        Stmt::Labeled { label, body, .. } => stmt_returns(body) && !breaks_to(std::slice::from_ref(&**body), label),
         _ => false,
     }
 }
@@ -1047,7 +1051,7 @@ fn stmt_returns(s: &Stmt) -> bool {
 /// Blok her yolda çıkıyor mu (return, panic, exit, break ya da continue)?
 fn diverges(b: &[Stmt]) -> bool {
     b.iter().any(|s| match s {
-        Stmt::Break(_) | Stmt::Continue(_) => true,
+        Stmt::Break(_) | Stmt::Continue(_) | Stmt::BreakTo(..) | Stmt::ContinueTo(..) => true,
         Stmt::If { then, els: Some(e), .. } => diverges(then) && diverges(e),
         Stmt::Match { arms, .. } => !arms.is_empty() && arms.iter().all(|a| diverges(&a.body)),
         s => stmt_returns(s),
@@ -1080,6 +1084,13 @@ fn els_span(b: &[Stmt], def: Span) -> Span {
         Some(Stmt::Expr(e)) => e.span,
         _ => def,
     }
+}
+
+/// İç içe herhangi bir yerde `break 'label` var mı?
+fn breaks_to(b: &[Stmt], label: &str) -> bool {
+    let mut found = false;
+    walk_stmts(&mut b.to_vec(), &mut |_| {}, &mut |s| found |= matches!(s, Stmt::BreakTo(l, _) if l == label));
+    found
 }
 
 /// Bu döngüye ait (iç döngülerde olmayan) bir `break` var mı?
@@ -1389,6 +1400,7 @@ impl Checker {
         subst_body(&mut f.body, map);
         self.ret = f.ret.clone();
         self.loops = 0;
+        self.labels.clear();
         self.lambdas.clear();
         self.scopes = vec![HashMap::new()];
         for p in &f.params {
@@ -1943,7 +1955,14 @@ impl Checker {
                 self.scopes.pop();
             }
             Stmt::ForEach { var, iter, body, span } => {
-                let it = self.expr(iter, None)?;
+                let mut it = self.expr(iter, None)?;
+                if matches!(&it, Type::Named(n, _) if n == "Map" || n == "Set") {
+                    // for (k, v) in m  =>  for (k, v) in m.items()
+                    let old = std::mem::replace(iter, Expr::new(ExprKind::Int(0), *span));
+                    let ispan = old.span;
+                    *iter = Expr::new(ExprKind::Call { callee: Callee::Method(Box::new(old), "items".into()), args: vec![], parens: true }, ispan);
+                    it = self.expr(iter, None)?;
+                }
                 let elem = match it {
                     Type::Array(t) => *t,
                     Type::Str => return err("metin üzerinde döngü için .chars() kullanın: for c in s.chars() { ... }", iter.span),
@@ -1979,6 +1998,29 @@ impl Checker {
             }
             Stmt::Match { scrutinee, arms, span } => {
                 self.check_match(scrutinee, arms, *span, None)?;
+            }
+            Stmt::Labeled { label, body, span } => {
+                if self.labels.contains(label) {
+                    return err(format!("döngü etiketi '{} zaten kullanımda (iç içe döngüler farklı etiketler almalı)", label), *span);
+                }
+                self.labels.push(label.clone());
+                let r = self.stmt(body);
+                self.labels.pop();
+                r?;
+                // yineleyici döngüsü `if true { var it = ...; while ... }` biçimine açıldıysa etiket while'a geçer
+                if let Stmt::If { then, .. } = &mut **body {
+                    if let Some(w) = then.last_mut().filter(|w| matches!(w, Stmt::While { .. })) {
+                        let inner = std::mem::replace(w, Stmt::Break(*span));
+                        *w = Stmt::Labeled { label: label.clone(), body: Box::new(inner), span: *span };
+                        let b = std::mem::replace(&mut **body, Stmt::Break(*span));
+                        replace = Some(b);
+                    }
+                }
+            }
+            Stmt::BreakTo(label, span) | Stmt::ContinueTo(label, span) => {
+                if !self.labels.contains(label) {
+                    return err(format!("döngü etiketi '{} bulunamadı (etiket döngünün başına yazılır: '{}: for ...)", label, label), *span);
+                }
             }
         }
         if let Some(n) = replace {
@@ -3309,6 +3351,7 @@ impl Checker {
         };
         let saved_ret = std::mem::replace(&mut self.ret, ret.clone());
         let saved_loops = std::mem::replace(&mut self.loops, 0);
+        let saved_labels = std::mem::take(&mut self.labels);
         self.lambdas.push(LamFrame { base: self.scopes.len(), captures: vec![] });
         self.scopes.push(HashMap::new());
         let r = (|| -> R<Type> {
@@ -3365,6 +3408,7 @@ impl Checker {
         let frame = self.lambdas.pop().unwrap();
         self.ret = saved_ret;
         self.loops = saved_loops;
+        self.labels = saved_labels;
         let rt = r?;
         l.captures = frame.captures;
         l.param_tys = ptys.clone();

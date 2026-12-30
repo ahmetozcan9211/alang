@@ -705,7 +705,7 @@ impl Parser {
         let els = self.block()?;
         self.eat(&Tok::Semi);
         let diverges = match els.last() {
-            Some(Stmt::Return { .. } | Stmt::Break(_) | Stmt::Continue(_)) => true,
+            Some(Stmt::Return { .. } | Stmt::Break(_) | Stmt::Continue(_) | Stmt::BreakTo(..) | Stmt::ContinueTo(..)) => true,
             Some(Stmt::Expr(e)) => matches!(&e.kind, ExprKind::Call { callee: Callee::Name(n), .. } if n == "panic" || n == "exit"),
             _ => false,
         };
@@ -723,6 +723,15 @@ impl Parser {
 
     fn stmt(&mut self) -> Result<Stmt, Error> {
         match self.peek().clone() {
+            Tok::Label(label) => {
+                let span = self.advance().span;
+                self.expect(Tok::Colon)?;
+                if !matches!(self.peek(), Tok::While | Tok::Loop | Tok::For) {
+                    return Err(Error::new(format!("döngü etiketi ('{}:) yalnızca while, loop ve for döngülerine verilebilir", label), span));
+                }
+                let body = self.stmt()?;
+                Ok(Stmt::Labeled { label, body: Box::new(body), span })
+            }
             Tok::Let | Tok::Var => {
                 let mutable = self.advance().tok == Tok::Var;
                 let (name, span) = self.ident("değişken adı")?;
@@ -775,10 +784,18 @@ impl Parser {
             }
             Tok::Break => {
                 self.advance();
+                if let Tok::Label(l) = self.peek().clone() {
+                    self.advance();
+                    return Ok(Stmt::BreakTo(l, span));
+                }
                 Ok(Stmt::Break(span))
             }
             Tok::Continue => {
                 self.advance();
+                if let Tok::Label(l) = self.peek().clone() {
+                    self.advance();
+                    return Ok(Stmt::ContinueTo(l, span));
+                }
                 Ok(Stmt::Continue(span))
             }
             _ => {

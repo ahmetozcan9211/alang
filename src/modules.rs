@@ -344,7 +344,8 @@ impl<'a> Ctx<'a> {
                 self.stmts(body);
                 self.locals.pop();
             }
-            Stmt::Break(_) | Stmt::Continue(_) => {}
+            Stmt::Break(_) | Stmt::Continue(_) | Stmt::BreakTo(..) | Stmt::ContinueTo(..) => {}
+            Stmt::Labeled { body, .. } => self.stmt(body),
             Stmt::Match { scrutinee, arms, .. } => {
                 self.expr(scrutinee);
                 self.arms(arms);

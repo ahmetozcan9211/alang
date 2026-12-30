@@ -500,6 +500,24 @@ fn main() {
 }
 ```
 
+In nested loops you can give the outer loop a label and jump straight to it with `break 'label;` or `continue 'label;`:
+
+```alang
+fn main() {
+    let grid = [[1, 2], [3, 4], [5, 6]];
+    'search: for i in 0..grid.len() {
+        for j in 0..grid[i].len() {
+            if grid[i][j] == 4 {
+                print("found: {i}, {j}");    // found: 1, 1
+                break 'search;               // leave both loops
+            }
+        }
+    }
+}
+```
+
+A label is a name starting with `'`, written as `'name:` in front of `while`, `loop` or `for`.
+
 **Exercise 5.1:** Print the numbers from 1 to 30, but print "Fizz" for multiples of 3, "Buzz" for multiples of 5 and "FizzBuzz" for multiples of both.
 
 ---
@@ -751,7 +769,7 @@ fn main() {
 
 - Tuples have 2 to 8 elements and, like other values, are copied, compared (`==`, `<`) and hashed; they can be `Map` keys.
 - `let (a, b) = ...;`, `var (a, b) = ...;` and `for (a, b) in ...` destructure; nested tuples and `_` are allowed. Tuple patterns (`(n, 0)`) work in `match`, `if let` and `let ... else`.
-- Arrays' `enumerate()` and `zip(other)` methods and `Map`'s `items()` method return arrays of tuples.
+- Arrays' `enumerate()` and `zip(other)` methods and `Map`'s `items()` method return arrays of tuples. `for (k, v) in m` loops over `m.items()` directly, and `for x in s` walks the elements of a `Set`.
 
 ---
 

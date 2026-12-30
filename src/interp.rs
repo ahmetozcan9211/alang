@@ -218,8 +218,8 @@ pub enum Stop<'a> {
     /// Adım sınırı aşıldı (playground'da sonsuz döngüye karşı).
     Limit,
     /// İfade olarak if/match içindeki `break` / `continue` (en yakın blokta akışa çevrilir).
-    Brk,
-    Cont,
+    Brk(Option<&'a str>),
+    Cont(Option<&'a str>),
 }
 
 pub enum Outcome {
@@ -276,16 +276,28 @@ fn flow_stop<'a>(f: Flow<'a>) -> R<'a, ()> {
     match f {
         Flow::Normal => Ok(()),
         Flow::Return(v) => Err(Stop::Ret(v)),
-        Flow::Break => Err(Stop::Brk),
-        Flow::Continue => Err(Stop::Cont),
+        Flow::Break(l) => Err(Stop::Brk(l)),
+        Flow::Continue(l) => Err(Stop::Cont(l)),
     }
 }
 
 enum Flow<'a> {
     Normal,
-    Break,
-    Continue,
+    /// `break` (etiketliyse etiketi)
+    Break(Option<&'a str>),
+    Continue(Option<&'a str>),
     Return(V<'a>),
+}
+
+/// Döngü gövdesinin akışı: `None` döngü sürer; `Some(f)` döngüden `f` ile çıkılır.
+fn loop_flow<'a>(f: Flow<'a>, label: Option<&str>) -> Option<Flow<'a>> {
+    match f {
+        Flow::Normal | Flow::Continue(None) => None,
+        Flow::Continue(Some(l)) if Some(l) == label => None,
+        Flow::Break(None) => Some(Flow::Normal),
+        Flow::Break(Some(l)) if Some(l) == label => Some(Flow::Normal),
+        other => Some(other),
+    }
 }
 
 /// Atanabilir bir yerin yolu: kök değişken ve alan/indeks adımları.
@@ -369,7 +381,7 @@ pub fn run<H: Host>(ch: &Checked, host: &mut H, max_steps: u64, max_depth: usize
         Err(Stop::Exit(n)) => Outcome::Exit(n),
         Err(Stop::Panic(m)) => Outcome::Panic(String::from_utf8_lossy(&m).into_owned()),
         Err(Stop::Limit) => Outcome::Limit,
-        Err(Stop::Ret(_) | Stop::Brk | Stop::Cont) => Outcome::Exit(0),
+        Err(Stop::Ret(_) | Stop::Brk(_) | Stop::Cont(_)) => Outcome::Exit(0),
     }
 }
 
@@ -475,13 +487,13 @@ impl<'a, H: Host> Interp<'a, H> {
             let f = self.stmt(env, st);
             match f {
                 Ok(Flow::Normal) => {}
-                Err(Stop::Brk) => {
+                Err(Stop::Brk(l)) => {
                     env.vars.truncate(mark);
-                    return Ok(Flow::Break);
+                    return Ok(Flow::Break(l));
                 }
-                Err(Stop::Cont) => {
+                Err(Stop::Cont(l)) => {
                     env.vars.truncate(mark);
-                    return Ok(Flow::Continue);
+                    return Ok(Flow::Continue(l));
                 }
                 other => {
                     env.vars.truncate(mark);
@@ -521,12 +533,23 @@ impl<'a, H: Host> Interp<'a, H> {
                     return self.block(env, e);
                 }
             }
-            Stmt::Break(_) => return Ok(Flow::Break),
-            Stmt::Continue(_) => return Ok(Flow::Continue),
+            Stmt::Break(_) => return Ok(Flow::Break(None)),
+            Stmt::Continue(_) => return Ok(Flow::Continue(None)),
+            Stmt::BreakTo(l, _) => return Ok(Flow::Break(Some(l))),
+            Stmt::ContinueTo(l, _) => return Ok(Flow::Continue(Some(l))),
+            Stmt::Labeled { label, body, .. } => {
+                let l = Some(label.as_str());
+                return match &**body {
+                    Stmt::While { cond, body } => self.while_loop(env, cond, body, l),
+                    Stmt::ForRange { var, start, end, body, .. } => self.for_range(env, var, start, end, body, l),
+                    Stmt::ForEach { var, iter, body, .. } => self.for_each(env, var, iter, body, l),
+                    _ => unreachable!("etiket yalnızca döngülere verilir"),
+                };
+            }
             Stmt::Assign { target, op, value, .. } => self.assign(env, target, *op, value)?,
-            Stmt::While { cond, body } => return self.while_loop(env, cond, body),
-            Stmt::ForRange { var, start, end, body, .. } => return self.for_range(env, var, start, end, body),
-            Stmt::ForEach { var, iter, body, .. } => return self.for_each(env, var, iter, body),
+            Stmt::While { cond, body } => return self.while_loop(env, cond, body, None),
+            Stmt::ForRange { var, start, end, body, .. } => return self.for_range(env, var, start, end, body, None),
+            Stmt::ForEach { var, iter, body, .. } => return self.for_each(env, var, iter, body, None),
             Stmt::Match { scrutinee, arms, .. } => return self.match_stmt(env, scrutinee, arms),
         }
         Ok(Flow::Normal)
@@ -548,22 +571,20 @@ impl<'a, H: Host> Interp<'a, H> {
     }
 
     #[inline(never)]
-    fn while_loop(&mut self, env: &mut Env<'a>, cond: &'a Expr, body: &'a [Stmt]) -> R<'a, Flow<'a>> {
+    fn while_loop(&mut self, env: &mut Env<'a>, cond: &'a Expr, body: &'a [Stmt], label: Option<&'a str>) -> R<'a, Flow<'a>> {
         loop {
             if !self.eval(env, cond)?.bool() {
                 break;
             }
-            match self.block(env, body)? {
-                Flow::Break => break,
-                Flow::Return(v) => return Ok(Flow::Return(v)),
-                _ => {}
+            if let Some(out) = loop_flow(self.block(env, body)?, label) {
+                return Ok(out);
             }
         }
         Ok(Flow::Normal)
     }
 
     #[inline(never)]
-    fn for_range(&mut self, env: &mut Env<'a>, var: &'a str, start: &'a Expr, end: &'a Expr, body: &'a [Stmt]) -> R<'a, Flow<'a>> {
+    fn for_range(&mut self, env: &mut Env<'a>, var: &'a str, start: &'a Expr, end: &'a Expr, body: &'a [Stmt], label: Option<&'a str>) -> R<'a, Flow<'a>> {
         let a = self.eval(env, start)?.int();
         let b = self.eval(env, end)?.int();
         let mut i = a;
@@ -572,10 +593,8 @@ impl<'a, H: Host> Interp<'a, H> {
             env.set(var, V::Int(i));
             let f = self.block(env, body);
             env.vars.truncate(mark);
-            match f? {
-                Flow::Break => break,
-                Flow::Return(v) => return Ok(Flow::Return(v)),
-                _ => {}
+            if let Some(out) = loop_flow(f?, label) {
+                return Ok(out);
             }
             i += 1;
         }
@@ -583,7 +602,7 @@ impl<'a, H: Host> Interp<'a, H> {
     }
 
     #[inline(never)]
-    fn for_each(&mut self, env: &mut Env<'a>, var: &'a str, iter: &'a Expr, body: &'a [Stmt]) -> R<'a, Flow<'a>> {
+    fn for_each(&mut self, env: &mut Env<'a>, var: &'a str, iter: &'a Expr, body: &'a [Stmt], label: Option<&'a str>) -> R<'a, Flow<'a>> {
         let it = self.eval(env, iter)?;
         let n = it.arr().len();
         for k in 0..n {
@@ -591,10 +610,8 @@ impl<'a, H: Host> Interp<'a, H> {
             env.set(var, it.arr()[k].clone());
             let f = self.block(env, body);
             env.vars.truncate(mark);
-            match f? {
-                Flow::Break => break,
-                Flow::Return(v) => return Ok(Flow::Return(v)),
-                _ => {}
+            if let Some(out) = loop_flow(f?, label) {
+                return Ok(out);
             }
         }
         Ok(Flow::Normal)

@@ -98,9 +98,10 @@ while koşul { ... }
 loop { ... }                  (while true ile aynı)
 for ad in başlangıç..bitiş { ... }      (bitiş hariç)
 for ad in başlangıç..=bitiş { ... }     (bitiş dahil)
-for ad in dizi { ... }
+for ad in dizi { ... }                  (Map ve Set için .items() üzerinde)
 for ad in yineleyici { ... }           (next(inout self) -> Option<T> metodu olan tip)
 break;                        continue;
+'etiket: for ... { break 'etiket; continue 'etiket; }
 match ifade { desen => gövde, desen if koşul => gövde, ... }
 let Desen(adlar) = ifade else { ... };
 ```
@@ -110,6 +111,7 @@ let Desen(adlar) = ifade else { ... };
 - **for … in dizi:** döngü değişkeni elemanın değiştirilemez kopyasıdır. Döngü boyunca diziyi değiştirmek güvenlidir, çünkü döngü başlangıçtaki diziyi gezer.
 - **for … in yineleyici:** `for x in e`, `e` dizi değilse `{ var it = e; while let Some(x) = it.next() { ... } }` anlamına gelir; `e` bir tip parametresiyse `Iterator<T>` sınırı gerekir.
 - **Koşullar** `bool` olmalıdır.
+- **Etiketli döngüler:** `'ad:` yalnızca `while`, `loop` ve `for` önüne yazılır. `break 'ad` ve `continue 'ad` içinde bulundukları o adlı döngüye uygulanır; iç içe döngüler aynı etiketi alamaz, kapanışlar dıştaki etiketleri göremez.
 - **match kolları:** `desen => { blok }` ya da `desen => tek_deyim,`. Kollar yukarıdan aşağıya denenir ve eşleşen ilk kol çalışır.
 - **Noktalı virgül:** basit deyimler `;` ile biter; bloğun son deyiminden sonra yazılmayabilir (`if tamam { print(1) }`).
 - **let-else:** `let Some(x) = ifade else { ... };` değer varyant desenine uyarsa desenin adlarını bloğun geri kalanı için bağlar; uymazsa `else` bloğu çalışır. Bu blok `return`, `break`, `continue`, `panic(...)` ya da `exit(...)` ile bitmelidir.

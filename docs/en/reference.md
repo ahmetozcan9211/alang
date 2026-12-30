@@ -98,9 +98,10 @@ while cond { ... }
 loop { ... }                  (same as while true)
 for name in start..end { ... }          (end excluded)
 for name in start..=end { ... }         (end included)
-for name in array { ... }
+for name in array { ... }               (on .items() for Map and Set)
 for name in iterator { ... }            (a type with next(inout self) -> Option<T>)
 break;                         continue;
+'label: for ... { break 'label; continue 'label; }
 match expr { pattern => body, pattern if cond => body, ... }
 let Pattern(names) = expr else { ... };
 ```
@@ -110,6 +111,7 @@ let Pattern(names) = expr else { ... };
 - **for … in array:** the loop variable is an immutable copy of the element. Modifying the array during the loop is safe, because the loop iterates over the array as it was at the start.
 - **for … in iterator:** when `e` is not an array, `for x in e` means `{ var it = e; while let Some(x) = it.next() { ... } }`; if `e` is a type parameter it needs an `Iterator<T>` bound.
 - **Conditions** must be `bool`.
+- **Labeled loops:** `'name:` may only precede `while`, `loop` and `for`. `break 'name` and `continue 'name` apply to the enclosing loop with that name; nested loops can't reuse a label, and closures can't see outer labels.
 - **match arms:** `pattern => { block }` or `pattern => single_statement,`. Arms are tried from top to bottom, and the first match runs.
 - **Semicolons:** simple statements end with `;`; after the last statement of a block it may be left out (`if ok { print(1) }`).
 - **let-else:** `let Some(x) = expr else { ... };` binds the pattern's names for the rest of the block if the value matches the variant pattern; otherwise the `else` block runs, which must end with `return`, `break`, `continue`, `panic(...)` or `exit(...)`.

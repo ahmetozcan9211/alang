@@ -498,6 +498,24 @@ fn main() {
 }
 ```
 
+İç içe döngülerde dıştaki döngüye bir etiket verilip `break 'etiket;` ya da `continue 'etiket;` ile doğrudan ona atlanabilir:
+
+```alang
+fn main() {
+    let tablo = [[1, 2], [3, 4], [5, 6]];
+    'ara: for i in 0..tablo.len() {
+        for j in 0..tablo[i].len() {
+            if tablo[i][j] == 4 {
+                print("buldum: {i}, {j}");   // buldum: 1, 1
+                break 'ara;                  // iki döngüden birden çık
+            }
+        }
+    }
+}
+```
+
+Etiket `'` ile başlayan bir addır ve `while`, `loop` ya da `for`'un önüne `'ad:` biçiminde yazılır.
+
 **Alıştırma 5.1:** 1'den 30'a kadar sayıları yazdırın. 3'e bölünenler yerine "Fizz", 5'e bölünenler yerine "Buzz", ikisine birden bölünenler yerine "FizzBuzz" yazın.
 
 ---
@@ -749,7 +767,7 @@ fn main() {
 
 - Tuple'lar 2 ile 8 eleman arasıdır ve diğer değerler gibi kopyalanır, karşılaştırılır (`==`, `<`), hash'lenir; `Map` anahtarı olabilir.
 - `let (a, b) = ...;`, `var (a, b) = ...;` ve `for (a, b) in ...` açar; iç içe tuple'lar ve `_` yazılabilir. `match`, `if let` ve `let ... else` içinde tuple desenleri (`(n, 0)`) kullanılabilir.
-- Dizilerin `enumerate()` ve `zip(diger)` metotları, `Map`'in `items()` metodu tuple dizisi döndürür.
+- Dizilerin `enumerate()` ve `zip(diger)` metotları, `Map`'in `items()` metodu tuple dizisi döndürür. `for (k, v) in m` doğrudan `m.items()` üzerinde döner; `for x in s` de bir `Set`'in elemanlarını gezer.
 
 ---
 

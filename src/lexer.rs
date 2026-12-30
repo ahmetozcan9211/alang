@@ -79,6 +79,8 @@ pub enum Tok {
     Not,
     AndAnd,
     OrOr,
+    /// döngü etiketi: `'dis`
+    Label(String),
     Eof,
 }
 
@@ -90,6 +92,7 @@ impl Tok {
             Tok::Float(f) => return format!("{:?}", f),
             Tok::Str(s) => return format!("\"{}\"", s),
             Tok::Ident(s) => return s.clone(),
+            Tok::Label(s) => return format!("'{}", s),
             Tok::Fn => "fn",
             Tok::Let => "let",
             Tok::Var => "var",
@@ -282,6 +285,14 @@ pub fn lex_from(src: &str, start: Span) -> Result<Vec<Token>, Error> {
             keyword(&s).unwrap_or(Tok::Ident(s))
         } else if c == '"' {
             lex_string(&mut lx, span)?
+        } else if c == '\'' && lx.peek_n(1).is_some_and(|d| d.is_alphabetic() || d == '_') {
+            lx.bump();
+            let mut s = String::new();
+            while let Some(d) = lx.peek().filter(|d| d.is_alphanumeric() || *d == '_') {
+                s.push(d);
+                lx.bump();
+            }
+            Tok::Label(s)
         } else {
             lx.bump();
             match c {

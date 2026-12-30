@@ -350,6 +350,7 @@ impl Expander {
                     self.expr(iter, ctx, subst, span);
                     self.stmts(body, ctx, subst, span);
                 }
+                Stmt::Labeled { body, .. } => self.stmts(std::slice::from_mut(&mut **body), ctx, subst, span),
                 Stmt::Match { scrutinee, arms, .. } => {
                     self.expr(scrutinee, ctx, subst, span);
                     for a in arms {
