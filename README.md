@@ -60,6 +60,18 @@ fn main() {
 | Öğrenme rehberi / Guide | [docs/tr/rehber.md](docs/tr/rehber.md) | [docs/en/guide.md](docs/en/guide.md) |
 | Başvuru kılavuzu / Reference | [docs/tr/referans.md](docs/tr/referans.md) | [docs/en/reference.md](docs/en/reference.md) |
 
+### Web sitesi / Website
+
+Belgeler, örneklerle birlikte bir web sitesine dönüştürülür (`site/`). `main` dalına yapılan her push'ta GitHub Actions siteyi üretip GitHub Pages'e yayınlar.
+*The docs and examples are also published as a website (`site/`). On every push to `main`, GitHub Actions builds it and deploys it to GitHub Pages.*
+
+```sh
+python3 site/build.py                          # site/_site/ altına üretir / builds into site/_site/
+python3 -m http.server -d site/_site 8000      # http://localhost:8000
+```
+
+İlk kurulum / First-time setup: GitHub'da depo ayarlarında **Settings → Pages → Source: GitHub Actions** seçin. / In the repository settings on GitHub, choose **Settings → Pages → Source: GitHub Actions**.
+
 ## Hızlı başlangıç / Quick start
 
 Gerekenler / Requirements: [Rust](https://rustup.rs) ve bir C derleyicisi / and a C compiler (`cc`, `clang` or `gcc`).
@@ -109,6 +121,7 @@ examples/       örnek programlar (+ beklenen çıktılar) / example programs (+
 tests/          hata, panik ve bellek testleri / error, panic and memory tests
 docs/           belgeler / documentation (tr, en)
 editors/vscode  VS Code eklentisi / extension
+site/           web sitesi üreticisi / website generator
 ```
 
 ## Testler / Tests

@@ -1,1 +1,4 @@
 target/
+site/_site/
+_site/
+__pycache__/
