@@ -1252,6 +1252,68 @@ Kurallar:
 
 Hangisini seçmeli? Tip kümesi sabit ve sizin elinizdeyse **enum**, performans önemliyse **generic**, dışarıdan yeni tiplerin eklenebilmesi gerekiyorsa **dyn**.
 
+### Generic trait'ler
+
+Trait'ler de tip parametresi alabilir. `Donustur<T>`, her `T` için ayrı bir trait gibidir; bu yüzden bir tip aynı generic trait'i farklı argümanlarla birden çok kez uygulayabilir:
+
+```alang
+trait Donustur<T> {
+    fn donustur(self) -> T;
+}
+
+trait Kimden<T> {
+    fn kimden(x: T) -> Self;
+}
+
+struct Metre {
+    v: float,
+}
+
+impl Donustur<str> for Metre {
+    fn donustur(self) -> str {
+        return "{self.v} m";
+    }
+}
+
+impl Donustur<float> for Metre {
+    fn donustur(self) -> float {
+        return self.v;
+    }
+}
+
+impl Kimden<int> for Metre {
+    fn kimden(x: int) -> Metre {
+        return Metre { v: to_float(x) };
+    }
+}
+
+impl Kimden<str> for Metre {
+    fn kimden(x: str) -> Metre {
+        return Metre { v: to_float(x.len()) };
+    }
+}
+
+fn etiket<T: Donustur<str>>(x: T) -> str {
+    return "[" + x.donustur() + "]";
+}
+
+fn main() {
+    let m = Metre { v: 2.5 };
+    let s: str = m.donustur();      // beklenen tip seçer
+    let f: float = m.donustur();
+    print(s);                       // 2.5 m
+    print(f + 1.0);                 // 3.5
+    print(Metre::kimden(3));        // argüman tipi seçer: Metre { v: 3.0 }
+    print(Metre::kimden("abcd"));   // Metre { v: 4.0 }
+    print(etiket(m));               // [2.5 m]
+}
+```
+
+- Hangi uygulamanın çağrılacağı önce argümanların tiplerine, yetmezse beklenen sonuç tipine göre seçilir. İkisi de belirlemiyorsa derleyici "belirsiz" der ve bir tip notu ister.
+- Sınırlarda, `dyn`'da ve üst trait'lerde argümanlar yazılır: `T: Donustur<str>`, `dyn Donustur<str>`, `trait Sayici<T>: Kaynak<T>`.
+- Generic bir trait argümansız kullanılamaz (`T: Donustur` hatadır).
+- Trait argümanları somut tipler olmalıdır: `fn f<U, T: Donustur<U>>` ya da `impl<T> Donustur<T> for Kutu<T>` henüz yazılamaz.
+
 **Alıştırma 12.1:** `ses(self) -> str` ve `ad(self) -> str` metotları olan bir `Hayvan` trait'i tanımlayın. `Kedi` ve `Kopek` için uygulayın. Bir dizideki her hayvan için `"<ad> der ki <ses>"` yazdıran generic bir `koro` fonksiyonu yazın.
 
 ---

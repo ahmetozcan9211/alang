@@ -24,11 +24,31 @@ struct Parser {
     pos: usize,
     /// `if x { ... }` içinde `x { ... }` struct değeri sanılmasın diye.
     no_struct: bool,
+    trait_args: Vec<(usize, Vec<Type>, Span)>,
 }
+
+/// Argümanlı trait başvuruları için program genelinde benzersiz kimlik.
+static TRAIT_ARG_ID: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 impl Parser {
     fn new(toks: Vec<Token>) -> Self {
-        Parser { toks, pos: 0, no_struct: false }
+        Parser { toks, pos: 0, no_struct: false, trait_args: vec![] }
+    }
+
+    /// Trait başvurusu: `Ad`, `modul::Ad` ya da `Ad<int, str>` (argümanlar kayda geçer).
+    fn trait_ref(&mut self, what: &str) -> Result<String, Error> {
+        let (n, sp) = self.qual_ident(what)?;
+        if self.eat(&Tok::Lt) {
+            let args = self.list(Tok::Gt, |p| p.ty())?;
+            return Ok(self.trait_with_args(n, args, sp));
+        }
+        Ok(n)
+    }
+
+    fn trait_with_args(&mut self, n: String, args: Vec<Type>, sp: Span) -> String {
+        let id = TRAIT_ARG_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.trait_args.push((id, args, sp));
+        format!("{n}<#{id}>")
     }
     fn peek(&self) -> &Tok {
         &self.toks[self.pos].tok
@@ -186,6 +206,7 @@ impl Parser {
                 _ => return self.err("'fn', 'struct', 'enum', 'trait', 'impl', 'const', 'extern' ya da 'import'"),
             }
         }
+        prog.trait_args = std::mem::take(&mut self.trait_args);
         Ok(Parsed { prog, imports })
     }
 
@@ -198,9 +219,9 @@ impl Parser {
             let (name, _) = p.ident("tip parametresi")?;
             let mut bounds = vec![];
             if p.eat(&Tok::Colon) {
-                bounds.push(p.qual_ident("trait adı")?.0);
+                bounds.push(p.trait_ref("trait adı")?);
                 while p.eat(&Tok::Plus) {
-                    bounds.push(p.qual_ident("trait adı")?.0);
+                    bounds.push(p.trait_ref("trait adı")?);
                 }
             }
             Ok((name, bounds))
@@ -226,14 +247,16 @@ impl Parser {
     fn trait_def(&mut self) -> Result<TraitDef, Error> {
         self.expect(Tok::Trait)?;
         let (name, span) = self.ident("trait adı")?;
-        if self.check(&Tok::Lt) {
-            return Err(Error::new("trait'ler tip parametresi almaz", self.span()));
+        let tspan = self.span();
+        let (tparams, tbounds) = self.tparams_bounded()?;
+        if !tbounds.is_empty() {
+            return Err(Error::new("trait tip parametrelerine sınır yazılamaz; sınırı metotları kullanan yere yazın", tspan));
         }
         let mut supers = vec![];
         if self.eat(&Tok::Colon) {
-            supers.push(self.qual_ident("üst trait adı")?.0);
+            supers.push(self.trait_ref("üst trait adı")?);
             while self.eat(&Tok::Plus) {
-                supers.push(self.qual_ident("üst trait adı")?.0);
+                supers.push(self.trait_ref("üst trait adı")?);
             }
         }
         self.expect(Tok::LBrace)?;
@@ -245,7 +268,7 @@ impl Parser {
             }
             methods.push(self.fn_def(Some(("", &self_ty, &[], &[])), true)?);
         }
-        Ok(TraitDef { name, supers, methods, span })
+        Ok(TraitDef { name, tparams, supers, methods, span })
     }
 
     fn struct_def(&mut self) -> Result<StructDef, Error> {
@@ -283,6 +306,7 @@ impl Parser {
         let (trait_name, self_ty) = if self.eat(&Tok::For) {
             match first {
                 Type::Named(n, a) if a.is_empty() => (Some(n), self.ty()?),
+                Type::Named(n, a) => (Some(self.trait_with_args(n, a, tspan)), self.ty()?),
                 _ => return Err(Error::new("'for' öncesinde bir trait adı bekleniyordu", tspan)),
             }
         } else {
@@ -321,7 +345,7 @@ impl Parser {
         }
         let (name, _) = self.qual_ident("tip adı")?;
         if name == "dyn" && matches!(self.peek(), Tok::Ident(_)) {
-            let (tr, _) = self.qual_ident("trait adı")?;
+            let tr = self.trait_ref("trait adı")?;
             return Ok(Type::Dyn(tr));
         }
         let args = if self.eat(&Tok::Lt) { self.list(Tok::Gt, |p| p.ty())? } else { vec![] };

@@ -117,6 +117,10 @@ impl<'a> Ctx<'a> {
     }
 
     fn trait_name(&self, n: &str) -> String {
+        // argümanlı başvuru: `Ad<#id>` (argümanlar kayıtta ayrıca çevrilir)
+        if let Some(i) = n.find("<#") {
+            return format!("{}{}", self.trait_name(&n[..i]), &n[i..]);
+        }
         if let Some(q) = self.qual(n) {
             return q;
         }
@@ -169,6 +173,13 @@ impl<'a> Ctx<'a> {
     // ---- program ----
 
     pub fn program(&mut self, p: &mut Program) {
+        // argümanlı trait başvurularının argümanları (tip parametresi kapsamı burada bilinmez;
+        // tip parametresi adları zaten modül adlarıyla çakışmadıkça olduğu gibi kalır)
+        for (_, args, _) in &mut p.trait_args {
+            for a in args {
+                self.ty(a);
+            }
+        }
         for s in &mut p.structs {
             s.name = self.own_name(&s.name);
             self.tps.push(s.tparams.clone());
@@ -198,9 +209,11 @@ impl<'a> Ctx<'a> {
             for s in &mut t.supers {
                 *s = self.trait_name(s);
             }
+            self.tps.push(t.tparams.clone());
             for (f, _) in &mut t.methods {
                 self.func(f, false);
             }
+            self.tps.pop();
         }
         for i in &mut p.impls {
             i.trait_name = self.trait_name(&i.trait_name);

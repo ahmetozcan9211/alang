@@ -1257,6 +1257,68 @@ Rules:
 
 Which one should you pick? Use an **enum** when the set of types is fixed and yours, a **generic** when speed matters, and **dyn** when new types must be addable from outside.
 
+### Generic traits
+
+Traits can take type parameters too. `Convert<T>` behaves like a separate trait for each `T`, so a type can implement the same generic trait several times with different arguments:
+
+```alang
+trait Convert<T> {
+    fn convert(self) -> T;
+}
+
+trait From<T> {
+    fn from(x: T) -> Self;
+}
+
+struct Meters {
+    v: float,
+}
+
+impl Convert<str> for Meters {
+    fn convert(self) -> str {
+        return "{self.v} m";
+    }
+}
+
+impl Convert<float> for Meters {
+    fn convert(self) -> float {
+        return self.v;
+    }
+}
+
+impl From<int> for Meters {
+    fn from(x: int) -> Meters {
+        return Meters { v: to_float(x) };
+    }
+}
+
+impl From<str> for Meters {
+    fn from(x: str) -> Meters {
+        return Meters { v: to_float(x.len()) };
+    }
+}
+
+fn label<T: Convert<str>>(x: T) -> str {
+    return "[" + x.convert() + "]";
+}
+
+fn main() {
+    let m = Meters { v: 2.5 };
+    let s: str = m.convert();       // the expected type picks the impl
+    let f: float = m.convert();
+    print(s);                       // 2.5 m
+    print(f + 1.0);                 // 3.5
+    print(Meters::from(3));         // the argument type picks: Meters { v: 3.0 }
+    print(Meters::from("abcd"));    // Meters { v: 4.0 }
+    print(label(m));                // [2.5 m]
+}
+```
+
+- The impl to call is picked by the argument types first and, if that isn't enough, by the expected result type. If neither decides, the compiler reports the call as ambiguous and asks for a type annotation.
+- Arguments are written in bounds, in `dyn` and in supertraits: `T: Convert<str>`, `dyn Convert<str>`, `trait Counter<T>: Source<T>`.
+- A generic trait can't be used without arguments (`T: Convert` is an error).
+- Trait arguments must be concrete types: `fn f<U, T: Convert<U>>` and `impl<T> Convert<T> for Box<T>` can't be written yet.
+
 **Exercise 12.1:** Define an `Animal` trait with methods `sound(self) -> str` and `name(self) -> str`. Implement it for `Cat` and `Dog`. Write a generic `choir` function that prints `"<name> says <sound>"` for each animal in an array.
 
 ---

@@ -13,6 +13,7 @@ pub mod parser;
 pub mod fmt;
 pub mod pkg;
 pub mod sys;
+pub mod traitgen;
 pub mod types;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
@@ -219,6 +220,7 @@ fn load_module(
     prog.traits.splice(at.4..at.4, own.traits);
     prog.impls.splice(at.5..at.5, own.impls);
     prog.externs.splice(at.6..at.6, own.externs);
+    prog.trait_args.extend(own.trait_args);
     Ok(())
 }
 

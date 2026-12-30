@@ -47,6 +47,8 @@ pub struct VTable {
 #[derive(Debug, Clone)]
 pub struct DynSlot {
     pub name: String,
+    /// Metodun geldiği trait
+    pub tr: String,
     pub params: Vec<Type>,
     pub ret: Type,
 }
@@ -214,6 +216,10 @@ struct Checker {
     /// Trait metot imzaları (`Show::show`); tip parametresi `Self`'tir.
     trait_sigs: HashMap<String, FnDef>,
     impls: HashMap<String, Vec<ImplRec>>,
+    /// generic trait örneklerinin adları (metot adlarındaki `@n` buna göredir)
+    inst_names: Vec<String>,
+    /// `Tip::metot` → generic trait örneklerinden gelen `Tip::metot@n` adayları
+    overloads: HashMap<String, Vec<String>>,
     failed_templates: HashSet<String>,
     // fonksiyon başına durum
     scopes: Vec<HashMap<String, VarInfo>>,
@@ -288,6 +294,8 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
         traits: HashMap::new(),
         trait_sigs: HashMap::new(),
         impls: HashMap::new(),
+        inst_names: vec![],
+        overloads: HashMap::new(),
         failed_templates: HashSet::new(),
         scopes: vec![],
         ret: Type::Void,
@@ -305,7 +313,9 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
         vtables: vec![],
         vt_index: HashMap::new(),
     };
-    let Program { structs, enums, mut fns, consts, traits, impls, externs, natives, modules: _ } = prog;
+    let mut prog = prog;
+    c.errors.extend(crate::traitgen::expand(&mut prog));
+    let Program { structs, enums, mut fns, consts, traits, impls, externs, natives, modules: _, trait_args: _ } = prog;
     if index {
         c.index_items(&structs, &enums, &consts, &traits);
     }
@@ -418,7 +428,9 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
     // 2c. impl Trait for Tip
     for mut imp in impls {
         let Some(info) = c.traits.get(&imp.trait_name) else {
-            c.errors.push(Error::new(format!("bilinmeyen trait '{}'", imp.trait_name), imp.span));
+            if !imp.trait_name.ends_with("<?>") {
+                c.errors.push(Error::new(format!("bilinmeyen trait '{}'", imp.trait_name), imp.span));
+            }
             continue;
         };
         let raw = info.raw.clone();
@@ -453,12 +465,26 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
             }
         }
         let mut out = vec![];
+        // generic trait örneklerinin metotları ayrı adlar alır (bir tip aynı trait'i farklı
+        // argümanlarla birden çok kez uygulayabilir): `Tip::metot@n`
+        let inst = if imp.trait_name.contains('<') {
+            let n = c.inst_names.len();
+            c.inst_names.push(imp.trait_name.clone());
+            Some(n)
+        } else {
+            None
+        };
         for (rm, has_default) in &raw {
-            let full = format!("{}::{}", head, rm.name);
+            let parsed_name = format!("{}::{}", head, rm.name);
+            let full = match inst {
+                Some(n) => format!("{}@{}", parsed_name, n),
+                None => parsed_name.clone(),
+            };
             let Some(sig) = c.trait_sigs.get(&format!("{}::{}", imp.trait_name, rm.name)).cloned() else { continue };
-            match imp.fns.iter().position(|f| f.name == full) {
+            match imp.fns.iter().position(|f| f.name == parsed_name) {
                 Some(i) => {
-                    let f = imp.fns.remove(i);
+                    let mut f = imp.fns.remove(i);
+                    f.name = full.clone();
                     // imza karşılaştırması
                     let mut pf = f.clone();
                     let tps = pf.tparams.clone();
@@ -523,7 +549,7 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
     for t in &tnames {
         let info = &c.traits[t];
         for s in &info.supers {
-            if !c.traits.contains_key(s) {
+            if !c.traits.contains_key(s) && !s.ends_with("<?>") {
                 c.errors.push(Error::new(format!("bilinmeyen üst trait '{}'", s), info.span));
             }
         }
@@ -654,7 +680,9 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
             }
             for b in bs {
                 if !c.traits.contains_key(b) {
-                    c.errors.push(Error::new(format!("bilinmeyen trait '{}'", b), f.span));
+                    if !b.ends_with("<?>") {
+                        c.errors.push(Error::new(format!("bilinmeyen trait '{}'", b), f.span));
+                    }
                     bounds_ok = false;
                 }
             }
@@ -676,6 +704,9 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
         }
         let tps = f.tparams.clone();
         c.resolve_body(&mut f.body, &tps);
+        if let Some((base, _)) = f.name.split_once('@') {
+            c.overloads.entry(base.to_string()).or_default().push(f.name.clone());
+        }
         c.fns.insert(f.name.clone(), f);
     }
 
@@ -775,7 +806,8 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
 
     if !c.errors.is_empty() {
         let mut seen = HashSet::new();
-        let mut errors: Vec<Error> = c.errors.into_iter().filter(|e| seen.insert((e.span, e.msg.clone()))).collect();
+        // boş mesajlı hatalar başka bir hatanın sonucudur (örn. hatalı bir trait başvurusu)
+        let mut errors: Vec<Error> = c.errors.into_iter().filter(|e| !e.msg.is_empty() && seen.insert((e.span, e.msg.clone()))).collect();
         for e in &mut errors {
             e.msg = user_names(&e.msg, &modules);
         }
@@ -1027,6 +1059,7 @@ impl Checker {
                 }
                 Ok(())
             }
+            Type::Dyn(t) if t.ends_with("<?>") => err("", span),
             Type::Dyn(t) if !self.trait_names.contains(t.as_str()) => {
                 err(format!("'dyn {}': '{}' adında bir trait yok", t, t), span)
             }
@@ -1944,7 +1977,7 @@ impl Checker {
                 if rest.iter().chain([&sig.ret]).any(mentions_self) || sig.params[1..].iter().any(|p| p.inout) {
                     continue;
                 }
-                out.push(DynSlot { name: m.name.clone(), params: rest, ret: sig.ret.clone() });
+                out.push(DynSlot { name: m.name.clone(), tr: t.clone(), params: rest, ret: sig.ret.clone() });
             }
         }
         out
@@ -1962,7 +1995,18 @@ impl Checker {
         let head = ty.head().unwrap_or_default();
         let mut methods = vec![];
         for slot in self.dyn_slots(tr) {
-            let full = format!("{}::{}", head, slot.name);
+            let mut full = format!("{}::{}", head, slot.name);
+            if slot.tr.contains('<') {
+                let found = self.overloads.get(&full).and_then(|cs| {
+                    cs.iter().find(|c| {
+                        let n: usize = c.rsplit('@').next().and_then(|x| x.parse().ok()).unwrap_or(usize::MAX);
+                        self.inst_names.get(n) == Some(&slot.tr)
+                    })
+                });
+                if let Some(f) = found {
+                    full = f.clone();
+                }
+            }
             let mut recv = Expr::new(ExprKind::Var("self".into()), span);
             recv.ty = ty.clone();
             let mut args = vec![Arg { inout: false, expr: recv, span }];
@@ -2331,7 +2375,10 @@ impl Checker {
                         return Ok(t);
                     }
                 }
-                let full = format!("{}::{}", tn, m);
+                let mut full = format!("{}::{}", tn, m);
+                if !self.fns.contains_key(&full) && self.overloads.contains_key(&full) && parens {
+                    full = self.select_overload(&full, args, false, expected, span)?;
+                }
                 if self.fns.contains_key(&full) {
                     if !parens {
                         return err(
@@ -2443,7 +2490,10 @@ impl Checker {
                 let Some(head) = rt.head() else {
                     return err(format!("'{}' tipinin metodu yok", rt), span);
                 };
-                let full = format!("{}::{}", head, m);
+                let mut full = format!("{}::{}", head, m);
+                if !self.fns.contains_key(&full) && self.overloads.contains_key(&full) {
+                    full = self.select_overload(&full, args, true, expected, span)?;
+                }
                 let (is_self, inout) = match self.fns.get(&full) {
                     None => {
                         // fonksiyon tipinde bir alan: nesne.f(x)
@@ -2479,6 +2529,65 @@ impl Checker {
     }
 
     /// Katı `p` parametresinin sınırlarından `m` metodunu sağlayan trait.
+    /// Aynı adlı metodu sağlayan generic trait örnekleri arasından, argüman tiplerine ve
+    /// (gerekirse) beklenen dönüş tipine göre seçer. `method`: ilk parametre `self`'tir.
+    fn select_overload(&mut self, base: &str, args: &[Arg], method: bool, expected: Option<&Type>, span: Span) -> R<String> {
+        let cands = self.overloads[base].clone();
+        if cands.len() == 1 {
+            return Ok(cands[0].clone());
+        }
+        // argümanların tipleri (bağlamsız çıkarılamayanlar her adaya uyar)
+        let mut arg_tys = vec![];
+        for a in args {
+            let mut x = a.expr.clone();
+            let saved = (self.errors.len(), self.syms.len());
+            let t = self.expr(&mut x, None).ok();
+            self.errors.truncate(saved.0);
+            self.syms.truncate(saved.1);
+            arg_tys.push(t);
+        }
+        let skip = usize::from(method);
+        let fits = |f: &FnDef, ret_check: bool| -> bool {
+            if f.params.len() != args.len() + skip {
+                return false;
+            }
+            let mut map = HashMap::new();
+            let args_ok = f.params[skip..].iter().zip(&arg_tys).all(|(p, t)| match t {
+                Some(t) => unify(&p.ty, t, &mut map),
+                None => true,
+            });
+            args_ok && (!ret_check || expected.is_none_or(|e| unify(&f.ret, e, &mut map)))
+        };
+        let mut ok: Vec<String> = cands.iter().filter(|c| fits(&self.fns[*c], false)).cloned().collect();
+        if ok.len() > 1 {
+            if let Some(e) = expected {
+                ok.retain(|c| fits(&self.fns[c], true));
+                if ok.is_empty() {
+                    return err(format!("'{}' metodunun '{}' sonucu veren bir uygulaması yok", base.rsplit("::").next().unwrap_or(base), e), span);
+                }
+            }
+        }
+        let inst = |c: &str| -> String {
+            let n: usize = c.rsplit('@').next().and_then(|x| x.parse().ok()).unwrap_or(0);
+            self.inst_names.get(n).cloned().unwrap_or_default()
+        };
+        let m = base.rsplit("::").next().unwrap_or(base);
+        match ok.len() {
+            1 => Ok(ok.remove(0)),
+            0 => {
+                let names: Vec<String> = cands.iter().map(|c| inst(c)).collect();
+                err(format!("'{}' metodunun argümanlarla uyuşan uygulaması yok (uygulamalar: {})", m, names.join(", ")), span)
+            }
+            _ => {
+                let names: Vec<String> = ok.iter().map(|c| inst(c)).collect();
+                err(
+                    format!("'{}' çağrısı belirsiz: birden fazla uygulama uyuyor ({}); sonucu bir tip notuyla belirtin (örn. let x: int = ...)", m, names.join(", ")),
+                    span,
+                )
+            }
+        }
+    }
+
     fn trait_with_method(&self, p: &str, m: &str, span: Span) -> R<String> {
         let bounds = self.cur_bounds.get(p).cloned().unwrap_or_default();
         let owners: Vec<&String> = bounds.iter().filter(|b| self.trait_sigs.contains_key(&format!("{}::{}", b, m))).collect();

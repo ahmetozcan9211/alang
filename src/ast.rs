@@ -97,6 +97,9 @@ pub struct Program {
     pub natives: Vec<Native>,
     /// `as` ile yüklenen modüllerin önekleri (iç adlar `önek.Ad` biçimindedir)
     pub modules: Vec<String>,
+    /// Argümanlı trait başvuruları (`Donustur<str>`): metinde `Donustur<#id>` olarak geçer;
+    /// kimlik → (argümanlar, konum). Denetimden önce somut trait örneklerine çevrilir.
+    pub trait_args: Vec<(usize, Vec<Type>, Span)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -126,6 +129,8 @@ pub struct Native {
 #[derive(Debug, Clone)]
 pub struct TraitDef {
     pub name: String,
+    /// Generic trait'in tip parametreleri: `trait Donustur<T>`
+    pub tparams: Vec<String>,
     /// Üst trait'ler: `trait A: B + C`
     pub supers: Vec<String>,
     /// Gövdesi olan metotlar varsayılan uygulamadır.

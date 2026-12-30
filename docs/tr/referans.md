@@ -58,7 +58,7 @@ const AD: tip = sabit_değer;
 struct Ad<T, ...> { alan: tip, ... }
 enum Ad<T, ...> { Varyant, Varyant(tip, ...), ... }
 impl<T, ...> Ad<T, ...> { fn ... }
-trait Ad: ÜstTrait + ... { fn metot(self, ...) -> tip; fn varsayilan(self) { ... } ... }
+trait Ad<T, ...>: ÜstTrait + ... { fn metot(self, ...) -> tip; fn varsayilan(self) { ... } ... }
 impl<T: Sınır, ...> Trait for Tip { fn ... }
 fn ad<T: Sınır + Sınır, ...>(param: tip, inout param: tip, ...) -> dönüş_tipi { ... }
 extern fn ad(param: tip, ...) -> dönüş_tipi;
@@ -72,6 +72,7 @@ extern include "dosya.c";   extern object "dosya.c" "bayraklar";   extern lib "a
 - **enum:** varyantlar değer taşıyabilir. Özyinelemeli enum'lar dizi üzerinden kurulur: `enum Agac { Yaprak(int), Dal([Agac]) }`.
 - **impl:** metotları bir tipe bağlar. İlk parametre `self` ya da `inout self` olabilir. `self` almayan fonksiyonlar statiktir ve `Tip::ad(...)` biçiminde çağrılır. Prelude tipleri ve yerleşik tipler (`int`, `float`, `bool`, `str`, `[T]`) dahil her tipe `impl` eklenebilir. Bir tipte aynı adda iki metot olamaz; yerleşik bir metotla aynı ada sahip metot tanımlanamaz.
 - **trait:** metot imzalarından oluşur. `;` ile biten metotlar zorunludur, gövdesi olanlar varsayılandır. `Self`, uygulayan tipin yerine geçer. `self` almayan trait metotları statiktir ve generic kodda `T::metot()` ile çağrılır. `trait A: B + C` yazımı üst trait bildirir: `A`'yı uygulayan her tip `B` ve `C`'yi de uygulamalıdır; `T: A` sınırı `B` ve `C`'nin metotlarını da kullandırır. Üst trait zinciri döngü oluşturamaz.
+- **Generic trait:** `trait Ad<T>` her somut argüman listesi için ayrı bir trait gibidir (`Ad<int>`, `Ad<str>`); bir tip aynı generic trait'i farklı argümanlarla birden çok kez uygulayabilir. Aynı adlı metotlardan hangisinin çağrılacağı argüman tiplerine, sonra beklenen sonuç tipine göre seçilir; belirlenemezse hata verilir. Sınırlarda, `dyn`'da, `impl` başlığında ve üst trait'lerde argümanlar yazılmalıdır ve somut tipler olmalıdır (tip parametresi olamaz).
 - **dyn Trait:** beklenen tip `dyn T` olduğunda `T`'yi uygulayan bir değer kendiliğinden `dyn T`'ye çevrilir. `dyn T` üzerinden `T`'nin ve üst trait'lerinin, `self` (inout olmayan) alan ve imzasında başka yerde `Self` geçmeyen metotları çağrılabilir. `==` gerçek tipler ve değerler aynıysa doğrudur; yazdırma ve `hash` gerçek tipe devredilir. `dyn T`, generic bir `U: T` sınırını karşılar.
 - **impl Trait for Tip:** tüm zorunlu metotlar sağlanmalı, imzalar trait'tekiyle aynı olmalıdır; trait'te olmayan metot eklenemez. Bir trait, aynı tip başı (`Kutu`, `int`, `[]` ...) için en fazla bir kez uygulanabilir. `impl<T: Show> Show for Kutu<T>` gibi koşullu uygulamalar yazılabilir.
 - **fn:** dönüş tipi yazılmazsa fonksiyon değer döndürmez. Değer döndüren fonksiyonlar her yolda `return` etmelidir. Ancak `panic(...)`, `exit(...)` ve içinde `break` olmayan bir `while true` döngüsü de yolu sonlandırmış sayılır.
@@ -443,8 +444,8 @@ Yollar, bulundukları dosyaya göredir; `"std/handles.c"` standart tutamaç tabl
 ## 15. Bilinen kısıtlar (1.0)
 
 - Kapanışlar değerleri kopyalayarak yakalar; yakalanan değerler kapanış içinde değiştirilemez.
-- Trait'ler generic parametre almaz (`trait Donustur<T>` yazılamaz).
-- Bir trait, aynı tip başı için yalnızca bir kez uygulanabilir (`impl Show for Kutu<int>` ve `impl Show for Kutu<str>` birlikte yazılamaz).
+- Generic trait argümanları somut tipler olmalıdır: `fn f<U, T: Donustur<U>>` ve `impl<T> Donustur<T> for Kutu<T>` yazılamaz.
+- Bir trait (ya da generic bir trait'in bir örneği), aynı tip başı için yalnızca bir kez uygulanabilir (`impl Show for Kutu<int>` ve `impl Show for Kutu<str>` birlikte yazılamaz).
 - Generic fonksiyonlar yalnızca tip parametreleri beklenen tipten çıkarılabiliyorsa değer olarak kullanılabilir (`xs.map(id)` gibi çağrılarda dönüş tipi bilinmediği için tip notu gerekir).
 - Tek tamsayı tipi vardır (`int`, 64 bit) ve tek ondalıklı tip vardır (`float`, 64 bit).
 - Metinler bayt tabanlı indekslenir (karakterler için `chars()`); harf dönüşümü dile özgü değildir (Türkçe `i`/`İ` Unicode varsayılanını izler).
