@@ -452,7 +452,7 @@ impl Server {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let mut sm = SourceMap::default();
             let mut prog = ast::Program::default();
-            let mut seen = HashSet::new();
+            let mut seen = crate::Seen::default();
             let mut ld = Loader::new(&read);
             ld.deps = crate::pkg::deps_for(&path);
             if let Err(e) = load_source("<prelude>".into(), PRELUDE.into(), &mut sm, &mut prog, &mut seen, &ld) {

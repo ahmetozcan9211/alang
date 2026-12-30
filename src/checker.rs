@@ -238,12 +238,43 @@ struct Checker {
     vt_index: HashMap<(String, Type), usize>,
 }
 
+/// Mesajdaki iç modül adlarını (`geo.Nokta`) kullanıcının yazdığı biçime (`geo::Nokta`) çevirir.
+fn user_names(msg: &str, modules: &[String]) -> String {
+    if modules.is_empty() {
+        return msg.to_string();
+    }
+    let b: Vec<char> = msg.chars().collect();
+    let mut out = String::with_capacity(msg.len());
+    let mut i = 0;
+    let ident = |c: char| c.is_alphanumeric() || c == '_';
+    while i < b.len() {
+        if (i == 0 || !ident(b[i - 1])) && ident(b[i]) {
+            let mut j = i;
+            while j < b.len() && ident(b[j]) {
+                j += 1;
+            }
+            let w: String = b[i..j].iter().collect();
+            out.push_str(&w);
+            if j + 1 < b.len() && b[j] == '.' && ident(b[j + 1]) && modules.contains(&w) {
+                out.push_str("::");
+                j += 1;
+            }
+            i = j;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
 pub fn check(prog: Program) -> Result<Checked, Vec<Error>> {
     analyze(prog, false).0
 }
 
 /// Denetler; `index` açıksa kaynaktaki adların sembol kaydını da döndürür (hata olsa bile).
 pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<Sym>) {
+    let modules = prog.modules.clone();
     let mut c = Checker {
         env: TypeEnv::default(),
         arity: HashMap::new(),
@@ -274,7 +305,7 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
         vtables: vec![],
         vt_index: HashMap::new(),
     };
-    let Program { structs, enums, mut fns, consts, traits, impls, externs, natives } = prog;
+    let Program { structs, enums, mut fns, consts, traits, impls, externs, natives, modules: _ } = prog;
     if index {
         c.index_items(&structs, &enums, &consts, &traits);
     }
@@ -745,11 +776,20 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
     if !c.errors.is_empty() {
         let mut seen = HashSet::new();
         let mut errors: Vec<Error> = c.errors.into_iter().filter(|e| seen.insert((e.span, e.msg.clone()))).collect();
+        for e in &mut errors {
+            e.msg = user_names(&e.msg, &modules);
+        }
+        for s in &mut c.syms {
+            s.hover = user_names(&s.hover, &modules);
+        }
         errors.sort_by_key(|e| e.span);
         return (Err(errors), c.syms);
     }
     c.done.sort_by(|a, b| a.name.cmp(&b.name));
-    let syms = std::mem::take(&mut c.syms);
+    let mut syms = std::mem::take(&mut c.syms);
+    for s in &mut syms {
+        s.hover = user_names(&s.hover, &modules);
+    }
     let dyn_slots = c.trait_names.iter().map(|t| (t.clone(), c.dyn_slots(t))).collect();
     (Ok(Checked { env: c.env, fns: c.done, consts: kept_consts, show, externs: c.externs, natives, vtables: c.vtables, dyn_slots }), syms)
 }

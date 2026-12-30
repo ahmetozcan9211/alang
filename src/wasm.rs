@@ -10,7 +10,7 @@ use crate::interp::{self, Host, Outcome};
 use crate::lsp::{write_json, Json};
 use crate::{ast, codegen, load_source, Loader, PRELUDE};
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::Path;
 
 #[link(wasm_import_module = "env")]
@@ -82,7 +82,7 @@ fn front(src: &str) -> (SourceMap, Result<Checked, Vec<Error>>) {
         )))
     };
     let ld = Loader::new(&no_files);
-    let mut seen = HashSet::new();
+    let mut seen = crate::Seen::default();
     if let Err(e) = load_source("<prelude>".into(), PRELUDE.into(), &mut sm, &mut prog, &mut seen, &ld) {
         return (sm, Err(vec![e]));
     }

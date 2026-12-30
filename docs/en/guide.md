@@ -1494,7 +1494,33 @@ fn main() {
 
 - The path is resolved relative to the folder of the file containing the `import`.
 - A file imported more than once is loaded only once.
-- All names share one namespace; two files can't define functions with the same name.
+- Names imported this way share one namespace; two such files can't define functions with the same name.
+
+### Namespaces: import ... as
+
+To keep names from clashing in large programs and packages, import the module under a name. Its names are then reached with the `name::` prefix:
+
+```text
+// main.al
+import "geometry.al" as geo;
+
+struct Circle { diameter: int }   // doesn't clash with Circle in geometry.al
+
+fn main() {
+    let c = geo::Circle { r: 2.0 };
+    print(c.area());
+    print(geo::PI);
+    let s: [geo::Circle] = [c];
+    print(s.len());
+}
+```
+
+- Functions are written `geo::f(...)`, types `geo::Type`, static methods `geo::Type::new()`, variants `geo::Variant` or `geo::Enum::Variant`, traits `geo::Trait` and constants `geo::CONST`. These forms also work in patterns (`geo::Empty => ...`).
+- Methods belong to their types, so `c.area()` needs no prefix.
+- The names of a module imported with `as` aren't visible without the prefix in the importing file. The module itself uses its own names without a prefix.
+- Module names start with a lowercase letter. The same file can be imported several times under different names; it is still loaded once.
+- The standard library and packages can be imported this way too: `import "std/json" as json;`, `import "sqlite" as sql;`.
+- Printed values don't show the module prefix (`Circle { r: 2.0 }`); error messages do (`geo::Circle`).
 
 See `examples/moduller.al` for a complete example.
 

@@ -1488,7 +1488,33 @@ fn main() {
 
 - Yol, `import` deyimini içeren dosyanın klasörüne göre çözülür.
 - Bir dosya birden fazla kez içe aktarılırsa yalnızca bir kez yüklenir.
-- Tüm adlar ortak bir alanda bulunur; farklı dosyalarda aynı adda iki fonksiyon tanımlanamaz.
+- Bu biçimde içe aktarılan adlar ortak bir alanda bulunur; böyle iki dosyada aynı adda iki fonksiyon tanımlanamaz.
+
+### Ad alanları: import ... as
+
+Büyük programlarda ve paketlerde adların çakışmaması için modülü bir adla içe aktarın. Modülün adlarına o zaman `ad::` önekiyle ulaşılır:
+
+```text
+// ana.al
+import "geometri.al" as geo;
+
+struct Daire { cap: int }       // geometri.al'daki Daire ile çakışmaz
+
+fn main() {
+    let d = geo::Daire { r: 2.0 };
+    print(d.alan());
+    print(geo::PI);
+    let s: [geo::Daire] = [d];
+    print(s.len());
+}
+```
+
+- Fonksiyonlar `geo::f(...)`, tipler `geo::Tip`, statik metotlar `geo::Tip::yeni()`, varyantlar `geo::Varyant` ya da `geo::Enum::Varyant`, trait'ler `geo::Trait` ve sabitler `geo::SABIT` biçiminde yazılır. Bu yazımlar desenlerde de kullanılabilir (`geo::Bos => ...`).
+- Metotlar tiplerine bağlıdır; `d.alan()` için önek gerekmez.
+- `as` ile içe aktarılan modülün adları içe aktaran dosyada öneksiz görünmez. Modülün kendisi kendi adlarını öneksiz kullanır.
+- Modül adları küçük harfle başlar. Aynı dosya farklı adlarla birden fazla kez içe aktarılabilir; yine bir kez yüklenir.
+- Standart kütüphane ve paketler de böyle içe aktarılabilir: `import "std/json" as json;`, `import "sqlite" as sql;`.
+- Değerler yazdırılırken modül öneki gösterilmez (`Daire { r: 2.0 }`), hata mesajlarında gösterilir (`geo::Daire`).
 
 Tam bir örnek için `examples/moduller.al` dosyasına bakın.
 

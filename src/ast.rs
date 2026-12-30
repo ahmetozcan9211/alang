@@ -40,6 +40,20 @@ impl Type {
     }
 }
 
+/// İç adın kullanıcıya gösterilen biçimi: modül ayırıcısı `.` yerine `::` (`geo.Nokta` → `geo::Nokta`).
+pub fn user_name(n: &str) -> std::borrow::Cow<'_, str> {
+    if n.contains('.') {
+        n.replace('.', "::").into()
+    } else {
+        n.into()
+    }
+}
+
+/// Değer yazdırılırken kullanılan ad: modül öneki atılır (`geo.Nokta` → `Nokta`).
+pub fn print_name(n: &str) -> &str {
+    n.rsplit('.').next().unwrap_or(n)
+}
+
 impl fmt::Display for Type {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
@@ -49,10 +63,10 @@ impl fmt::Display for Type {
             Type::Str => write!(f, "str"),
             Type::Void => write!(f, "void"),
             Type::Array(t) => write!(f, "[{}]", t),
-            Type::Named(n, args) if args.is_empty() => write!(f, "{}", n),
+            Type::Named(n, args) if args.is_empty() => write!(f, "{}", user_name(n)),
             Type::Named(n, args) => {
                 let a: Vec<String> = args.iter().map(|t| t.to_string()).collect();
-                write!(f, "{}<{}>", n, a.join(", "))
+                write!(f, "{}<{}>", user_name(n), a.join(", "))
             }
             Type::Fn(ps, r) => {
                 let a: Vec<String> = ps.iter().map(|t| t.to_string()).collect();
@@ -63,7 +77,7 @@ impl fmt::Display for Type {
                 Ok(())
             }
             Type::Param(p) => write!(f, "{}", p.trim_end_matches('\'')),
-            Type::Dyn(t) => write!(f, "dyn {}", t),
+            Type::Dyn(t) => write!(f, "dyn {}", user_name(t)),
             Type::Unknown => write!(f, "?"),
         }
     }
@@ -81,6 +95,8 @@ pub struct Program {
     pub externs: Vec<FnDef>,
     /// `extern include/object/lib "...";`: programla birlikte derlenecek C kodu ve kütüphaneler.
     pub natives: Vec<Native>,
+    /// `as` ile yüklenen modüllerin önekleri (iç adlar `önek.Ad` biçimindedir)
+    pub modules: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

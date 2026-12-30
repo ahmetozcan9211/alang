@@ -1005,9 +1005,9 @@ impl<'a, H: Host> Interp<'a, H> {
             (Type::Named(n, _), V::Rec(r)) => {
                 let fs = self.ch.env.struct_fields(t).unwrap();
                 if fs.is_empty() {
-                    out.extend_from_slice(format!("{} {{}}", n).as_bytes());
+                    out.extend_from_slice(format!("{} {{}}", print_name(n)).as_bytes());
                 } else {
-                    out.extend_from_slice(format!("{} {{ ", n).as_bytes());
+                    out.extend_from_slice(format!("{} {{ ", print_name(n)).as_bytes());
                     for (i, ((fname, ft), x)) in fs.iter().zip(r.iter()).enumerate() {
                         if i > 0 {
                             out.extend_from_slice(b", ");
@@ -1022,7 +1022,7 @@ impl<'a, H: Host> Interp<'a, H> {
             (Type::Named(..), V::Enum(tag, payload)) => {
                 let vs = self.ch.env.enum_variants(t).unwrap();
                 let (vn, pts) = &vs[*tag as usize];
-                out.extend_from_slice(vn.as_bytes());
+                out.extend_from_slice(print_name(vn).as_bytes());
                 if !pts.is_empty() {
                     out.push(b'(');
                     for (i, (x, pt)) in payload.iter().zip(pts).enumerate() {

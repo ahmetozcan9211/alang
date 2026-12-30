@@ -811,6 +811,7 @@ impl<'a> Gen<'a> {
         let sn = sname(t);
         let mm = m(t);
         let Type::Named(dn, _) = t else { unreachable!() };
+        let dn = print_name(dn);
         let cfields: Vec<(String, String, Type)> = fields
             .iter()
             .map(|(n, ft)| (format!("f_{}", mangle_ident(n)), self.ctype(ft), ft.clone()))
@@ -959,7 +960,7 @@ impl<'a> Gen<'a> {
         let mut s = format!("static AlStr *al_str_{mm}({sn} v) {{\n    AlBuf b = {{0}};\n    switch (v.tag) {{\n");
         for (i, (vn, mem, fs)) in cvars.iter().enumerate() {
             if fs.is_empty() {
-                writeln!(s, "    case {}: return al_str_c({});", i, c_string(vn)).unwrap();
+                writeln!(s, "    case {}: return al_str_c({});", i, c_string(print_name(vn))).unwrap();
                 continue;
             }
             let mut conj = vec![];
@@ -967,7 +968,7 @@ impl<'a> Gen<'a> {
                 conj.push(self.eq_expr(ft, &format!("a.u.{}._{}", mem, k), &format!("b.u.{}._{}", mem, k)));
             }
             writeln!(e, "    case {}: return {};", i, conj.join(" && ")).unwrap();
-            writeln!(s, "    case {}:\n        al_buf_cstr(&b, {});", i, c_string(&format!("{}(", vn))).unwrap();
+            writeln!(s, "    case {}:\n        al_buf_cstr(&b, {});", i, c_string(&format!("{}(", print_name(vn)))).unwrap();
             for (k, (_, ft)) in fs.iter().enumerate() {
                 if k > 0 {
                     s.push_str("        al_buf_cstr(&b, \", \");\n");

@@ -53,7 +53,7 @@ All types have **value semantics**: assignment, parameter passing and returning 
 ## 3. Items (top level)
 
 ```text
-import "path/file.al";   import "std/net";   import "package";   import "package/file.al";
+import "path/file.al";   import "std/net";   import "package";   import "package/file.al";   import "path" as name;
 const NAME: type = literal;
 struct Name<T, ...> { field: type, ... }
 enum Name<T, ...> { Variant, Variant(type, ...), ... }
@@ -65,7 +65,7 @@ extern fn name(param: type, ...) -> return_type;
 extern include "file.c";   extern object "file.c" "flags";   extern lib "name";
 ```
 
-- **import:** a path ending in `.al` is relative to the importing file's folder. `std/name` loads a standard library module (section 11). A bare name loads the `lib.al` of a project dependency, and `package/file.al` another file of it (section 13). Each file is loaded once; all names share one namespace.
+- **import:** a path ending in `.al` is relative to the importing file's folder. `std/name` loads a standard library module (section 11). A bare name loads the `lib.al` of a project dependency, and `package/file.al` another file of it (section 13). Each file is loaded once. The names of files imported without `as` share one namespace. `import "..." as name;` keeps the module in its own namespace: its names are reached as `name::f()`, `name::Type`, `name::Type::method()`, `name::Variant`, `name::Enum::Variant`, `name::Trait` and `name::CONST` (in types, expressions and patterns) and aren't visible without the prefix. A module name starts with a lowercase letter and can be used once per file. Printed values don't show the module prefix.
 - **extern:** declares a C function and the C code it comes from (section 14).
 - **const:** the type must be `int`, `float`, `bool` or `str`. The value must be a literal (a leading minus sign is allowed).
 - **struct:** fields are comma-separated; a trailing comma is optional. A struct may not contain itself by value, directly or indirectly (infinite size); use `[T]` instead.
@@ -449,5 +449,5 @@ Paths are relative to the file that contains them; `"std/handles.c"` is the stan
 - There is one integer type (`int`, 64-bit) and one floating-point type (`float`, 64-bit).
 - Strings are indexed by byte (`chars()` gives characters); case conversion is not language-specific (Turkish `i`/`İ` follow the Unicode default).
 - Tasks have no shared mutable state; they communicate through channels, `spawn` captures and `join` results. In the interpreter (and the playground) tasks run one after another on a single thread.
-- Modules don't have separate namespaces; packages share one namespace with the program (std modules use the `__` prefix for internal names).
+- Modules imported without `as` share one namespace. There is no separate way to hide names (`pub`/private): every top-level name of a module imported with `as` can be reached with the prefix.
 - Compiler messages are in Turkish.

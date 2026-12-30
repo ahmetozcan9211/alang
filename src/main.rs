@@ -2,7 +2,6 @@ use alang::error::{self, Error, SourceMap};
 use alang::{ast, checker, codegen, interp, load_source, lsp, pkg, read_disk, Loader, PRELUDE};
 mod native;
 
-use std::collections::HashSet;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -273,7 +272,7 @@ fn load_program(path: &str, sm: &mut SourceMap) -> Result<ast::Program, Vec<Erro
     let mut prog = ast::Program::default();
     let mut ld = Loader::new(&read_disk);
     ld.deps = pkg::deps_for(Path::new(path));
-    let mut seen = HashSet::new();
+    let mut seen = alang::Seen::default();
     load_source("<prelude>".into(), PRELUDE.into(), sm, &mut prog, &mut seen, &ld).map_err(|e| vec![e])?;
 
     let entry = Path::new(path);
@@ -392,7 +391,7 @@ fn run_tests(entry: &str, project: bool) -> i32 {
         }
         main_src.push_str("}\n");
         let ld = Loader::new(&read_disk);
-        if let Err(e) = load_source("<test>".into(), main_src, &mut sm, &mut prog, &mut HashSet::new(), &ld) {
+        if let Err(e) = load_source("<test>".into(), main_src, &mut sm, &mut prog, &mut alang::Seen::default(), &ld) {
             report(&sm, &[e]);
         }
         let checked = checker::check(prog).unwrap_or_else(|e| report(&sm, &e));

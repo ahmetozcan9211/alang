@@ -1,0 +1,25 @@
+(2.0, 3.0)
+Nokta { x: 5.0, y: 6.0 }
+7.0
+daire 1.0
+kare 5.0
+boş
+3.0
+9.0
+300.0
+9
+Nokta { ad: "yerel" }
+Nokta { piksel: 7 }
+2.0
+4.0
+9.0
+true
+Yigin["<elma>", "<armut>"]
+Some(<elma>)
+Yigin { xs: [1, 2] }
+["kişi Ada"]
+["elma", "armut"]
+kişi Can
+kiraz
+A { n: 100 }
+100

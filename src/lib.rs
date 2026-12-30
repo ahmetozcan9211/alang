@@ -8,6 +8,7 @@ pub mod error;
 pub mod interp;
 pub mod lexer;
 pub mod lsp;
+pub mod modules;
 pub mod parser;
 pub mod fmt;
 pub mod pkg;
@@ -17,7 +18,7 @@ pub mod types;
 mod wasm;
 
 use error::{Error, SourceMap};
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -94,13 +95,41 @@ fn resolve_import(dir: &Path, imp: &str, ld: &Loader) -> Result<Target, String> 
     Ok(Target::File(dir.join(imp)))
 }
 
+/// Yüklenen dosyalar ve modül ad alanları.
+#[derive(Default)]
+pub struct Seen {
+    /// dosya → `as` ile yüklendiyse modül öneki
+    paths: HashMap<PathBuf, Option<String>>,
+    /// önek → modülün üst düzey adları
+    mods: HashMap<String, modules::ModInfo>,
+}
+
+impl Seen {
+    /// Ana dosyayı yüklenmiş sayar (kendisini içe aktaran bir modül onu tekrar yüklemesin).
+    pub fn insert(&mut self, p: PathBuf) -> bool {
+        self.paths.insert(p, None).is_none()
+    }
+}
+
 /// Kaynağı ayrıştırıp programa ekler; içe aktarılan dosyaları da yükler.
 pub fn load_source(
     path: String,
     src: String,
     sm: &mut SourceMap,
     prog: &mut ast::Program,
-    seen: &mut HashSet<PathBuf>,
+    seen: &mut Seen,
+    ld: &Loader,
+) -> Result<(), Error> {
+    load_module(path, src, None, sm, prog, seen, ld)
+}
+
+fn load_module(
+    path: String,
+    src: String,
+    prefix: Option<String>,
+    sm: &mut SourceMap,
+    prog: &mut ast::Program,
+    seen: &mut Seen,
     ld: &Loader,
 ) -> Result<(), Error> {
     let idx = sm.add(path.clone(), src.clone());
@@ -108,14 +137,13 @@ pub fn load_source(
     let parsed = parser::parse(toks)?;
     let is_std = path.starts_with("<std>/");
     let dir = if is_std { PathBuf::from("<std>") } else { Path::new(&path).parent().map(Path::to_path_buf).unwrap_or_default() };
-    prog.structs.extend(parsed.prog.structs);
-    prog.enums.extend(parsed.prog.enums);
-    prog.fns.extend(parsed.prog.fns);
-    prog.consts.extend(parsed.prog.consts);
-    prog.traits.extend(parsed.prog.traits);
-    prog.impls.extend(parsed.prog.impls);
-    prog.externs.extend(parsed.prog.externs);
-    for mut n in parsed.prog.natives {
+    let mut own = parsed.prog;
+    if let Some(p) = &prefix {
+        seen.mods.insert(p.clone(), modules::ModInfo::of(&own));
+    }
+    // dosyanın kendi tanımları, içe aktardıklarından önce gelir
+    let at = (prog.structs.len(), prog.enums.len(), prog.fns.len(), prog.consts.len(), prog.traits.len(), prog.impls.len(), prog.externs.len());
+    for mut n in std::mem::take(&mut own.natives) {
         if n.kind != ast::NativeKind::Lib {
             let std_name = if is_std { Some(n.name.clone()) } else { n.name.strip_prefix("std/").map(String::from) };
             if let Some(sn) = std_name {
@@ -133,25 +161,64 @@ pub fn load_source(
         }
         prog.natives.push(n);
     }
-    for (imp, span) in parsed.imports {
-        match resolve_import(&dir, &imp, ld).map_err(|m| Error::new(m, span))? {
+    let mut aliases: HashMap<String, Option<String>> = HashMap::new();
+    let mut globs = vec![];
+    for (imp, alias, span) in parsed.imports {
+        let (key, disp, isrc) = match resolve_import(&dir, &imp, ld).map_err(|m| Error::new(m, span))? {
             Target::Std(name, isrc) => {
-                let key = format!("<std>/{}.al", name);
-                if seen.insert(PathBuf::from(&key)) {
-                    load_source(key, isrc.to_string(), sm, prog, seen, ld)?;
-                }
+                let k = format!("<std>/{}.al", name);
+                (PathBuf::from(&k), k, Some(isrc.to_string()))
             }
             Target::File(target) => {
-                let canon = canonical(&target)
-                    .map_err(|e| Error::new(format!("'{}' içe aktarılamadı: {}", imp, e), span))?;
-                if !seen.insert(canon) {
-                    continue;
-                }
-                let isrc = (ld.read)(&target).map_err(|e| Error::new(format!("'{}' okunamadı: {}", imp, e), span))?;
-                load_source(target.to_string_lossy().into_owned(), isrc, sm, prog, seen, ld)?;
+                let canon = canonical(&target).map_err(|e| Error::new(format!("'{}' içe aktarılamadı: {}", imp, e), span))?;
+                (canon, target.to_string_lossy().into_owned(), None)
+            }
+        };
+        if let Some(a) = &alias {
+            if aliases.contains_key(a) {
+                return Err(Error::new(format!("'{}' modül adı bu dosyada zaten kullanılıyor", a), span));
             }
         }
+        let pfx = match seen.paths.get(&key) {
+            Some(p) => p.clone(),
+            None => {
+                // modül öneki `as` adıdır; başka bir modül aynı adı aldıysa sayı eklenir
+                let pfx = alias.as_ref().map(|a| {
+                    let mut p = a.clone();
+                    let mut k = 2;
+                    while seen.mods.contains_key(&p) {
+                        p = format!("{a}{k}");
+                        k += 1;
+                    }
+                    p
+                });
+                seen.paths.insert(key.clone(), pfx.clone());
+                prog.modules.extend(pfx.clone());
+                let text = match isrc {
+                    Some(s) => s,
+                    None => (ld.read)(Path::new(&disp)).map_err(|e| Error::new(format!("'{}' okunamadı: {}", imp, e), span))?,
+                };
+                load_module(disp, text, pfx.clone(), sm, prog, seen, ld)?;
+                pfx
+            }
+        };
+        match alias {
+            Some(a) => {
+                aliases.insert(a, pfx);
+            }
+            None => globs.extend(pfx),
+        }
     }
+    if prefix.is_some() || !aliases.is_empty() || !globs.is_empty() {
+        modules::Ctx::new(prefix, aliases, globs, &seen.mods).program(&mut own);
+    }
+    prog.structs.splice(at.0..at.0, own.structs);
+    prog.enums.splice(at.1..at.1, own.enums);
+    prog.fns.splice(at.2..at.2, own.fns);
+    prog.consts.splice(at.3..at.3, own.consts);
+    prog.traits.splice(at.4..at.4, own.traits);
+    prog.impls.splice(at.5..at.5, own.impls);
+    prog.externs.splice(at.6..at.6, own.externs);
     Ok(())
 }
 

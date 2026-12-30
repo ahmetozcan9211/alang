@@ -11,7 +11,8 @@ enum ImplItem {
 
 pub struct Parsed {
     pub prog: Program,
-    pub imports: Vec<(String, Span)>,
+    /// (yol, `as` ile verilen ad, konum)
+    pub imports: Vec<(String, Option<String>, Span)>,
 }
 
 pub fn parse(toks: Vec<Token>) -> Result<Parsed, Error> {
@@ -71,6 +72,16 @@ impl Parser {
             self.err(&format!("'{}'", t.describe()))
         }
     }
+    /// Nitelikli ad: `Ad` ya da `modul::Ad` (`a::b::C`).
+    fn qual_ident(&mut self, what: &str) -> Result<(String, Span), Error> {
+        let (mut n, sp) = self.ident(what)?;
+        while self.check(&Tok::ColonColon) && matches!(self.toks.get(self.pos + 1).map(|t| &t.tok), Some(Tok::Ident(_))) {
+            self.advance();
+            let (m, _) = self.ident(what)?;
+            n = format!("{n}::{m}");
+        }
+        Ok((n, sp))
+    }
     fn ident(&mut self, what: &str) -> Result<(String, Span), Error> {
         if let Tok::Ident(s) = self.peek().clone() {
             let sp = self.advance().span;
@@ -111,8 +122,18 @@ impl Parser {
                     let sp = self.advance().span;
                     let Tok::Str(path) = self.peek().clone() else { return self.err("dosya yolu (metin)") };
                     self.advance();
+                    let alias = if matches!(self.peek(), Tok::Ident(s) if s == "as") {
+                        self.advance();
+                        let (a, asp) = self.ident("modül adı")?;
+                        if a.chars().next().is_some_and(|c| c.is_uppercase()) {
+                            return Err(Error::new("modül adları küçük harfle başlamalı", asp));
+                        }
+                        Some(a)
+                    } else {
+                        None
+                    };
                     self.expect(Tok::Semi)?;
-                    imports.push((path, sp));
+                    imports.push((path, alias, sp));
                 }
                 Tok::Extern => {
                     let sp = self.advance().span;
@@ -177,9 +198,9 @@ impl Parser {
             let (name, _) = p.ident("tip parametresi")?;
             let mut bounds = vec![];
             if p.eat(&Tok::Colon) {
-                bounds.push(p.ident("trait adı")?.0);
+                bounds.push(p.qual_ident("trait adı")?.0);
                 while p.eat(&Tok::Plus) {
-                    bounds.push(p.ident("trait adı")?.0);
+                    bounds.push(p.qual_ident("trait adı")?.0);
                 }
             }
             Ok((name, bounds))
@@ -210,9 +231,9 @@ impl Parser {
         }
         let mut supers = vec![];
         if self.eat(&Tok::Colon) {
-            supers.push(self.ident("üst trait adı")?.0);
+            supers.push(self.qual_ident("üst trait adı")?.0);
             while self.eat(&Tok::Plus) {
-                supers.push(self.ident("üst trait adı")?.0);
+                supers.push(self.qual_ident("üst trait adı")?.0);
             }
         }
         self.expect(Tok::LBrace)?;
@@ -298,9 +319,9 @@ impl Parser {
             self.expect(Tok::RBracket)?;
             return Ok(Type::Array(Box::new(inner)));
         }
-        let (name, _) = self.ident("tip adı")?;
+        let (name, _) = self.qual_ident("tip adı")?;
         if name == "dyn" && matches!(self.peek(), Tok::Ident(_)) {
-            let (tr, _) = self.ident("trait adı")?;
+            let (tr, _) = self.qual_ident("trait adı")?;
             return Ok(Type::Dyn(tr));
         }
         let args = if self.eat(&Tok::Lt) { self.list(Tok::Gt, |p| p.ty())? } else { vec![] };
@@ -686,7 +707,10 @@ impl Parser {
                     PatKind::Wildcard
                 } else {
                     let (enum_name, name) = if self.eat(&Tok::ColonColon) {
-                        (Some(n), self.ident("varyant adı")?.0)
+                        let (rest, _) = self.qual_ident("varyant adı")?;
+                        let full = format!("{n}::{rest}");
+                        let (e, v) = full.rsplit_once("::").unwrap();
+                        (Some(e.to_string()), v.to_string())
                     } else {
                         (None, n)
                     };
@@ -877,7 +901,22 @@ impl Parser {
             Tok::Ident(name) => {
                 self.advance();
                 if self.eat(&Tok::ColonColon) {
-                    let (m, _) = self.ident("metot ya da varyant adı")?;
+                    let (rest, _) = self.qual_ident("metot ya da varyant adı")?;
+                    let full = format!("{name}::{rest}");
+                    let (name, m) = full.rsplit_once("::").map(|(a, b)| (a.to_string(), b.to_string())).unwrap();
+                    if self.check(&Tok::LBrace) && !self.no_struct && m.chars().next().is_some_and(|c| c.is_uppercase()) {
+                        // modüldeki bir struct: `geo::Nokta { x: 1 }`
+                        self.advance();
+                        let fields = self.with_struct(true, |p| {
+                            p.list(Tok::RBrace, |p| {
+                                let (fname, fspan) = p.ident("alan adı")?;
+                                p.expect(Tok::Colon)?;
+                                let e = p.expr()?;
+                                Ok((fname, e, fspan))
+                            })
+                        })?;
+                        return Ok(Expr::new(ExprKind::StructLit(full, fields), span));
+                    }
                     if self.check(&Tok::LParen) {
                         let args = self.call_args()?;
                         ExprKind::Call { callee: Callee::Path(name, m), args, parens: true }
