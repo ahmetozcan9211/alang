@@ -251,6 +251,9 @@ A panic writes `panik: <message>` to stderr and exits with code **101**. Causes:
 | `exit(code: int)` | ends the program |
 | `abs(x: int\|float)` | absolute value |
 | `sqrt`, `floor`, `ceil`, `round` `(x: float) -> float` | |
+| `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `sinh`, `cosh`, `tanh`, `exp`, `ln`, `log10`, `log2`, `cbrt`, `trunc` `(x: float) -> float` | angles in radians; `ln` is the natural logarithm; out-of-domain values give `NaN`/`inf` |
+| `atan2(y: float, x: float)`, `hypot(x: float, y: float)` `-> float` | |
+| `PI`, `TAU` | prelude constants (`float`); a user constant with the same name overrides them |
 | `pow(base: float, exp: float) -> float` | |
 | `rand(a: int, b: int) -> int` | random integer between a and b (inclusive) |
 | `clock_ms() -> int` | Unix time in milliseconds |

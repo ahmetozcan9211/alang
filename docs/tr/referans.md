@@ -251,6 +251,9 @@ Panik, stderr'e `panik: <mesaj>` yazar ve programı **101** çıkış koduyla so
 | `exit(kod: int)` | programı sonlandırır |
 | `abs(x: int\|float)` | mutlak değer |
 | `sqrt`, `floor`, `ceil`, `round` `(x: float) -> float` | |
+| `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `sinh`, `cosh`, `tanh`, `exp`, `ln`, `log10`, `log2`, `cbrt`, `trunc` `(x: float) -> float` | açılar radyan; `ln` doğal logaritma; tanım dışı değerler `NaN`/`inf` verir |
+| `atan2(y: float, x: float)`, `hypot(x: float, y: float)` `-> float` | |
+| `PI`, `TAU` | prelude sabitleri (`float`); aynı adlı bir kullanıcı sabiti bunları geçersiz kılar |
 | `pow(taban: float, üs: float) -> float` | |
 | `rand(a: int, b: int) -> int` | a ile b arasında (ikisi dahil) rastgele sayı |
 | `clock_ms() -> int` | Unix zamanı (milisaniye) |

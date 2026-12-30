@@ -97,6 +97,10 @@ impl<T, E> Result<T, E> {
     }
 }
 
+// Matematik sabitleri (aynı adlı bir kullanıcı sabiti bunları geçersiz kılar).
+const PI: float = 3.141592653589793;
+const TAU: float = 6.283185307179586;
+
 // ---- temel trait'ler ----
 
 // Sıralanabilir tipler. cmp: self < other ise negatif, eşitse 0, büyükse pozitif.

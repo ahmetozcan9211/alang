@@ -2577,6 +2577,8 @@ impl<'a> Gen<'a> {
             Floor => Val::Bor(format!("floor({})", a[0])),
             Ceil => Val::Bor(format!("ceil({})", a[0])),
             Round => Val::Bor(format!("round({})", a[0])),
+            Math1(i) => Val::Bor(format!("{}({})", MATH1[i as usize].1, a[0])),
+            Math2(i) => Val::Bor(format!("{}({}, {})", MATH2[i as usize].1, a[0], a[1])),
             Pow => Val::Bor(format!("pow({}, {})", a[0], a[1])),
             Rand => Val::Bor(self.temp_nodrop(&Type::Int, &format!("al_rand({}, {})", a[0], a[1]))),
             ClockMs => Val::Bor(self.temp_nodrop(&Type::Int, "al_clock_ms()")),

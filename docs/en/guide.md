@@ -208,6 +208,20 @@ fn main() {
 }
 ```
 
+### Math functions
+
+`abs`, `sqrt`, `pow`, `floor`, `ceil`, `round`, `trunc`, trigonometry (`sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`), hyperbolic functions, `exp`, `ln`, `log10`, `log2`, `cbrt` and `hypot` are built in, and the constants `PI` and `TAU` are ready to use:
+
+```alang
+fn main() {
+    let r = 2.0;
+    print("area: {PI * r * r:.2}");        // area: 12.57
+    print("{sin(PI / 6.0):.3}");           // 0.500
+    print("{hypot(3.0, 4.0)}");            // 5.0
+    print("{ln(exp(1.0))}");               // 1.0
+}
+```
+
 ### Overflow safety
 
 Integer overflow, division by zero and out-of-bounds indexing are **never undefined behaviour** in alang. The program stops with a clear message (a "panic"):

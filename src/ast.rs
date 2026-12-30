@@ -560,6 +560,10 @@ pub enum Builtin {
     Floor,
     Ceil,
     Round,
+    /// tek argümanlı float fonksiyonları: MATH1[i]
+    Math1(u8),
+    /// iki argümanlı float fonksiyonları: MATH2[i]
+    Math2(u8),
     Rand,
     ClockMs,
     Hash,
@@ -762,3 +766,25 @@ pub fn walk_expr(e: &mut Expr, fe: &mut dyn FnMut(&mut Expr), fs: &mut dyn FnMut
         _ => {}
     }
 }
+
+/// Tek argümanlı float fonksiyonları (alang adı, C adı).
+pub const MATH1: [(&str, &str); 15] = [
+    ("sin", "sin"),
+    ("cos", "cos"),
+    ("tan", "tan"),
+    ("asin", "asin"),
+    ("acos", "acos"),
+    ("atan", "atan"),
+    ("sinh", "sinh"),
+    ("cosh", "cosh"),
+    ("tanh", "tanh"),
+    ("exp", "exp"),
+    ("ln", "log"),
+    ("log10", "log10"),
+    ("log2", "log2"),
+    ("cbrt", "cbrt"),
+    ("trunc", "trunc"),
+];
+
+/// İki argümanlı float fonksiyonları (alang adı, C adı).
+pub const MATH2: [(&str, &str); 2] = [("atan2", "atan2"), ("hypot", "hypot")];

@@ -1466,6 +1466,30 @@ impl<'a, H: Host> Interp<'a, H> {
             Floor => V::Float(a[0].float().floor()),
             Ceil => V::Float(a[0].float().ceil()),
             Round => V::Float(a[0].float().round()),
+            Math1(i) => {
+                let x = a[0].float();
+                V::Float(match i {
+                    0 => x.sin(),
+                    1 => x.cos(),
+                    2 => x.tan(),
+                    3 => x.asin(),
+                    4 => x.acos(),
+                    5 => x.atan(),
+                    6 => x.sinh(),
+                    7 => x.cosh(),
+                    8 => x.tanh(),
+                    9 => x.exp(),
+                    10 => x.ln(),
+                    11 => x.log10(),
+                    12 => x.log2(),
+                    13 => x.cbrt(),
+                    _ => x.trunc(),
+                })
+            }
+            Math2(i) => {
+                let (y, x) = (a[0].float(), a[1].float());
+                V::Float(if i == 0 { y.atan2(x) } else { y.hypot(x) })
+            }
             Pow => V::Float(a[0].float().powf(a[1].float())),
             Rand => {
                 let (lo, hi) = (a[0].int(), a[1].int());

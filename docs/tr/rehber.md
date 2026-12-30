@@ -206,6 +206,20 @@ fn main() {
 }
 ```
 
+### Matematik fonksiyonları
+
+`abs`, `sqrt`, `pow`, `floor`, `ceil`, `round`, `trunc`, trigonometri (`sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`), hiperbolik fonksiyonlar, `exp`, `ln`, `log10`, `log2`, `cbrt` ve `hypot` yerleşiktir; `PI` ve `TAU` sabitleri hazırdır:
+
+```alang
+fn main() {
+    let r = 2.0;
+    print("alan: {PI * r * r:.2}");        // alan: 12.57
+    print("{sin(PI / 6.0):.3}");           // 0.500
+    print("{hypot(3.0, 4.0)}");            // 5.0
+    print("{ln(exp(1.0))}");               // 1.0
+}
+```
+
 ### Taşma güvenliği
 
 Tamsayı taşması, sıfıra bölme ve geçersiz dizi indeksi gibi durumlar alang'da **tanımsız davranış değildir**. Program anlaşılır bir mesajla durur ("panik"):

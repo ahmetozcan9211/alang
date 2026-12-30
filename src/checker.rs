@@ -162,6 +162,8 @@ pub fn builtin_fn(name: &str) -> Option<Builtin> {
         "floor" => Floor,
         "ceil" => Ceil,
         "round" => Round,
+        m if MATH1.iter().any(|(n, _)| *n == m) => Math1(MATH1.iter().position(|(n, _)| *n == m).unwrap() as u8),
+        m if MATH2.iter().any(|(n, _)| *n == m) => Math2(MATH2.iter().position(|(n, _)| *n == m).unwrap() as u8),
         "rand" => Rand,
         "clock_ms" => ClockMs,
         "hash" => Hash,
@@ -673,8 +675,16 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
             continue;
         }
         if c.consts.contains_key(&k.name) {
-            c.errors.push(Error::new(format!("'{}' sabiti zaten tanımlı", k.name), k.span));
-            continue;
+            // kullanıcı sabitleri prelude'dakileri (dosya 0) geçersiz kılabilir
+            match kept_consts.iter().position(|o: &ConstDef| o.name == k.name && o.span.file == 0) {
+                Some(i) if k.span.file != 0 => {
+                    kept_consts.remove(i);
+                }
+                _ => {
+                    c.errors.push(Error::new(format!("'{}' sabiti zaten tanımlı", k.name), k.span));
+                    continue;
+                }
+            }
         }
         if !matches!(k.ty, Type::Int | Type::IntN(_) | Type::Float | Type::Bool | Type::Str) {
             c.errors.push(Error::new("sabitler yalnızca tamsayı, float, bool ya da str olabilir", k.span));
@@ -3671,6 +3681,14 @@ impl Checker {
             }
             Sqrt | Floor | Ceil | Round => {
                 self.args_typed(args, &[Float], "matematik fonksiyonu", span)?;
+                Float
+            }
+            Math1(i) => {
+                self.args_typed(args, &[Float], MATH1[i as usize].0, span)?;
+                Float
+            }
+            Math2(i) => {
+                self.args_typed(args, &[Float, Float], MATH2[i as usize].0, span)?;
                 Float
             }
             Pow => {
