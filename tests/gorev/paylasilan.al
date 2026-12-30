@@ -17,7 +17,7 @@ fn main() {
     // görevler arası
     let toplam = Shared::new(0);
     var gs: [Task<void>] = [];
-    for i in 0..8 {
+    for _i in 0..8 {
         gs.push(spawn(fn() {
             for _k in 0..1000 {
                 toplam.update(fn(n) => n + 1);

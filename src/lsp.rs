@@ -483,16 +483,21 @@ impl Server {
             let mut ld = Loader::new(&read);
             ld.deps = crate::pkg::deps_for(&path);
             if let Err(e) = load_source("<prelude>".into(), PRELUDE.into(), &mut sm, &mut prog, &mut seen, &ld) {
-                return (sm, vec![e], None);
+                return (sm, vec![(e, false)], None);
             }
             if let Ok(c) = crate::canonical(&path) {
                 seen.insert(c);
             }
             if let Err(e) = load_source(path.to_string_lossy().into_owned(), text.clone(), &mut sm, &mut prog, &mut seen, &ld) {
-                return (sm, vec![e], None);
+                return (sm, vec![(e, false)], None);
             }
             let (res, syms) = checker::analyze(prog, true);
-            (sm, res.err().unwrap_or_default(), Some(syms))
+            // (tanı, uyarı mı)
+            let diags: Vec<(Error, bool)> = match res {
+                Ok(c) => c.warnings.into_iter().filter(|w| !sm.is_builtin(w.span.file)).map(|w| (w, true)).collect(),
+                Err(es) => es.into_iter().map(|e| (e, false)).collect(),
+            };
+            (sm, diags, Some(syms))
         }));
         let (sm, errors, syms) = match result {
             Ok(r) => r,
@@ -501,14 +506,14 @@ impl Server {
                 let mut sm = SourceMap::default();
                 sm.add("<prelude>".into(), PRELUDE.into());
                 sm.add(path.to_string_lossy().into_owned(), text.clone());
-                (sm, vec![e], None)
+                (sm, vec![(e, false)], None)
             }
         };
 
         // tanıları dosyalara göre grupla
         let mut by_file: HashMap<String, Vec<Json>> = HashMap::new();
         by_file.insert(uri.to_string(), vec![]);
-        for e in &errors {
+        for (e, warning) in &errors {
             let (fpath, fsrc) = match sm.files.get(e.span.file) {
                 Some(f) => f.clone(),
                 None => continue,
@@ -525,7 +530,7 @@ impl Server {
             };
             by_file.entry(furi).or_default().push(obj(vec![
                 ("range", range_for(&fsrc, e.span)),
-                ("severity", n(1)),
+                ("severity", n(if *warning { 2 } else { 1 })),
                 ("source", s("alang")),
                 ("message", s(crate::i18n::t(&e.msg))),
             ]));

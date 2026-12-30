@@ -1,4 +1,4 @@
 fn main() {
     var xs: [str] = [];
-    let s = xs.pop();
+    let _s = xs.pop();
 }

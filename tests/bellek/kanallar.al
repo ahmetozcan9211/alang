@@ -26,7 +26,7 @@ fn main() {
     let isler: Chan<Is> = Chan::new();
     let sonuclar: Chan<str> = Chan::new();
     var iscler: [Task<int>] = [];
-    for w in 0..4 {
+    for _w in 0..4 {
         iscler.push(spawn(fn() => {
             var n = 0;
             while true {

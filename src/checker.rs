@@ -32,6 +32,8 @@ pub struct Checked {
     pub vtables: Vec<VTable>,
     /// Her trait için `dyn` üzerinden çağrılabilen metotlar (vtable sırası).
     pub dyn_slots: HashMap<String, Vec<DynSlot>>,
+    /// Uyarılar (kullanılmayan değişkenler); derlemeyi durdurmaz.
+    pub warnings: Vec<Error>,
 }
 
 /// Bir somut tipin bir trait için metot tablosu.
@@ -259,6 +261,9 @@ struct Checker {
     /// Kaynak tip parametresi adı -> o anki tipi (`T::m()` çağrıları için).
     cur_map: HashMap<String, Type>,
     lambdas: Vec<LamFrame>,
+    /// kullanılmayan değişken uyarıları için: tanımlanan yerel değişkenler ve kullanılanların tanım yerleri
+    locals: Vec<(String, Span)>,
+    used: HashSet<Span>,
     /// Sembol kaydı açık mı (yalnızca dil sunucusu açar)?
     index: bool,
     syms: Vec<Sym>,
@@ -349,6 +354,8 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
         cur_bounds: HashMap::new(),
         cur_map: HashMap::new(),
         lambdas: vec![],
+        locals: vec![],
+        used: HashSet::new(),
         index,
         syms: vec![],
         item_spans: HashMap::new(),
@@ -949,7 +956,15 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
         s.hover = user_names(&s.hover, &modules);
     }
     let dyn_slots = c.trait_names.iter().map(|t| (t.clone(), c.dyn_slots(t))).collect();
-    (Ok(Checked { env: c.env, fns: c.done, consts: kept_consts, show, externs: c.externs, natives, vtables: c.vtables, dyn_slots }), syms)
+    let mut warned = HashSet::new();
+    let mut warnings: Vec<Error> = c
+        .locals
+        .iter()
+        .filter(|(_, sp)| !c.used.contains(sp) && warned.insert(*sp))
+        .map(|(n, sp)| Error::new(format!("'{}' değişkeni kullanılmıyor (bilerek kullanılmıyorsa adını '_{}' yapın)", n, n), *sp))
+        .collect();
+    warnings.sort_by_key(|w| (w.span.file, w.span.line, w.span.col));
+    (Ok(Checked { env: c.env, fns: c.done, consts: kept_consts, show, externs: c.externs, natives, vtables: c.vtables, dyn_slots, warnings }), syms)
 }
 
 fn builtin_head(n: &str) -> bool {
@@ -1837,6 +1852,13 @@ impl Checker {
         Ok(())
     }
 
+    /// Kullanılmayan değişken uyarısı için yerel değişkeni kaydeder.
+    fn note_local(&mut self, name: &str, span: Span) {
+        if !name.starts_with('_') && span != Span::default() {
+            self.locals.push((name.to_string(), span));
+        }
+    }
+
     fn lookup(&self, name: &str) -> Option<&VarInfo> {
         self.scopes.iter().rev().find_map(|s| s.get(name))
     }
@@ -1846,6 +1868,7 @@ impl Checker {
     fn lookup_var(&mut self, name: &str) -> Option<(Type, bool)> {
         let idx = self.scopes.iter().rposition(|s| s.contains_key(name))?;
         let info = &self.scopes[idx][name];
+        self.used.insert(info.def);
         let (ty, mutable) = (info.ty.clone(), info.mutable);
         let mut captured = false;
         for fr in self.lambdas.iter_mut() {
@@ -1969,6 +1992,7 @@ impl Checker {
                     }
                 }
                 self.declare(name, VarInfo { ty: vt, mutable: *mutable, def: Span::default() }, *span)?;
+                self.note_local(name, *span);
             }
             Stmt::Assign { target, op, value, span } => {
                 let orig = op.map(|_| target.clone());
@@ -2045,6 +2069,7 @@ impl Checker {
                 self.expect_ty(end, &Type::Int)?;
                 self.scopes.push(HashMap::new());
                 self.declare(var, VarInfo { ty: Type::Int, mutable: false, def: Span::default() }, *span)?;
+                self.note_local(var, *span);
                 self.loop_body(body)?;
                 self.scopes.pop();
             }
@@ -2081,6 +2106,7 @@ impl Checker {
                 if replace.is_none() {
                     self.scopes.push(HashMap::new());
                     self.declare(var, VarInfo { ty: elem, mutable: false, def: Span::default() }, *span)?;
+                    self.note_local(var, *span);
                     self.loop_body(body)?;
                     self.scopes.pop();
                 }
@@ -2483,6 +2509,8 @@ impl Checker {
                     return err("'|' ile birleştirilen desenler değişken bağlayamaz", pspan);
                 }
                 self.declare(n, VarInfo { ty: st.clone(), mutable: false, def: Span::default() }, pspan)?;
+                let n = n.clone();
+                self.note_local(&n, pspan);
                 Ok(Cov::All)
             }
             PatKind::Int(_) if !matches!(st, Type::Int | Type::IntN(_)) => Err(mismatch(st, &Type::Int, pspan)),
@@ -2553,6 +2581,7 @@ impl Checker {
                     }
                     let n = n.clone();
                     self.declare(&n, VarInfo { ty: st.clone(), mutable: false, def: Span::default() }, pspan)?;
+                    self.note_local(&n, pspan);
                 }
                 Ok(if full && pre.is_empty() && post.is_empty() { Cov::All } else { Cov::Partial })
             }

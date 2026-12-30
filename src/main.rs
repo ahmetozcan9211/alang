@@ -280,6 +280,9 @@ fn main() {
 
     let mut sm = SourceMap::default();
     let checked = check_file(file, &mut sm).unwrap_or_else(|e| report(&sm, &e));
+    for w in checked.warnings.iter().filter(|w| !sm.is_builtin(w.span.file)) {
+        eprint!("{}", sm.render_warning(w));
+    }
 
     if cmd == "interp" {
         process::exit(run_interp(checked, rest));

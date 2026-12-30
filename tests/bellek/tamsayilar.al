@@ -16,7 +16,7 @@ fn crc_benzeri(xs: [u8]) -> u32 {
     var h: u32 = 0xffffffff;
     for x in xs {
         h = h ^ u32(x);
-        for k in 0..8 {
+        for _k in 0..8 {
             if h & 1 == 1 {
                 h = (h >> 1) ^ 0xedb88320;
             } else {

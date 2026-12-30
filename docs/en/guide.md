@@ -2297,6 +2297,12 @@ Each error shows the file name, line and column, the source line, and a caret po
 error: undefined variable 'totla'; did you mean 'total'?
 ```
 
+The compiler gives a **warning** for local variables that are never used (`let`, `for` variables, pattern names); warnings don't stop the build. If you don't use a variable on purpose, start its name with `_` (`for _i in 0..3`). In the editor, warnings are underlined in yellow.
+
+```text
+warning: variable 'result' is never used (if that is intended, name it '_result')
+```
+
 ### Editor support
 
 `alang lsp` is a language server that speaks the Language Server Protocol. The extension in `editors/vscode` starts it automatically and provides:

@@ -2288,6 +2288,12 @@ Her hata dosya adını, satır ve sütun numarasını, ilgili kaynak satırını
 hata: tanımsız değişken 'topalm'; bunu mu demek istediniz: 'toplam'?
 ```
 
+Derleyici, hiç kullanılmayan yerel değişkenler (`let`, `for` değişkeni, desen adları) için **uyarı** verir; uyarılar derlemeyi durdurmaz. Bir değişkeni bilerek kullanmıyorsanız adını `_` ile başlatın (`for _i in 0..3`). Editörde uyarılar sarı çizgiyle gösterilir.
+
+```text
+uyarı: 'sonuc' değişkeni kullanılmıyor (bilerek kullanılmıyorsa adını '_sonuc' yapın)
+```
+
 ### Editör desteği
 
 `alang lsp`, Language Server Protocol konuşan bir dil sunucusudur. `editors/vscode` klasöründeki eklenti onu kendiliğinden başlatır ve şunları sağlar:

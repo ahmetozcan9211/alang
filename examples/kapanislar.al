@@ -2,7 +2,7 @@
 
 fn uygula_n(f: fn(int) -> int, n: int, x: int) -> int {
     var sonuc = x;
-    for i in 0..n {
+    for _i in 0..n {
         sonuc = f(sonuc);
     }
     return sonuc;

@@ -91,8 +91,26 @@ fn ingilizce_mesajlar() {
     for p in al_files("tests/panik") {
         let out = alang().env("ALANG_LANG", "en").arg("interp").arg(&p).output().unwrap();
         let stderr = String::from_utf8_lossy(&out.stderr);
-        assert!(stderr.contains("panic: ") && !stderr.contains("panik"), "{}: {}", p.display(), stderr);
+        assert!(stderr.contains("panic: ") && !stderr.contains("panik: "), "{}: {}", p.display(), stderr);
     }
+}
+
+/// Kullanılmayan değişkenler uyarı verir ama derlemeyi durdurmaz; `_` ile başlayanlar uyarı vermez.
+#[test]
+fn kullanilmayan_degisken_uyarisi() {
+    let dir = std::env::temp_dir().join(format!("alang_uyari_{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let f = dir.join("u.al");
+    fs::write(&f, "fn main() {\n    let fazla = 1;\n    let _bilerek = 2;\n    print(\"tamam\");\n}\n").unwrap();
+    let out = alang().arg("run").arg(&f).output().unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "tamam\n");
+    assert!(stderr.contains("uyarı: 'fazla' değişkeni kullanılmıyor"), "{stderr}");
+    assert!(!stderr.contains("_bilerek"), "{stderr}");
+    let out = alang().env("ALANG_LANG", "en").arg("check").arg(&f).output().unwrap();
+    assert!(String::from_utf8_lossy(&out.stderr).contains("warning: variable 'fazla' is never used"));
+    fs::remove_dir_all(&dir).ok();
 }
 
 /// `alang doc` yorumlardan Markdown ve HTML belge üretmeli.

@@ -33,6 +33,20 @@ impl SourceMap {
 
     /// Hatayı kaynak satırı ve işaretçiyle birlikte biçimlendirir.
     pub fn render(&self, e: &Error) -> String {
+        self.render_as(e, crate::i18n::pick("hata", "error"))
+    }
+
+    /// Uyarı olarak yazar.
+    pub fn render_warning(&self, e: &Error) -> String {
+        self.render_as(e, crate::i18n::pick("uyarı", "warning"))
+    }
+
+    /// Dosya derleyiciyle gelen bir kaynak mı (prelude, std)? Bunlar için uyarı gösterilmez.
+    pub fn is_builtin(&self, file: usize) -> bool {
+        self.files.get(file).is_some_and(|(p, _)| p.starts_with('<'))
+    }
+
+    fn render_as(&self, e: &Error, label: &str) -> String {
         let (path, src) = match self.files.get(e.span.file) {
             Some((p, s)) => (p.as_str(), s.as_str()),
             None => ("?", ""),
@@ -47,7 +61,7 @@ impl SourceMap {
             .collect();
         format!(
             "{}: {}\n{pad}--> {}:{}:{}\n{pad} |\n{num} | {}\n{pad} | {caret_pad}^\n",
-            crate::i18n::pick("hata", "error"),
+            label,
             crate::i18n::t(&e.msg),
             path,
             e.span.line,

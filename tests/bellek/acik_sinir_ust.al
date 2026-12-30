@@ -21,7 +21,7 @@ impl<T> Kaynak<T> for Kutu<T> {
 impl<T> Sayici<T> for Kutu<T> {}
 
 fn f<T, K: Sayici<T>>(k: K) -> T {
-    let n = k.say();
+    let _n = k.say();
     return k.al();
 }
 
