@@ -64,6 +64,24 @@ fn calisma_zamani_hatalari_panik_verir() {
     }
 }
 
+/// Yorumlayıcı (`alang interp`, playground'un da kullandığı) derlenmiş programla aynı çıktıyı vermeli.
+#[test]
+fn yorumlayici_ayni_cikti_verir() {
+    for p in output_tests() {
+        let expected = fs::read_to_string(p.with_extension("out")).unwrap();
+        let out = alang().arg("interp").arg(&p).output().unwrap();
+        assert!(out.status.success(), "{} başarısız:\n{}", p.display(), String::from_utf8_lossy(&out.stderr));
+        assert_eq!(String::from_utf8_lossy(&out.stdout), expected, "{}", p.display());
+    }
+    for p in al_files("tests/panik") {
+        let c = alang().arg("run").arg(&p).output().unwrap();
+        let i = alang().arg("interp").arg(&p).output().unwrap();
+        assert_eq!(i.status.code(), Some(101), "{}", p.display());
+        assert_eq!(i.stdout, c.stdout, "{}", p.display());
+        assert_eq!(i.stderr, c.stderr, "{}", p.display());
+    }
+}
+
 /// Tüm örnekler AddressSanitizer + UndefinedBehaviorSanitizer altında temiz çalışmalı.
 #[test]
 fn bellek_hatasi_yok() {

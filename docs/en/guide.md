@@ -32,6 +32,8 @@ For complete details, see the [Language Reference](reference.md).
 
 ## 1. Installation and your first program
 
+> To try alang without installing anything, open the [playground](https://ahmetozcan9211.github.io/alang/en/playground.html): alang runs right in your browser. The **▶ Run** link next to the runnable examples in this guide also opens the example in the playground.
+
 The alang compiler is written in Rust and translates your programs to C. You need:
 
 - [Rust](https://rustup.rs) (to build the compiler)
@@ -1401,6 +1403,7 @@ alang run file.al [args...]    # compile and run
 alang build file.al -o prog    # produce an executable
 alang check file.al            # only check for errors (fast)
 alang emit-c file.al           # show the generated C code
+alang interp file.al [args...] # run with the interpreter, no C compiler needed
 alang lsp                      # language server (for editors)
 alang version
 ```
@@ -1430,6 +1433,12 @@ Each error shows the file name, line and column, the source line, and a caret po
 - An **alang: Run file** command (Cmd/Ctrl+F5).
 
 The extension looks for the compiler in the `alang.serverPath` setting first, then in the workspace's `target/release/alang`, and finally on `PATH`. In other editors that support LSP (Neovim, Helix, Zed...), just configure `alang lsp` as the server command.
+
+### The interpreter and the playground
+
+`alang interp` interprets the program directly instead of translating it to C, so it needs no C compiler. Its output, panic messages and exit code are identical to `alang run` (the tests check this for every example), but it is slower than a compiled program. It is handy for quick experiments and for machines without a C compiler.
+
+The same interpreter, compiled to WebAssembly, powers the [playground](https://ahmetozcan9211.github.io/alang/en/playground.html): errors show up as you type, and the program runs in your browser without being sent to any server. In the playground `import` and command-line arguments are unavailable, file operations happen in memory only, and very deep recursion (beyond roughly 1000 levels) may hit the browser's stack limit. **Share** puts the code into a link, and **Show C code** displays the C code the compiler generates.
 
 ### Environment variables
 

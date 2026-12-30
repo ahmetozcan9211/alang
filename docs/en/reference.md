@@ -322,6 +322,7 @@ alang run <file.al> [args...]    compile and run
 alang build <file.al> [-o out]   produce an executable
 alang check <file.al>            check only
 alang emit-c <file.al>           print the generated C code
+alang interp <file.al> [args...] run with the interpreter, no C compiler (same output as `run`)
 alang lsp                        language server (LSP over stdin/stdout): diagnostics, hover, go to definition, symbols, completion
 alang version
 ```

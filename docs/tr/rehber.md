@@ -30,6 +30,8 @@ Dilin tüm ayrıntılarına bakmak isterseniz [Dil Başvuru Kılavuzu](referans.
 
 ## 1. Kurulum ve ilk program
 
+> Hiçbir şey kurmadan denemek isterseniz [playground](https://ahmetozcan9211.github.io/alang/tr/playground.html) sayfasını açın: alang doğrudan tarayıcıda çalışır. Bu rehberdeki çalıştırılabilir örneklerin yanındaki **▶ Çalıştır** bağlantısı da örneği playground'da açar.
+
 alang derleyicisi Rust ile yazılmıştır ve programlarınızı C'ye çevirir. Gerekenler:
 
 - [Rust](https://rustup.rs) (derleyiciyi derlemek için)
@@ -1395,6 +1397,7 @@ alang run dosya.al [argümanlar...]   # derle ve çalıştır
 alang build dosya.al -o program      # çalıştırılabilir dosya üret
 alang check dosya.al                 # yalnızca hataları denetle (hızlı)
 alang emit-c dosya.al                # üretilen C kodunu göster
+alang interp dosya.al [argümanlar...] # C derleyicisi olmadan yorumlayıcıyla çalıştır
 alang lsp                            # dil sunucusu (editörler için)
 alang version
 ```
@@ -1422,6 +1425,12 @@ Her hata dosya adını, satır ve sütun numarasını, ilgili kaynak satırını
 - **alang: Dosyayı çalıştır** komutu (Cmd/Ctrl+F5).
 
 Eklenti derleyiciyi önce `alang.serverPath` ayarında, sonra çalışma alanındaki `target/release/alang` dosyasında, en son `PATH`'te arar. Neovim, Helix, Zed gibi LSP destekleyen diğer editörlerde komut olarak `alang lsp` vermeniz yeterlidir.
+
+### Yorumlayıcı ve playground
+
+`alang interp`, programı C'ye çevirmek yerine doğrudan yorumlar; bu yüzden C derleyicisi gerektirmez. Çıktısı, panik mesajları ve çıkış kodu `alang run` ile birebir aynıdır (testler bunu her örnek için denetler), ancak derlenmiş programdan daha yavaştır. Hızlı denemeler ve C derleyicisi olmayan ortamlar için uygundur.
+
+Aynı yorumlayıcı WebAssembly'ye derlenerek [playground](https://ahmetozcan9211.github.io/alang/tr/playground.html) sayfasında çalışır: kodu yazdığınız anda hatalar gösterilir, program tarayıcınızda çalışır ve hiçbir sunucuya gönderilmez. Playground'da `import` ve komut satırı argümanları kullanılamaz; dosya işlemleri yalnızca bellekte yapılır; çok derin özyineleme (yaklaşık 1000 seviyenin üstü) tarayıcının yığın sınırına takılabilir. **Paylaş** düğmesi kodu bağlantının içine yerleştirir, **C kodunu göster** ise derleyicinin ürettiği C kodunu gösterir.
 
 ### Ortam değişkenleri
 

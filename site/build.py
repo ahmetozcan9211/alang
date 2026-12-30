@@ -14,6 +14,9 @@ altında hem de doğrudan dosya sisteminden (file://) çalışır.
 import html
 import os
 import re
+import zlib
+import base64
+import json
 import shutil
 import sys
 
@@ -59,7 +62,7 @@ def read(path):
 # ---------------------------------------------------------------------------
 
 AL_KEYWORDS = {
-    "fn", "let", "var", "const", "struct", "enum", "impl", "import", "return",
+    "fn", "let", "var", "const", "struct", "enum", "impl", "trait", "import", "return",
     "if", "else", "while", "for", "in", "break", "continue", "match", "inout",
 }
 AL_CONSTS = {"true", "false", "self"}
@@ -368,11 +371,33 @@ class Md:
         label = {"alang": "alang", "sh": "shell", "text": ""}.get(lang, lang)
         copy = "Kopyala" if self.lang == "tr" else "Copy"
         head = f'<span class="lang">{esc(label)}</span>' if label else ""
+        run = ""
+        if lang == "alang" and runnable(code):
+            title = "Playground'da çalıştır" if self.lang == "tr" else "Run in the playground"
+            word = "Çalıştır" if self.lang == "tr" else "Run"
+            run = f'<a class="run" href="{PG_LINK}#kod={share_code(code)}" title="{title}">▶ {word}</a>'
         return (
             f'<div class="code" data-lang="{esc_attr(lang)}">'
-            f'<div class="code-head">{head}<button class="copy" type="button">{copy}</button></div>'
+            f'<div class="code-head">{head}{run}<button class="copy" type="button">{copy}</button></div>'
             f"<pre><code>{highlight(code, lang)}</code></pre></div>"
         )
+
+
+# Kod bloklarındaki "Çalıştır" bağlantıları: Site.write bu yer tutucuyu sayfanın
+# dilindeki playground sayfasının göreli yoluyla değiştirir.
+PG_LINK = "__ALANG_PLAYGROUND__"
+
+
+def runnable(code):
+    """Playground'da çalıştırılabilir mi? (main var, import yok)"""
+    return re.search(r"^fn main\(", code, re.M) is not None and "import " not in code
+
+
+def share_code(code):
+    """Playground'daki "Paylaş" ile aynı biçim: ham deflate + base64url."""
+    c = zlib.compressobj(9, zlib.DEFLATED, -15)
+    raw = c.compress(code.encode("utf-8")) + c.flush()
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
 
 
 def split_sections(src, level):
@@ -429,6 +454,7 @@ T = {
         "nav_guide": "Rehber",
         "nav_ref": "Başvuru",
         "nav_examples": "Örnekler",
+        "nav_playground": "Playground",
         "guide_dir": "rehber",
         "guide_md": "rehber.md",
         "ref_file": "referans.html",
@@ -464,6 +490,7 @@ T = {
         "nav_guide": "Guide",
         "nav_ref": "Reference",
         "nav_examples": "Examples",
+        "nav_playground": "Playground",
         "guide_dir": "guide",
         "guide_md": "guide.md",
         "ref_file": "reference.html",
@@ -514,6 +541,7 @@ LANDING = {
         "title": "alang: Rust kadar güvenli, çok daha sade",
         "lead": "alang, C'ye derlenen statik tipli bir sistem programlama dilidir. Bellek güvenliğini çöp toplayıcı kullanmadan, <strong>değer semantiği</strong> ile sağlar. Lifetime yazmazsınız, borrow checker ile boğuşmazsınız.",
         "cta2": "Başvuru kılavuzu",
+        "cta_try": "Tarayıcıda dene",
         "features_title": "Neden alang?",
         "features": [
             ("Bellek güvenli", "Sarkan referans, use-after-free ve veri yarışı oluşamaz. Referanslar yalnızca <code>inout</code> ile ve yalnızca çağrı süresince vardır."),
@@ -579,6 +607,7 @@ fn main() {
         "title": "alang: as safe as Rust, far simpler",
         "lead": "alang is a statically typed systems programming language that compiles to C. It achieves memory safety without a garbage collector, through <strong>value semantics</strong>. No lifetimes to write, no borrow checker to fight.",
         "cta2": "Language reference",
+        "cta_try": "Try it in the browser",
         "features_title": "Why alang?",
         "features": [
             ("Memory safe", "No dangling references, no use-after-free, no data races. References exist only through <code>inout</code>, and only for the duration of a call."),
@@ -642,6 +671,155 @@ fn main() {
     },
 }
 
+PLAYGROUND = {
+    "tr": {
+        "intro": "alang kodunu tarayıcınızda yazın ve çalıştırın. Hiçbir şey kurmanıza gerek yok: derleyici WebAssembly olarak sayfada çalışır ve programı bir yorumlayıcıyla yürütür.",
+        "run": "Çalıştır",
+        "run_key": "Ctrl ↵",
+        "stop": "Durdur",
+        "examples": "Örnekler",
+        "show_c": "C kodunu göster",
+        "share": "Paylaş",
+        "editor": "alang kaynak kodu",
+        "input": "Girdi (stdin)",
+        "input_ph": "read_line() bu metni satır satır okur",
+        "welcome_title": "Hoş geldiniz",
+        "welcome": """// alang playground'a hoş geldiniz!
+// Kodu değiştirin ve Çalıştır'a basın (Ctrl/Cmd + Enter).
+
+enum Sekil {
+    Daire(float),
+    Dikdortgen(float, float),
+}
+
+fn alan(s: Sekil) -> float {
+    match s {
+        Daire(r) => return 3.14159 * r * r,
+        Dikdortgen(g, y) => return g * y,
+    }
+}
+
+fn main() {
+    let sekiller = [Daire(1.0), Dikdortgen(2.0, 3.0), Daire(0.5)];
+    for s in sekiller {
+        print("{s}: {alan(s)}");
+    }
+
+    // kapanışlar ve dizi metotları
+    let buyukler = sekiller.filter(fn(s) => alan(s) > 1.0);
+    print("alanı 1'den büyük olanlar: {buyukler}");
+
+    // değer semantiği: kopya bağımsızdır
+    var a = [1, 2, 3];
+    let b = a;
+    a.push(4);
+    print("{a} {b}");
+}
+""",
+        "notes": [
+            "Programlar tarayıcınızda çalışır; kodunuz hiçbir sunucuya gönderilmez. Yazdığınız kod bu tarayıcıda saklanır.",
+            "Çıktı yerel derleyicininkiyle birebir aynıdır. Yalnızca tek dosya vardır (<code>import</code> yok); <code>read_file</code>/<code>write_file</code> bellekteki dosyalarla çalışır.",
+            "Tarayıcının yığını sınırlı olduğu için özyineleme yaklaşık 1000 seviyeyle sınırlıdır; yerel derleyicide bu sınır çok daha yüksektir.",
+            "Bilgisayarınızda çalıştırmak için: <code>alang run main.al</code> ya da C derleyicisi olmadan <code>alang interp main.al</code>.",
+        ],
+        "strings": {
+            "output": "Çıktı",
+            "running": "Çalışıyor…",
+            "running_long": "Hâlâ çalışıyor… (durdurmak için Durdur)",
+            "done": "Bitti",
+            "panicked": "Panik",
+            "compile_failed": "Derleme hatası",
+            "stopped": "Durduruldu.",
+            "stopped_limit": "Durduruldu",
+            "limit": "adım sınırı aşıldı (sonsuz döngü olabilir)",
+            "overflow": "yığın taşması: özyineleme çok derin (tarayıcıda en fazla yaklaşık 1000 seviye)",
+            "crashed": "yorumlayıcı beklenmedik biçimde durdu:",
+            "truncated": "(çıktı çok uzun; kısaltıldı)",
+            "no_output": "(çıktı yok)",
+            "exit_code": "{n} çıkış koduyla bitti",
+            "link_copied": "Bağlantı kopyalandı",
+            "c_title": "Üretilen C kodu",
+            "c_note": "Yerel derleyicinin üreteceği C kodu",
+            "line": "satır",
+            "ready_hint": "Hazır · Ctrl/Cmd + Enter ile çalıştırın",
+            "load_error": "Derleyici yüklenemedi:",
+        },
+    },
+    "en": {
+        "intro": "Write and run alang code in your browser. Nothing to install: the compiler runs in the page as WebAssembly and executes your program with an interpreter.",
+        "run": "Run",
+        "run_key": "Ctrl ↵",
+        "stop": "Stop",
+        "examples": "Examples",
+        "show_c": "Show C code",
+        "share": "Share",
+        "editor": "alang source code",
+        "input": "Input (stdin)",
+        "input_ph": "read_line() reads this text line by line",
+        "welcome_title": "Welcome",
+        "welcome": """// Welcome to the alang playground!
+// Edit the code and press Run (Ctrl/Cmd + Enter).
+
+enum Shape {
+    Circle(float),
+    Rect(float, float),
+}
+
+fn area(s: Shape) -> float {
+    match s {
+        Circle(r) => return 3.14159 * r * r,
+        Rect(w, h) => return w * h,
+    }
+}
+
+fn main() {
+    let shapes = [Circle(1.0), Rect(2.0, 3.0), Circle(0.5)];
+    for s in shapes {
+        print("{s}: {area(s)}");
+    }
+
+    // closures and array methods
+    let big = shapes.filter(fn(s) => area(s) > 1.0);
+    print("area greater than 1: {big}");
+
+    // value semantics: a copy is independent
+    var a = [1, 2, 3];
+    let b = a;
+    a.push(4);
+    print("{a} {b}");
+}
+""",
+        "notes": [
+            "Programs run in your browser; your code is never sent to a server. What you write is saved in this browser.",
+            "The output is identical to the native compiler's. There is a single file (no <code>import</code>); <code>read_file</code>/<code>write_file</code> work with in-memory files.",
+            "Because the browser's stack is limited, recursion is limited to about 1000 levels; the native compiler allows far deeper recursion.",
+            "To run it on your machine: <code>alang run main.al</code>, or without a C compiler, <code>alang interp main.al</code>.",
+        ],
+        "strings": {
+            "output": "Output",
+            "running": "Running…",
+            "running_long": "Still running… (press Stop to stop it)",
+            "done": "Done",
+            "panicked": "Panic",
+            "compile_failed": "Compile error",
+            "stopped": "Stopped.",
+            "stopped_limit": "Stopped",
+            "limit": "step limit exceeded (possibly an infinite loop)",
+            "overflow": "stack overflow: recursion too deep (about 1000 levels at most in the browser)",
+            "crashed": "the interpreter stopped unexpectedly:",
+            "truncated": "(output too long; truncated)",
+            "no_output": "(no output)",
+            "exit_code": "exited with code {n}",
+            "link_copied": "Link copied",
+            "c_title": "Generated C code",
+            "c_note": "The C code the native compiler would produce",
+            "line": "line",
+            "ready_hint": "Ready · press Ctrl/Cmd + Enter to run",
+            "load_error": "Could not load the compiler:",
+        },
+    },
+}
+
 LOGO_SVG = (
     '<svg class="logo-mark" viewBox="0 0 32 32" aria-hidden="true">'
     '<rect width="32" height="32" rx="8" fill="var(--accent)"/>'
@@ -679,6 +857,9 @@ class Site:
         return r + ("#" + frag if frag else "")
 
     def write(self, path, content):
+        if PG_LINK in content:
+            lang = "en" if path.startswith("en/") else "tr"
+            content = content.replace(PG_LINK, self.rel(path, f"{lang}/playground.html"))
         full = os.path.join(self.out, path)
         os.makedirs(os.path.dirname(full), exist_ok=True)
         with open(full, "w", encoding="utf-8") as f:
@@ -695,6 +876,7 @@ class Site:
             ("guide", f"{lang}/{t['guide_dir']}/index.html", t["nav_guide"]),
             ("ref", f"{lang}/{t['ref_file']}", t["nav_ref"]),
             ("examples", f"{lang}/{t['examples_file']}", t["nav_examples"]),
+            ("playground", f"{lang}/playground.html", t["nav_playground"]),
         ]
         cur_attr = ' aria-current="page"'
         nav_html = "".join(
@@ -806,6 +988,7 @@ class Site:
     <p class="lead">{L['lead']}</p>
     <div class="cta">
       <a class="btn primary" href="{r(guide)}">{t['start']}</a>
+      <a class="btn" href="{r(f"{lang}/playground.html")}">{L['cta_try']}</a>
       <a class="btn" href="{r(ref)}">{L['cta2']}</a>
     </div>
   </div>
@@ -1061,6 +1244,57 @@ class Site:
             self.layout(path, lang, f"{t['ex_title']} · alang", body_html, active="examples", alt_path=alt, sidebar=sidebar),
         )
 
+    def playground(self, lang):
+        t, P = T[lang], PLAYGROUND[lang]
+        path = f"{lang}/playground.html"
+        r = lambda p: self.rel(path, p)
+        examples = [{"title": P["welcome_title"], "src": P["welcome"]}]
+        for name, tr_title, en_title, _, _ in EXAMPLES:
+            src = read(os.path.join(ROOT, "examples", name + ".al"))
+            if runnable(src):
+                examples.append({"title": tr_title if lang == "tr" else en_title, "src": src})
+        js = lambda v: json.dumps(v, ensure_ascii=False).replace("</", "<\\/")
+        notes = "".join(f"<li>{n}</li>" for n in P["notes"])
+        body = f"""<div class="pg" data-worker="{r('assets/playground-worker.js')}">
+<div class="pg-head">
+  <h1>Playground</h1>
+  <p>{P['intro']}</p>
+</div>
+<div class="pg-bar">
+  <button class="btn primary" type="button" data-act="run">▶ {P['run']} <kbd>{P['run_key']}</kbd></button>
+  <button class="btn" type="button" data-act="stop" hidden>■ {P['stop']}</button>
+  <select class="pg-examples" aria-label="{P['examples']}"><option value="">{P['examples']}…</option></select>
+  <span class="pg-spacer"></span>
+  <button class="btn ghost" type="button" data-act="c">{P['show_c']}</button>
+  <button class="btn ghost" type="button" data-act="share">{P['share']}</button>
+</div>
+<div class="pg-grid">
+  <div class="pg-editor">
+    <div class="code">
+      <div class="code-head"><span class="lang">main.al</span></div>
+      <div class="ed"><div class="gutter" aria-hidden="true"></div><div class="area"><div class="marks" aria-hidden="true"></div><pre aria-hidden="true"><code></code></pre><textarea spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="{P['editor']}"></textarea></div></div>
+    </div>
+    <div class="pg-diags" hidden></div>
+  </div>
+  <div class="pg-right">
+    <div class="code pg-out" data-lang="text">
+      <div class="code-head"><span class="lang pg-out-title">{P['strings']['output']}</span><span class="pg-status" aria-live="polite"></span></div>
+      <pre></pre>
+    </div>
+    <details class="pg-input"><summary>{P['input']}</summary><textarea spellcheck="false" placeholder="{P['input_ph']}" aria-label="{P['input']}"></textarea></details>
+  </div>
+</div>
+<ul class="pg-notes">{notes}</ul>
+</div>
+<script type="application/json" id="pg-strings">{js(P['strings'])}</script>
+<script type="application/json" id="pg-examples">{js(examples)}</script>
+<script src="{r('assets/playground.js')}"></script>"""
+        alt = f"{t['other']}/playground.html"
+        self.write(
+            path,
+            self.layout(path, lang, f"Playground · alang", body, active="playground", alt_path=alt, desc=P["intro"], wide=True),
+        )
+
     def not_found(self):
         # 404 sayfası herhangi bir derinlikte sunulabildiği için kök göreli değil,
         # JS ile site kökünü bulur; burada basitçe iki dilli tutulur.
@@ -1086,6 +1320,11 @@ class Site:
         os.makedirs(dst, exist_ok=True)
         for f in os.listdir(os.path.join(SITE, "assets")):
             shutil.copy(os.path.join(SITE, "assets", f), dst)
+        wasm = os.environ.get("ALANG_WASM") or os.path.join(ROOT, "target", "wasm32-unknown-unknown", "release", "alang.wasm")
+        if os.path.exists(wasm):
+            shutil.copy(wasm, os.path.join(dst, "alang.wasm"))
+        else:
+            print(f"uyarı: {wasm} yok; playground çalışmayacak (önce derleyin: cargo rustc --lib --release --target wasm32-unknown-unknown --crate-type cdylib)", file=sys.stderr)
         with open(os.path.join(self.out, ".nojekyll"), "w") as f:
             f.write("")
 
@@ -1114,6 +1353,7 @@ class Site:
             self.guide(lang)
             self.reference(lang)
             self.examples(lang)
+            self.playground(lang)
             self.landing(lang)
         self.not_found()
         self.assets()

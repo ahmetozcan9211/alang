@@ -68,6 +68,9 @@ Belgeler, örneklerle birlikte bir web sitesine dönüştürülür (`site/`). `m
 *The docs and examples are also published as a website (`site/`). On every push to `main`, GitHub Actions builds it and deploys it to GitHub Pages.*
 
 ```sh
+# playground için önce WebAssembly modülü / for the playground, first the WebAssembly module:
+rustup target add wasm32-unknown-unknown
+RUSTFLAGS="-C link-arg=-zstack-size=16777216" cargo rustc --lib --release --target wasm32-unknown-unknown --crate-type cdylib
 python3 site/build.py                          # site/_site/ altına üretir / builds into site/_site/
 python3 -m http.server -d site/_site 8000      # http://localhost:8000
 ```
@@ -98,6 +101,7 @@ cargo test                      # tüm testler / all tests
 - **Güvenlik / Safety:** taşma, sıfıra bölme ve sınır dışı erişim tanımsız davranış değil, panik üretir / overflow, division by zero and out-of-bounds access panic instead of being undefined behaviour
 - **Diğer / Also:** metin yerleştirme / string interpolation `"{x}"`, `for` döngüleri / loops, `import` ile modüller / modules, sabitler / constants, hash tabanlı / hash-based `Map<K, V>` ve / and `Set<T>`, dosya ve konsol G/Ç / file and console I/O
 - **Araçlar / Tooling:** birden fazla hatayı birlikte raporlayan Türkçe hata mesajları / multi-error reporting with precise locations, dil sunucusu / language server `alang lsp` (anlık hatalar, hover, tanıma git, tamamlama / live errors, hover, go to definition, completion), VS Code eklentisi / extension (`editors/vscode`)
+- **Playground:** tarayıcıda çalıştırma / run alang in the browser — [ahmetozcan9211.github.io/alang/tr/playground.html](https://ahmetozcan9211.github.io/alang/tr/playground.html) (WebAssembly'ye derlenmiş yorumlayıcı / an interpreter compiled to WebAssembly); aynı yorumlayıcı komut satırında / the same interpreter on the command line: `alang interp`
 
 ## Ana fikir / The core idea
 
@@ -119,6 +123,10 @@ src/
   checker.rs    tip denetimi, trait'ler, generic örnekleme / type checking, traits, generic instantiation
   codegen.rs    C kodu üretimi, sahiplik / C code generation, ownership
   lsp.rs        dil sunucusu / language server
+  interp.rs     yorumlayıcı (`alang interp`, playground) / interpreter
+  wasm.rs       playground için WebAssembly arayüzü / WebAssembly interface for the playground
+  lib.rs        kütüphane kökü / library root
+  main.rs       komut satırı / command line
   types.rs      tip ortamı / type environment
   prelude.al    standart prelude (alang ile yazılmış) / standard prelude (written in alang)
   runtime/      C çalışma zamanı / C runtime
@@ -134,6 +142,7 @@ site/           web sitesi üreticisi / website generator
 `cargo test` şunları doğrular / verifies:
 
 - her örnek beklenen çıktıyı verir / every example produces its expected output
+- yorumlayıcı derlenmiş programla aynı çıktıyı ve panikleri verir / the interpreter matches the compiled program's output and panics
 - hatalı programlar doğru mesajla reddedilir / invalid programs are rejected with the right message
 - çalışma zamanı hataları panik verir / runtime errors panic
 - AddressSanitizer + UBSan altında bellek hatası yoktur / no memory errors under AddressSanitizer + UBSan

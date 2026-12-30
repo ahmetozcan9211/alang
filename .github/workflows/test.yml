@@ -14,9 +14,15 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
       - name: Derle
         run: cargo build --release
       - name: Test
         run: cargo test --release
+      - name: WebAssembly modülü derleniyor mu
+        env:
+          RUSTFLAGS: "-C link-arg=-zstack-size=16777216"
+        run: cargo rustc --lib --release --target wasm32-unknown-unknown --crate-type cdylib
       - name: Site üretilebiliyor mu
         run: python3 site/build.py -o /tmp/alang-site

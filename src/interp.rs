@@ -1,0 +1,1317 @@
+//! Yorumlayıcı: tip denetiminden geçmiş programı C'ye çevirmeden doğrudan çalıştırır.
+//!
+//! Tarayıcıdaki playground (WebAssembly) ve `alang interp` komutu bunu kullanır.
+//! Davranış C çalışma zamanıyla birebir aynıdır: aynı çıktı biçimi, aynı panik
+//! mesajları, aynı hash değerleri. Değerler referans sayımlıdır ve değiştirilirken
+//! kopyalanır (copy-on-write); `inout` parametreleri "al, çağır, geri yaz" ile
+//! uygulanır. Dışlayıcılık kuralı sayesinde bu, referansla geçirmeyle aynı sonucu verir.
+
+use crate::ast::*;
+use crate::checker::Checked;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+// ---------------------------------------------------------------- değerler
+
+#[derive(Clone)]
+pub enum V<'a> {
+    Void,
+    Int(i64),
+    Float(f64),
+    Bool(bool),
+    Str(Rc<[u8]>),
+    Arr(Rc<Vec<V<'a>>>),
+    /// Struct: alanlar tanım sırasıyla.
+    Rec(Rc<Vec<V<'a>>>),
+    Enum(u32, Rc<Vec<V<'a>>>),
+    Fn(Rc<FnV<'a>>),
+}
+
+pub enum FnV<'a> {
+    Named(&'a str),
+    Lam(&'a Lambda, Vec<V<'a>>),
+}
+
+fn s(b: &[u8]) -> V<'static> {
+    V::Str(Rc::from(b))
+}
+
+impl<'a> V<'a> {
+    fn int(&self) -> i64 {
+        match self {
+            V::Int(n) => *n,
+            _ => unreachable!("int bekleniyordu"),
+        }
+    }
+    fn float(&self) -> f64 {
+        match self {
+            V::Float(f) => *f,
+            V::Int(n) => *n as f64,
+            _ => unreachable!("float bekleniyordu"),
+        }
+    }
+    fn bool(&self) -> bool {
+        match self {
+            V::Bool(b) => *b,
+            _ => unreachable!("bool bekleniyordu"),
+        }
+    }
+    fn bytes(&self) -> &[u8] {
+        match self {
+            V::Str(b) => b,
+            _ => unreachable!("str bekleniyordu"),
+        }
+    }
+    fn arr(&self) -> &[V<'a>] {
+        match self {
+            V::Arr(a) => a,
+            _ => unreachable!("dizi bekleniyordu"),
+        }
+    }
+    fn arr_mut(&mut self) -> &mut Vec<V<'a>> {
+        match self {
+            V::Arr(a) => Rc::make_mut(a),
+            _ => unreachable!("dizi bekleniyordu"),
+        }
+    }
+}
+
+fn eq(a: &V, b: &V) -> bool {
+    match (a, b) {
+        (V::Void, V::Void) => true,
+        (V::Int(x), V::Int(y)) => x == y,
+        (V::Float(x), V::Float(y)) => x == y,
+        (V::Bool(x), V::Bool(y)) => x == y,
+        (V::Str(x), V::Str(y)) => x == y,
+        (V::Arr(x), V::Arr(y)) | (V::Rec(x), V::Rec(y)) => {
+            Rc::ptr_eq(x, y) || (x.len() == y.len() && x.iter().zip(y.iter()).all(|(p, q)| eq(p, q)))
+        }
+        (V::Enum(t1, x), V::Enum(t2, y)) => t1 == t2 && x.iter().zip(y.iter()).all(|(p, q)| eq(p, q)),
+        (V::Fn(x), V::Fn(y)) => Rc::ptr_eq(x, y),
+        _ => false,
+    }
+}
+
+// ---------------------------------------------------------------- C ile aynı biçimlendirme ve hash
+
+/// C'deki `%.*g` biçimi.
+fn fmt_g(v: f64, p: usize) -> String {
+    let e = format!("{:.*e}", p - 1, v);
+    let (mant, exp) = e.split_once('e').unwrap();
+    let x: i32 = exp.parse().unwrap();
+    if x < -4 || x >= p as i32 {
+        let mut m = mant.to_string();
+        if m.contains('.') {
+            m = m.trim_end_matches('0').trim_end_matches('.').to_string();
+        }
+        format!("{}e{}{:02}", m, if x < 0 { '-' } else { '+' }, x.abs())
+    } else {
+        let dec = (p as i32 - 1 - x).max(0) as usize;
+        let mut f = format!("{:.*}", dec, v);
+        if f.contains('.') {
+            f = f.trim_end_matches('0').trim_end_matches('.').to_string();
+        }
+        f
+    }
+}
+
+/// C çalışma zamanındaki `al_str_f` ile aynı.
+pub fn fmt_float(v: f64) -> String {
+    if v.is_nan() {
+        return "nan".into();
+    }
+    if v.is_infinite() {
+        return if v > 0.0 { "inf".into() } else { "-inf".into() };
+    }
+    let mut p = 1;
+    let mut t = fmt_g(v, 1);
+    while p <= 17 {
+        t = fmt_g(v, p);
+        if t.parse::<f64>().ok() == Some(v) {
+            break;
+        }
+        p += 1;
+    }
+    let p = p.min(17);
+    if let Some(i) = t.find('e') {
+        let x: i32 = t[i + 1..].parse().unwrap_or(0);
+        if (0..16).contains(&x) {
+            t = fmt_g(v, p.max(x as usize + 1));
+        }
+    }
+    if !t.contains(['.', 'e', 'n']) {
+        t.push_str(".0");
+    }
+    t
+}
+
+fn mix(mut h: u64) -> u64 {
+    h ^= h >> 33;
+    h = h.wrapping_mul(0xff51afd7ed558ccd);
+    h ^= h >> 33;
+    h = h.wrapping_mul(0xc4ceb9fe1a85ec53);
+    h ^= h >> 33;
+    h
+}
+
+fn comb(a: u64, b: u64) -> u64 {
+    mix(a.wrapping_mul(31).wrapping_add(b).wrapping_add(0x9e3779b97f4a7c15))
+}
+
+fn hash_bytes(b: &[u8]) -> u64 {
+    let mut h: u64 = 1469598103934665603;
+    for &c in b {
+        h ^= c as u64;
+        h = h.wrapping_mul(1099511628211);
+    }
+    mix(h)
+}
+
+fn repr_str(b: &[u8], out: &mut Vec<u8>) {
+    out.push(b'"');
+    for &c in b {
+        match c {
+            b'"' => out.extend_from_slice(b"\\\""),
+            b'\\' => out.extend_from_slice(b"\\\\"),
+            b'\n' => out.extend_from_slice(b"\\n"),
+            b'\t' => out.extend_from_slice(b"\\t"),
+            b'\r' => out.extend_from_slice(b"\\r"),
+            c => out.push(c),
+        }
+    }
+    out.push(b'"');
+}
+
+fn is_c_space(c: u8) -> bool {
+    matches!(c, b' ' | b'\t' | b'\n' | b'\x0b' | b'\x0c' | b'\r')
+}
+
+// ---------------------------------------------------------------- dış dünya
+
+/// Yorumlayıcının dış dünyayla bağlantısı (konsol, dosyalar, saat).
+pub trait Host {
+    fn write(&mut self, b: &[u8]);
+    fn read_line(&mut self) -> Option<Vec<u8>>;
+    fn read_file(&mut self, path: &[u8]) -> Result<Vec<u8>, String>;
+    fn write_file(&mut self, path: &[u8], data: &[u8]) -> Result<(), String>;
+    fn args(&self) -> Vec<Vec<u8>>;
+    fn clock_ms(&mut self) -> i64;
+    fn seed(&mut self) -> u64;
+}
+
+/// Programın bitiş nedeni.
+pub enum Stop<'a> {
+    Panic(Vec<u8>),
+    Exit(i64),
+    /// `?` işlecinin erken dönüşü (çağrı sınırında yakalanır).
+    Ret(V<'a>),
+    /// Adım sınırı aşıldı (playground'da sonsuz döngüye karşı).
+    Limit,
+}
+
+pub enum Outcome {
+    /// Program bitti; çıkış kodu.
+    Exit(i64),
+    /// Panik: mesaj (çıkış kodu 101).
+    Panic(String),
+    Limit,
+}
+
+type R<'a, T> = Result<T, Stop<'a>>;
+
+fn panic<'a, T>(msg: impl Into<Vec<u8>>) -> R<'a, T> {
+    Err(Stop::Panic(msg.into()))
+}
+
+enum Flow<'a> {
+    Normal,
+    Break,
+    Continue,
+    Return(V<'a>),
+}
+
+/// Atanabilir bir yerin yolu: kök değişken ve alan/indeks adımları.
+enum Step {
+    Field(usize),
+    Index(i64),
+}
+
+struct Env<'a> {
+    vars: Vec<(&'a str, V<'a>)>,
+}
+
+impl<'a> Env<'a> {
+    fn get(&self, n: &str) -> &V<'a> {
+        &self.vars.iter().rev().find(|(k, _)| *k == n).expect("tanımsız değişken").1
+    }
+    fn get_mut(&mut self, n: &str) -> &mut V<'a> {
+        &mut self.vars.iter_mut().rev().find(|(k, _)| *k == n).expect("tanımsız değişken").1
+    }
+    fn set(&mut self, n: &'a str, v: V<'a>) {
+        // ad gölgelenemez; aynı ad ancak kardeş bir blokta yeniden tanımlanabilir (o zaman eski kayıt silinmiştir)
+        self.vars.push((n, v));
+    }
+}
+
+pub struct Interp<'a, H: Host> {
+    ch: &'a Checked,
+    host: &'a mut H,
+    fns: HashMap<&'a str, &'a FnDef>,
+    fields: HashMap<&'a str, HashMap<&'a str, usize>>,
+    consts: HashMap<&'a str, V<'a>>,
+    rng: u64,
+    steps: u64,
+    max_steps: u64,
+    depth: usize,
+    max_depth: usize,
+    none_tag: u32,
+    some_tag: u32,
+    ok_tag: u32,
+    err_tag: u32,
+}
+
+/// Programı çalıştırır. `max_steps`: deyim/çağrı sayısı sınırı; `max_depth`: çağrı derinliği sınırı.
+pub fn run<H: Host>(ch: &Checked, host: &mut H, max_steps: u64, max_depth: usize) -> Outcome {
+    let mut it = Interp {
+        ch,
+        host,
+        fns: ch.fns.iter().map(|f| (f.name.as_str(), f)).collect(),
+        fields: ch
+            .env
+            .structs
+            .iter()
+            .map(|(n, s)| (n.as_str(), s.fields.iter().enumerate().map(|(i, f)| (f.name.as_str(), i)).collect()))
+            .collect(),
+        consts: HashMap::new(),
+        rng: 0,
+        steps: 0,
+        max_steps,
+        depth: 0,
+        max_depth,
+        none_tag: ch.env.variant_index("Option", "None") as u32,
+        some_tag: ch.env.variant_index("Option", "Some") as u32,
+        ok_tag: ch.env.variant_index("Result", "Ok") as u32,
+        err_tag: ch.env.variant_index("Result", "Err") as u32,
+    };
+    for k in &ch.consts {
+        let v = const_val(&k.value);
+        it.consts.insert(k.name.as_str(), v);
+    }
+    match it.call("main", vec![]) {
+        Ok((V::Int(n), _)) => Outcome::Exit(n),
+        Ok(_) => Outcome::Exit(0),
+        Err(Stop::Exit(n)) => Outcome::Exit(n),
+        Err(Stop::Panic(m)) => Outcome::Panic(String::from_utf8_lossy(&m).into_owned()),
+        Err(Stop::Limit) => Outcome::Limit,
+        Err(Stop::Ret(_)) => Outcome::Exit(0),
+    }
+}
+
+fn const_val<'a>(e: &Expr) -> V<'a> {
+    match &e.kind {
+        ExprKind::Int(n) => V::Int(*n),
+        ExprKind::Float(f) => V::Float(*f),
+        ExprKind::Bool(b) => V::Bool(*b),
+        ExprKind::Str(t) => s(t.as_bytes()),
+        ExprKind::Unary(UnOp::Neg, x) => match const_val(x) {
+            V::Int(n) => V::Int(n.wrapping_neg()),
+            V::Float(f) => V::Float(-f),
+            v => v,
+        },
+        _ => V::Void,
+    }
+}
+
+impl<'a, H: Host> Interp<'a, H> {
+    fn tick(&mut self) -> R<'a, ()> {
+        self.steps += 1;
+        if self.steps > self.max_steps {
+            return Err(Stop::Limit);
+        }
+        Ok(())
+    }
+
+    // ---- çağrılar ----
+
+    /// Adlı fonksiyonu çağırır; dönüş değeri ve `inout` parametrelerin son değerleri.
+    fn call(&mut self, key: &str, args: Vec<V<'a>>) -> R<'a, (V<'a>, Vec<V<'a>>)> {
+        let f: &'a FnDef = self.fns.get(key).copied().unwrap_or_else(|| panic!("fonksiyon yok: {key}"));
+        self.tick()?;
+        self.depth += 1;
+        if self.depth > self.max_depth {
+            return panic("yığın taşması: özyineleme çok derin");
+        }
+        let mut env = Env { vars: Vec::with_capacity(f.params.len() + 4) };
+        for (p, a) in f.params.iter().zip(args) {
+            env.vars.push((p.name.as_str(), a));
+        }
+        let r = match self.block(&mut env, &f.body) {
+            Ok(Flow::Return(v)) => Ok(v),
+            Ok(_) => Ok(V::Void),
+            Err(Stop::Ret(v)) => Ok(v),
+            Err(e) => Err(e),
+        };
+        self.depth -= 1;
+        let v = r?;
+        let mut outs = vec![];
+        if f.params.iter().any(|p| p.inout) {
+            for (i, p) in f.params.iter().enumerate() {
+                if p.inout {
+                    outs.push(std::mem::replace(&mut env.vars[i].1, V::Void));
+                }
+            }
+        }
+        Ok((v, outs))
+    }
+
+    #[inline(never)]
+    fn call_value(&mut self, f: &V<'a>, args: Vec<V<'a>>) -> R<'a, V<'a>> {
+        let V::Fn(fv) = f else { unreachable!("fonksiyon değeri bekleniyordu") };
+        match &**fv {
+            FnV::Named(k) => Ok(self.call(k, args)?.0),
+            FnV::Lam(l, caps) => {
+                self.tick()?;
+                self.depth += 1;
+                if self.depth > self.max_depth {
+                    return panic("yığın taşması: özyineleme çok derin");
+                }
+                let mut env = Env { vars: Vec::with_capacity(caps.len() + args.len() + 4) };
+                for ((n, _), v) in l.captures.iter().zip(caps.iter()) {
+                    env.vars.push((n.as_str(), v.clone()));
+                }
+                for ((n, _, _), v) in l.params.iter().zip(args) {
+                    env.vars.push((n.as_str(), v));
+                }
+                let r = match self.block(&mut env, &l.body) {
+                    Ok(Flow::Return(v)) => Ok(v),
+                    Ok(_) => Ok(V::Void),
+                    Err(Stop::Ret(v)) => Ok(v),
+                    Err(e) => Err(e),
+                };
+                self.depth -= 1;
+                r
+            }
+        }
+    }
+
+    // ---- deyimler ----
+
+    fn block(&mut self, env: &mut Env<'a>, b: &'a [Stmt]) -> R<'a, Flow<'a>> {
+        let mark = env.vars.len();
+        for st in b {
+            let f = self.stmt(env, st);
+            match f {
+                Ok(Flow::Normal) => {}
+                other => {
+                    env.vars.truncate(mark);
+                    return other;
+                }
+            }
+        }
+        env.vars.truncate(mark);
+        Ok(Flow::Normal)
+    }
+
+    // Not: özyinelemeli yol üzerindeki fonksiyonlar (call, block, stmt, eval) küçük tutulur ve
+    // ağır kollar ayrı, içine katılmayan fonksiyonlara taşınır. Tarayıcıda WebAssembly çerçeveleri
+    // motorun sınırlı yığınında durur; çerçeveler küçüldükçe izin verilen özyineleme derinleşir.
+
+    fn stmt(&mut self, env: &mut Env<'a>, st: &'a Stmt) -> R<'a, Flow<'a>> {
+        self.tick()?;
+        match st {
+            Stmt::Let { name, value, .. } => {
+                let v = self.eval(env, value)?;
+                env.set(name, v);
+            }
+            Stmt::Expr(e) => {
+                self.eval(env, e)?;
+            }
+            Stmt::Return { value, .. } => {
+                let v = match value {
+                    Some(e) => self.eval(env, e)?,
+                    None => V::Void,
+                };
+                return Ok(Flow::Return(v));
+            }
+            Stmt::If { cond, then, els } => {
+                if self.eval(env, cond)?.bool() {
+                    return self.block(env, then);
+                } else if let Some(e) = els {
+                    return self.block(env, e);
+                }
+            }
+            Stmt::Break(_) => return Ok(Flow::Break),
+            Stmt::Continue(_) => return Ok(Flow::Continue),
+            Stmt::Assign { target, op, value, .. } => self.assign(env, target, *op, value)?,
+            Stmt::While { cond, body } => return self.while_loop(env, cond, body),
+            Stmt::ForRange { var, start, end, body, .. } => return self.for_range(env, var, start, end, body),
+            Stmt::ForEach { var, iter, body, .. } => return self.for_each(env, var, iter, body),
+            Stmt::Match { scrutinee, arms, .. } => return self.match_stmt(env, scrutinee, arms),
+        }
+        Ok(Flow::Normal)
+    }
+
+    #[inline(never)]
+    fn assign(&mut self, env: &mut Env<'a>, target: &'a Expr, op: Option<BinOp>, value: &'a Expr) -> R<'a, ()> {
+        let v = self.eval(env, value)?;
+        let path = self.path(env, target)?;
+        match op {
+            None => *self.place(env, target, &path)? = v,
+            Some(op) => {
+                let cur = std::mem::replace(self.place(env, target, &path)?, V::Void);
+                let nv = self.binop(op, &target.ty, cur, v)?;
+                *self.place(env, target, &path)? = nv;
+            }
+        }
+        Ok(())
+    }
+
+    #[inline(never)]
+    fn while_loop(&mut self, env: &mut Env<'a>, cond: &'a Expr, body: &'a [Stmt]) -> R<'a, Flow<'a>> {
+        loop {
+            if !self.eval(env, cond)?.bool() {
+                break;
+            }
+            match self.block(env, body)? {
+                Flow::Break => break,
+                Flow::Return(v) => return Ok(Flow::Return(v)),
+                _ => {}
+            }
+        }
+        Ok(Flow::Normal)
+    }
+
+    #[inline(never)]
+    fn for_range(&mut self, env: &mut Env<'a>, var: &'a str, start: &'a Expr, end: &'a Expr, body: &'a [Stmt]) -> R<'a, Flow<'a>> {
+        let a = self.eval(env, start)?.int();
+        let b = self.eval(env, end)?.int();
+        let mut i = a;
+        while i < b {
+            let mark = env.vars.len();
+            env.set(var, V::Int(i));
+            let f = self.block(env, body);
+            env.vars.truncate(mark);
+            match f? {
+                Flow::Break => break,
+                Flow::Return(v) => return Ok(Flow::Return(v)),
+                _ => {}
+            }
+            i += 1;
+        }
+        Ok(Flow::Normal)
+    }
+
+    #[inline(never)]
+    fn for_each(&mut self, env: &mut Env<'a>, var: &'a str, iter: &'a Expr, body: &'a [Stmt]) -> R<'a, Flow<'a>> {
+        let it = self.eval(env, iter)?;
+        let n = it.arr().len();
+        for k in 0..n {
+            let mark = env.vars.len();
+            env.set(var, it.arr()[k].clone());
+            let f = self.block(env, body);
+            env.vars.truncate(mark);
+            match f? {
+                Flow::Break => break,
+                Flow::Return(v) => return Ok(Flow::Return(v)),
+                _ => {}
+            }
+        }
+        Ok(Flow::Normal)
+    }
+
+    #[inline(never)]
+    fn match_stmt(&mut self, env: &mut Env<'a>, scrutinee: &'a Expr, arms: &'a [Arm]) -> R<'a, Flow<'a>> {
+        let v = self.eval(env, scrutinee)?;
+        for arm in arms {
+            if arm.pats.iter().any(|p| pat_match(p, &v)) {
+                let mark = env.vars.len();
+                if arm.pats.len() == 1 {
+                    pat_bind(&arm.pats[0], &v, env);
+                }
+                let f = self.block(env, &arm.body);
+                env.vars.truncate(mark);
+                return f;
+            }
+        }
+        Ok(Flow::Normal)
+    }
+
+    // ---- yerler (atama ve inout) ----
+
+    /// Yerin yolunu hesaplar. İndeks ifadeleri C koduyla aynı sırada (dıştan içe) değerlendirilir.
+    #[inline(never)]
+    fn path(&mut self, env: &mut Env<'a>, e: &'a Expr) -> R<'a, Vec<Step>> {
+        let mut steps = vec![];
+        let mut cur = e;
+        loop {
+            match &cur.kind {
+                ExprKind::Var(_) => break,
+                ExprKind::Field(b, f) => {
+                    let Type::Named(sn, _) = &b.ty else { unreachable!() };
+                    steps.push(Step::Field(self.fields[sn.as_str()][f.as_str()]));
+                    cur = b;
+                }
+                ExprKind::Index(b, i) => {
+                    let iv = self.eval(env, i)?.int();
+                    steps.push(Step::Index(iv));
+                    cur = b;
+                }
+                _ => unreachable!("atanabilir olmayan yer"),
+            }
+        }
+        steps.reverse();
+        Ok(steps)
+    }
+
+    fn place<'e>(&self, env: &'e mut Env<'a>, e: &'a Expr, path: &[Step]) -> R<'a, &'e mut V<'a>> {
+        let mut root = e;
+        while let ExprKind::Field(b, _) | ExprKind::Index(b, _) = &root.kind {
+            root = b;
+        }
+        let ExprKind::Var(n) = &root.kind else { unreachable!() };
+        let mut v = env.get_mut(n);
+        for st in path {
+            v = match (st, v) {
+                (Step::Field(i), V::Rec(r)) => &mut Rc::make_mut(r)[*i],
+                (Step::Index(i), V::Arr(a)) => {
+                    let n = a.len() as i64;
+                    if *i < 0 || *i >= n {
+                        return panic(format!("indeks sınır dışı: indeks {}, uzunluk {}", i, n));
+                    }
+                    &mut Rc::make_mut(a)[*i as usize]
+                }
+                _ => unreachable!("geçersiz yer"),
+            };
+        }
+        Ok(v)
+    }
+
+    // ---- ifadeler ----
+
+    fn eval(&mut self, env: &mut Env<'a>, e: &'a Expr) -> R<'a, V<'a>> {
+        // sık kullanılan, küçük kollar burada; gerisi `eval_rest`te
+        Ok(match &e.kind {
+            ExprKind::Int(n) => V::Int(*n),
+            ExprKind::Var(n) => env.get(n).clone(),
+            ExprKind::Binary(op, l, r) if !matches!(op, BinOp::And | BinOp::Or) => {
+                let a = self.eval(env, l)?;
+                let b = self.eval(env, r)?;
+                self.binop(*op, &l.ty, a, b)?
+            }
+            ExprKind::Call { callee: Callee::Fn(key), args, .. } if !args.iter().any(|a| a.inout) => {
+                let vs = self.eval_args(env, args)?;
+                self.call(key, vs)?.0
+            }
+            _ => self.eval_rest(env, e)?,
+        })
+    }
+
+    #[inline(never)]
+    fn eval_args(&mut self, env: &mut Env<'a>, args: &'a [Arg]) -> R<'a, Vec<V<'a>>> {
+        let mut vs = Vec::with_capacity(args.len());
+        for a in args {
+            vs.push(self.eval(env, &a.expr)?);
+        }
+        Ok(vs)
+    }
+
+    #[inline(never)]
+    fn eval_rest(&mut self, env: &mut Env<'a>, e: &'a Expr) -> R<'a, V<'a>> {
+        Ok(match &e.kind {
+            ExprKind::Int(n) => V::Int(*n),
+            ExprKind::Float(f) => V::Float(*f),
+            ExprKind::Bool(b) => V::Bool(*b),
+            ExprKind::Str(t) => s(t.as_bytes()),
+            ExprKind::Interp(parts) => {
+                let mut out = vec![];
+                for p in parts {
+                    match p {
+                        Part::Lit(t) => out.extend_from_slice(t.as_bytes()),
+                        Part::Expr(x) => {
+                            let v = self.eval(env, x)?;
+                            self.to_text(&v, &x.ty, &mut out)?;
+                        }
+                    }
+                }
+                V::Str(Rc::from(out))
+            }
+            ExprKind::Var(n) => env.get(n).clone(),
+            ExprKind::Const(n) => self.consts[n.as_str()].clone(),
+            ExprKind::Unary(op, x) => {
+                let v = self.eval(env, x)?;
+                match (op, v) {
+                    (UnOp::Neg, V::Int(n)) => match n.checked_neg() {
+                        Some(r) => V::Int(r),
+                        None => return panic("eksi taşması"),
+                    },
+                    (UnOp::Neg, V::Float(f)) => V::Float(-f),
+                    (UnOp::Not, V::Bool(b)) => V::Bool(!b),
+                    _ => unreachable!(),
+                }
+            }
+            ExprKind::Binary(BinOp::And, l, r) => {
+                V::Bool(self.eval(env, l)?.bool() && self.eval(env, r)?.bool())
+            }
+            ExprKind::Binary(BinOp::Or, l, r) => {
+                V::Bool(self.eval(env, l)?.bool() || self.eval(env, r)?.bool())
+            }
+            ExprKind::Binary(op, l, r) => {
+                let a = self.eval(env, l)?;
+                let b = self.eval(env, r)?;
+                self.binop(*op, &l.ty, a, b)?
+            }
+            ExprKind::Field(b, f) => {
+                let bv = self.eval(env, b)?;
+                let Type::Named(sn, _) = &b.ty else { unreachable!() };
+                let i = self.fields[sn.as_str()][f.as_str()];
+                match bv {
+                    V::Rec(r) => r[i].clone(),
+                    _ => unreachable!(),
+                }
+            }
+            ExprKind::Index(b, i) => {
+                let bv = self.eval(env, b)?;
+                let iv = self.eval(env, i)?.int();
+                let a = bv.arr();
+                if iv < 0 || iv >= a.len() as i64 {
+                    return panic(format!("indeks sınır dışı: indeks {}, uzunluk {}", iv, a.len()));
+                }
+                a[iv as usize].clone()
+            }
+            ExprKind::StructLit(name, fields) => {
+                let idx = &self.fields[name.as_str()];
+                let mut vals: Vec<Option<V<'a>>> = vec![None; idx.len()];
+                for (fname, x, _) in fields {
+                    let v = self.eval(env, x)?;
+                    vals[self.fields[name.as_str()][fname.as_str()]] = Some(v);
+                }
+                V::Rec(Rc::new(vals.into_iter().map(|v| v.unwrap_or(V::Void)).collect()))
+            }
+            ExprKind::ArrayLit(items) => {
+                let mut out = Vec::with_capacity(items.len());
+                for x in items {
+                    out.push(self.eval(env, x)?);
+                }
+                V::Arr(Rc::new(out))
+            }
+            ExprKind::Try(inner) => {
+                let v = self.eval(env, inner)?;
+                let V::Enum(tag, payload) = v else { unreachable!() };
+                let Type::Named(fam, _) = &inner.ty else { unreachable!() };
+                if fam == "Option" {
+                    if tag == self.none_tag {
+                        return Err(Stop::Ret(V::Enum(self.none_tag, Rc::new(vec![]))));
+                    }
+                } else if tag == self.err_tag {
+                    return Err(Stop::Ret(V::Enum(self.err_tag, payload)));
+                }
+                payload[0].clone()
+            }
+            ExprKind::Lambda(l) => {
+                let caps = l.captures.iter().map(|(n, _)| env.get(n).clone()).collect();
+                V::Fn(Rc::new(FnV::Lam(l, caps)))
+            }
+            ExprKind::FnRef(k) => V::Fn(Rc::new(FnV::Named(k.as_str()))),
+            ExprKind::Call { callee, args, .. } => match callee {
+                Callee::Fn(key) => {
+                    let has_inout = args.iter().any(|a| a.inout);
+                    if !has_inout {
+                        let mut vs = Vec::with_capacity(args.len());
+                        for a in args {
+                            vs.push(self.eval(env, &a.expr)?);
+                        }
+                        self.call(key, vs)?.0
+                    } else {
+                        self.call_inout(env, key, args)?
+                    }
+                }
+                Callee::Value(fe) => {
+                    let f = self.eval(env, fe)?;
+                    let mut vs = Vec::with_capacity(args.len());
+                    for a in args {
+                        vs.push(self.eval(env, &a.expr)?);
+                    }
+                    self.call_value(&f, vs)?
+                }
+                Callee::Variant(idx) => {
+                    let mut vs = Vec::with_capacity(args.len());
+                    for a in args {
+                        vs.push(self.eval(env, &a.expr)?);
+                    }
+                    V::Enum(*idx as u32, Rc::new(vs))
+                }
+                Callee::Builtin(b) => self.builtin(env, *b, args, e)?,
+                _ => unreachable!("çözümlenmemiş çağrı"),
+            },
+        })
+    }
+
+    /// `inout` argümanlı çağrı: önce değer argümanları, sonra yerler (C koduyla aynı sıra);
+    /// yerlerdeki değerler alınır, fonksiyon çağrılır, son değerler geri yazılır.
+    #[inline(never)]
+    fn call_inout(&mut self, env: &mut Env<'a>, key: &str, args: &'a [Arg]) -> R<'a, V<'a>> {
+        let mut vals: Vec<Option<V<'a>>> = Vec::with_capacity(args.len());
+        for a in args {
+            vals.push(if a.inout { None } else { Some(self.eval(env, &a.expr)?) });
+        }
+        let mut paths = vec![];
+        for a in args {
+            if a.inout {
+                paths.push(Some(self.path(env, &a.expr)?));
+            } else {
+                paths.push(None);
+            }
+        }
+        let mut vs = Vec::with_capacity(args.len());
+        for ((a, v), p) in args.iter().zip(vals).zip(&paths) {
+            vs.push(match v {
+                Some(v) => v,
+                None => std::mem::replace(self.place(env, &a.expr, p.as_ref().unwrap())?, V::Void),
+            });
+        }
+        let (r, outs) = self.call(key, vs)?;
+        let mut outs = outs.into_iter();
+        for (a, p) in args.iter().zip(&paths) {
+            if let Some(p) = p {
+                *self.place(env, &a.expr, p)? = outs.next().unwrap_or(V::Void);
+            }
+        }
+        Ok(r)
+    }
+
+    #[inline(never)]
+    fn binop(&mut self, op: BinOp, t: &Type, a: V<'a>, b: V<'a>) -> R<'a, V<'a>> {
+        use BinOp::*;
+        Ok(match op {
+            Eq => V::Bool(eq(&a, &b)),
+            Ne => V::Bool(!eq(&a, &b)),
+            _ => match (t, a, b) {
+                (Type::Int, V::Int(x), V::Int(y)) => match op {
+                    Add => V::Int(x.checked_add(y).map_or_else(|| panic("toplama taşması"), Ok)?),
+                    Sub => V::Int(x.checked_sub(y).map_or_else(|| panic("çıkarma taşması"), Ok)?),
+                    Mul => V::Int(x.checked_mul(y).map_or_else(|| panic("çarpma taşması"), Ok)?),
+                    Div => {
+                        if y == 0 {
+                            return panic("sıfıra bölme");
+                        }
+                        if x == i64::MIN && y == -1 {
+                            return panic("bölme taşması");
+                        }
+                        V::Int(x / y)
+                    }
+                    Mod => {
+                        if y == 0 {
+                            return panic("sıfıra bölme");
+                        }
+                        V::Int(if y == -1 { 0 } else { x % y })
+                    }
+                    Lt => V::Bool(x < y),
+                    Le => V::Bool(x <= y),
+                    Gt => V::Bool(x > y),
+                    Ge => V::Bool(x >= y),
+                    _ => unreachable!(),
+                },
+                (Type::Float, V::Float(x), V::Float(y)) => match op {
+                    Add => V::Float(x + y),
+                    Sub => V::Float(x - y),
+                    Mul => V::Float(x * y),
+                    Div => V::Float(x / y),
+                    Mod => V::Float(x % y),
+                    Lt => V::Bool(x < y),
+                    Le => V::Bool(x <= y),
+                    Gt => V::Bool(x > y),
+                    Ge => V::Bool(x >= y),
+                    _ => unreachable!(),
+                },
+                (Type::Str, V::Str(x), V::Str(y)) => match op {
+                    Add => {
+                        let mut v = Vec::with_capacity(x.len() + y.len());
+                        v.extend_from_slice(&x);
+                        v.extend_from_slice(&y);
+                        V::Str(Rc::from(v))
+                    }
+                    Lt => V::Bool(x < y),
+                    Le => V::Bool(x <= y),
+                    Gt => V::Bool(x > y),
+                    Ge => V::Bool(x >= y),
+                    _ => unreachable!(),
+                },
+                (Type::Array(_), V::Arr(x), V::Arr(y)) => {
+                    let mut v = Vec::with_capacity(x.len() + y.len());
+                    v.extend(x.iter().cloned());
+                    v.extend(y.iter().cloned());
+                    V::Arr(Rc::new(v))
+                }
+                _ => unreachable!("geçersiz işlem"),
+            },
+        })
+    }
+
+    // ---- metne çevirme ----
+
+    /// `print`, `to_str` ve metin yerleştirme: metinler olduğu gibi, diğerleri gösterimleriyle.
+    #[inline(never)]
+    fn to_text(&mut self, v: &V<'a>, t: &Type, out: &mut Vec<u8>) -> R<'a, ()> {
+        if *t == Type::Str {
+            out.extend_from_slice(v.bytes());
+            Ok(())
+        } else {
+            self.repr(v, t, out)
+        }
+    }
+
+    /// İç içe gösterim (C'deki `al_str_*` fonksiyonları).
+    #[inline(never)]
+    fn repr(&mut self, v: &V<'a>, t: &Type, out: &mut Vec<u8>) -> R<'a, ()> {
+        if let Some(k) = self.ch.show.get(t) {
+            let (r, _) = self.call(k, vec![v.clone()])?;
+            out.extend_from_slice(r.bytes());
+            return Ok(());
+        }
+        match (t, v) {
+            (Type::Int, V::Int(n)) => out.extend_from_slice(n.to_string().as_bytes()),
+            (Type::Float, V::Float(f)) => out.extend_from_slice(fmt_float(*f).as_bytes()),
+            (Type::Bool, V::Bool(b)) => out.extend_from_slice(if *b { b"true" } else { b"false" }),
+            (Type::Str, V::Str(b)) => repr_str(b, out),
+            (Type::Fn(..), _) => out.extend_from_slice(b"<fn>"),
+            (Type::Array(et), V::Arr(a)) => {
+                out.push(b'[');
+                for (i, x) in a.iter().enumerate() {
+                    if i > 0 {
+                        out.extend_from_slice(b", ");
+                    }
+                    self.repr(x, et, out)?;
+                }
+                out.push(b']');
+            }
+            (Type::Named(n, _), V::Rec(r)) => {
+                let fs = self.ch.env.struct_fields(t).unwrap();
+                if fs.is_empty() {
+                    out.extend_from_slice(format!("{} {{}}", n).as_bytes());
+                } else {
+                    out.extend_from_slice(format!("{} {{ ", n).as_bytes());
+                    for (i, ((fname, ft), x)) in fs.iter().zip(r.iter()).enumerate() {
+                        if i > 0 {
+                            out.extend_from_slice(b", ");
+                        }
+                        out.extend_from_slice(fname.as_bytes());
+                        out.extend_from_slice(b": ");
+                        self.repr(x, ft, out)?;
+                    }
+                    out.extend_from_slice(b" }");
+                }
+            }
+            (Type::Named(..), V::Enum(tag, payload)) => {
+                let vs = self.ch.env.enum_variants(t).unwrap();
+                let (vn, pts) = &vs[*tag as usize];
+                out.extend_from_slice(vn.as_bytes());
+                if !pts.is_empty() {
+                    out.push(b'(');
+                    for (i, (x, pt)) in payload.iter().zip(pts).enumerate() {
+                        if i > 0 {
+                            out.extend_from_slice(b", ");
+                        }
+                        self.repr(x, pt, out)?;
+                    }
+                    out.push(b')');
+                }
+            }
+            _ => out.push(b'?'),
+        }
+        Ok(())
+    }
+
+    fn hash(&self, v: &V<'a>, t: &Type) -> u64 {
+        match (t, v) {
+            (_, V::Int(n)) => mix(*n as u64),
+            (_, V::Bool(b)) => mix(if *b { 1 } else { 2 }),
+            (_, V::Float(f)) => mix((if *f == 0.0 { 0.0f64 } else { *f }).to_bits()),
+            (_, V::Str(b)) => hash_bytes(b),
+            (Type::Array(et), V::Arr(a)) => a.iter().fold(7, |h, x| comb(h, self.hash(x, et))),
+            (Type::Named(..), V::Rec(r)) => {
+                let fs = self.ch.env.struct_fields(t).unwrap();
+                r.iter().zip(&fs).fold(11, |h, (x, (_, ft))| comb(h, self.hash(x, ft)))
+            }
+            (Type::Named(..), V::Enum(tag, payload)) => {
+                let vs = self.ch.env.enum_variants(t).unwrap();
+                let pts = &vs[*tag as usize].1;
+                payload.iter().zip(pts).fold(mix(*tag as u64), |h, (x, pt)| comb(h, self.hash(x, pt)))
+            }
+            (_, V::Fn(f)) => comb(Rc::as_ptr(f) as *const u8 as usize as u64, 0),
+            _ => 0,
+        }
+    }
+
+    fn none(&self) -> V<'a> {
+        V::Enum(self.none_tag, Rc::new(vec![]))
+    }
+    fn some(&self, v: V<'a>) -> V<'a> {
+        V::Enum(self.some_tag, Rc::new(vec![v]))
+    }
+
+    // ---- yerleşikler ----
+
+    #[inline(never)]
+    fn builtin(&mut self, env: &mut Env<'a>, b: Builtin, args: &'a [Arg], call: &'a Expr) -> R<'a, V<'a>> {
+        use Builtin::*;
+        // diziyi yerinde değiştiren metotlar: alıcı bir yerdir
+        if matches!(b, APush | APop | AInsert | ARemove | AReverse | ASort | AClear) {
+            let mut rest = vec![];
+            for a in &args[1..] {
+                rest.push(self.eval(env, &a.expr)?);
+            }
+            let path = self.path(env, &args[0].expr)?;
+            let et = match &args[0].expr.ty {
+                Type::Array(t) => (**t).clone(),
+                _ => Type::Void,
+            };
+            let place = self.place(env, &args[0].expr, &path)?;
+            let a = place.arr_mut();
+            let n = a.len() as i64;
+            let mut rest = rest.into_iter();
+            return Ok(match b {
+                APush => {
+                    a.push(rest.next().unwrap());
+                    V::Void
+                }
+                APop => match a.pop() {
+                    Some(v) => v,
+                    None => return panic("boş diziden pop() yapılamaz"),
+                },
+                AInsert => {
+                    let i = rest.next().unwrap().int();
+                    if i < 0 || i > n {
+                        return panic(format!("indeks sınır dışı: indeks {}, uzunluk {}", i, n));
+                    }
+                    a.insert(i as usize, rest.next().unwrap());
+                    V::Void
+                }
+                ARemove => {
+                    let i = rest.next().unwrap().int();
+                    if i < 0 || i >= n {
+                        return panic(format!("indeks sınır dışı: indeks {}, uzunluk {}", i, n));
+                    }
+                    a.remove(i as usize)
+                }
+                AReverse => {
+                    a.reverse();
+                    V::Void
+                }
+                ASort => {
+                    match et {
+                        Type::Int => a.sort_by_key(|x| x.int()),
+                        Type::Float => a.sort_by(|x, y| x.float().partial_cmp(&y.float()).unwrap_or(std::cmp::Ordering::Equal)),
+                        _ => a.sort_by(|x, y| x.bytes().cmp(y.bytes())),
+                    }
+                    V::Void
+                }
+                _ => {
+                    a.clear();
+                    V::Void
+                }
+            });
+        }
+        let mut a = Vec::with_capacity(args.len());
+        for x in args {
+            a.push(self.eval(env, &x.expr)?);
+        }
+        let t0 = args.first().map(|x| &x.expr.ty).unwrap_or(&Type::Void);
+        Ok(match b {
+            Print | Write => {
+                let mut out = vec![];
+                self.to_text(&a[0], t0, &mut out)?;
+                if b == Print {
+                    out.push(b'\n');
+                }
+                self.host.write(&out);
+                V::Void
+            }
+            ToStr => {
+                let mut out = vec![];
+                self.to_text(&a[0], t0, &mut out)?;
+                V::Str(Rc::from(out))
+            }
+            Repr => {
+                let mut out = vec![];
+                self.repr(&a[0], t0, &mut out)?;
+                V::Str(Rc::from(out))
+            }
+            ToInt => match &a[0] {
+                V::Int(n) => V::Int(*n),
+                V::Float(f) => {
+                    if !(*f >= -9223372036854775808.0 && *f < 9223372036854775808.0) {
+                        return panic("float değeri int'e sığmıyor");
+                    }
+                    V::Int(*f as i64)
+                }
+                _ => unreachable!(),
+            },
+            ToFloat => V::Float(a[0].float()),
+            ParseInt => {
+                let t = a[0].bytes();
+                match std::str::from_utf8(t).ok().filter(|x| !x.is_empty() && !is_c_space(t[0])).and_then(|x| x.parse::<i64>().ok()) {
+                    Some(n) => self.some(V::Int(n)),
+                    None => self.none(),
+                }
+            }
+            ParseFloat => {
+                let t = a[0].bytes();
+                match std::str::from_utf8(t).ok().filter(|x| !x.is_empty() && !is_c_space(t[0])).and_then(|x| x.parse::<f64>().ok()) {
+                    Some(f) => self.some(V::Float(f)),
+                    None => self.none(),
+                }
+            }
+            ReadLine => match self.host.read_line() {
+                Some(mut l) => {
+                    if l.last() == Some(&b'\r') {
+                        l.pop();
+                    }
+                    self.some(V::Str(Rc::from(l)))
+                }
+                None => self.none(),
+            },
+            Args => V::Arr(Rc::new(self.host.args().into_iter().map(|x| V::Str(Rc::from(x))).collect())),
+            ReadFile => match self.host.read_file(a[0].bytes()) {
+                Ok(d) => V::Enum(self.ok_tag, Rc::new(vec![V::Str(Rc::from(d))])),
+                Err(m) => V::Enum(self.err_tag, Rc::new(vec![s(m.as_bytes())])),
+            },
+            WriteFile => match self.host.write_file(a[0].bytes(), a[1].bytes()) {
+                Ok(()) => V::Enum(self.ok_tag, Rc::new(vec![V::Int(a[1].bytes().len() as i64)])),
+                Err(m) => V::Enum(self.err_tag, Rc::new(vec![s(m.as_bytes())])),
+            },
+            Panic => return Err(Stop::Panic(a[0].bytes().to_vec())),
+            Assert => {
+                if !a[0].bool() {
+                    let msg = match a.get(1) {
+                        Some(m) => m.bytes().to_vec(),
+                        None => format!("assert başarısız (satır {})", call.span.line).into_bytes(),
+                    };
+                    return Err(Stop::Panic(msg));
+                }
+                V::Void
+            }
+            Exit => return Err(Stop::Exit(a[0].int())),
+            Abs => match &a[0] {
+                V::Int(n) => match n.checked_abs() {
+                    Some(r) => V::Int(r),
+                    None => return panic("abs taşması"),
+                },
+                V::Float(f) => V::Float(f.abs()),
+                _ => unreachable!(),
+            },
+            Sqrt => V::Float(a[0].float().sqrt()),
+            Floor => V::Float(a[0].float().floor()),
+            Ceil => V::Float(a[0].float().ceil()),
+            Round => V::Float(a[0].float().round()),
+            Pow => V::Float(a[0].float().powf(a[1].float())),
+            Rand => {
+                let (lo, hi) = (a[0].int(), a[1].int());
+                if lo > hi {
+                    return panic("rand: alt sınır üst sınırdan büyük");
+                }
+                if self.rng == 0 {
+                    self.rng = self.host.seed();
+                    if self.rng == 0 {
+                        self.rng = 88172645463325252;
+                    }
+                }
+                let mut st = self.rng;
+                st ^= st << 13;
+                st ^= st >> 7;
+                st ^= st << 17;
+                self.rng = st;
+                let range = (hi as u64).wrapping_sub(lo as u64).wrapping_add(1);
+                V::Int(if range != 0 { (lo as u64).wrapping_add(st % range) as i64 } else { st as i64 })
+            }
+            ClockMs => V::Int(self.host.clock_ms()),
+            Hash => V::Int((self.hash(&a[0], t0) >> 1) as i64),
+            SLen => V::Int(a[0].bytes().len() as i64),
+            SSubstr => {
+                let t = a[0].bytes();
+                let (i, j, n) = (a[1].int(), a[2].int(), t.len() as i64);
+                if i < 0 || j < i || j > n {
+                    return panic(format!("geçersiz aralık: [{}, {}), uzunluk {}", i, j, n));
+                }
+                s(&t[i as usize..j as usize])
+            }
+            SContains => V::Bool(find(a[0].bytes(), a[1].bytes()).is_some()),
+            SStartsWith => V::Bool(a[0].bytes().starts_with(a[1].bytes())),
+            SEndsWith => V::Bool(a[0].bytes().ends_with(a[1].bytes())),
+            SFind => match find(a[0].bytes(), a[1].bytes()) {
+                Some(i) => self.some(V::Int(i as i64)),
+                None => self.none(),
+            },
+            SSplit => {
+                let (t, sep) = (a[0].bytes(), a[1].bytes());
+                if sep.is_empty() {
+                    return panic("split: ayraç boş olamaz (karakterler için chars() kullanın)");
+                }
+                let mut parts = vec![];
+                let (mut start, mut i) = (0, 0);
+                while i + sep.len() <= t.len() {
+                    if &t[i..i + sep.len()] == sep {
+                        parts.push(s(&t[start..i]));
+                        i += sep.len();
+                        start = i;
+                    } else {
+                        i += 1;
+                    }
+                }
+                parts.push(s(&t[start..]));
+                V::Arr(Rc::new(parts))
+            }
+            STrim => {
+                let t = a[0].bytes();
+                let mut i = 0;
+                let mut j = t.len();
+                while i < j && is_c_space(t[i]) {
+                    i += 1;
+                }
+                while j > i && is_c_space(t[j - 1]) {
+                    j -= 1;
+                }
+                s(&t[i..j])
+            }
+            SUpper => V::Str(Rc::from(a[0].bytes().to_ascii_uppercase())),
+            SLower => V::Str(Rc::from(a[0].bytes().to_ascii_lowercase())),
+            SReplace => {
+                let (t, from, to) = (a[0].bytes(), a[1].bytes(), a[2].bytes());
+                if from.is_empty() {
+                    a[0].clone()
+                } else {
+                    let mut out = vec![];
+                    let mut i = 0;
+                    while i < t.len() {
+                        if i + from.len() <= t.len() && &t[i..i + from.len()] == from {
+                            out.extend_from_slice(to);
+                            i += from.len();
+                        } else {
+                            out.push(t[i]);
+                            i += 1;
+                        }
+                    }
+                    V::Str(Rc::from(out))
+                }
+            }
+            SRepeat => {
+                let n = a[1].int();
+                if n < 0 {
+                    return panic("repeat: negatif tekrar sayısı");
+                }
+                V::Str(Rc::from(a[0].bytes().repeat(n as usize)))
+            }
+            SChars => {
+                let t = a[0].bytes();
+                let mut parts = vec![];
+                let mut i = 0;
+                while i < t.len() {
+                    let c = t[i];
+                    let mut n = if c < 0x80 {
+                        1
+                    } else if c >> 5 == 6 {
+                        2
+                    } else if c >> 4 == 14 {
+                        3
+                    } else if c >> 3 == 30 {
+                        4
+                    } else {
+                        1
+                    };
+                    if i + n > t.len() {
+                        n = t.len() - i;
+                    }
+                    parts.push(s(&t[i..i + n]));
+                    i += n;
+                }
+                V::Arr(Rc::new(parts))
+            }
+            ALen => V::Int(a[0].arr().len() as i64),
+            ASlice => {
+                let x = a[0].arr();
+                let (i, j, n) = (a[1].int(), a[2].int(), x.len() as i64);
+                if i < 0 || j < i || j > n {
+                    return panic(format!("geçersiz aralık: [{}, {}), uzunluk {}", i, j, n));
+                }
+                V::Arr(Rc::new(x[i as usize..j as usize].to_vec()))
+            }
+            AContains => V::Bool(a[0].arr().iter().any(|x| eq(x, &a[1]))),
+            AIndexOf => match a[0].arr().iter().position(|x| eq(x, &a[1])) {
+                Some(i) => self.some(V::Int(i as i64)),
+                None => self.none(),
+            },
+            AJoin => {
+                let mut out = vec![];
+                for (i, x) in a[0].arr().iter().enumerate() {
+                    if i > 0 {
+                        out.extend_from_slice(a[1].bytes());
+                    }
+                    out.extend_from_slice(x.bytes());
+                }
+                V::Str(Rc::from(out))
+            }
+            APush | APop | AInsert | ARemove | AReverse | ASort | AClear => unreachable!(),
+        })
+    }
+}
+
+fn find(h: &[u8], n: &[u8]) -> Option<usize> {
+    if n.is_empty() {
+        return Some(0);
+    }
+    h.windows(n.len()).position(|w| w == n)
+}
+
+fn pat_match(p: &Pattern, v: &V) -> bool {
+    match (&p.kind, v) {
+        (PatKind::Wildcard | PatKind::Bind(_), _) => true,
+        (PatKind::Int(n), V::Int(x)) => n == x,
+        (PatKind::Bool(b), V::Bool(x)) => b == x,
+        (PatKind::Str(t), V::Str(x)) => t.as_bytes() == &x[..],
+        (PatKind::Variant { subs, idx, .. }, V::Enum(tag, payload)) => {
+            *idx as u32 == *tag && subs.iter().zip(payload.iter()).all(|(sp, x)| pat_match(sp, x))
+        }
+        _ => false,
+    }
+}
+
+fn pat_bind<'a>(p: &'a Pattern, v: &V<'a>, env: &mut Env<'a>) {
+    match (&p.kind, v) {
+        (PatKind::Bind(n), _) => env.set(n, v.clone()),
+        (PatKind::Variant { subs, .. }, V::Enum(_, payload)) => {
+            for (sp, x) in subs.iter().zip(payload.iter()) {
+                pat_bind(sp, x, env);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fmt_float;
+
+    #[test]
+    fn float_bicimi_c_ile_ayni() {
+        let cases = [
+            (10.0, "10.0"),
+            (100.0, "100.0"),
+            (1e15, "1000000000000000.0"),
+            (1e16, "1e+16"),
+            (1e20, "1e+20"),
+            (0.0001, "0.0001"),
+            (0.00001, "1e-05"),
+            (-20.0, "-20.0"),
+            (12.5, "12.5"),
+            (3.14159, "3.14159"),
+            (0.1 + 0.2, "0.30000000000000004"),
+            (123456789.0, "123456789.0"),
+            (1.5e-7, "1.5e-07"),
+            (-0.0, "-0.0"),
+            (2.5e300, "2.5e+300"),
+            (1.0 / 3.0, "0.3333333333333333"),
+        ];
+        for (v, want) in cases {
+            assert_eq!(fmt_float(v), want, "{v}");
+        }
+    }
+}

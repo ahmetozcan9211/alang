@@ -9,6 +9,8 @@ on:
       - "docs/**"
       - "examples/**"
       - "site/**"
+      - "src/**"
+      - "Cargo.toml"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -29,6 +31,13 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Playground için WebAssembly modülünü derle
+        env:
+          RUSTFLAGS: "-C link-arg=-zstack-size=16777216"
+        run: cargo rustc --lib --release --target wasm32-unknown-unknown --crate-type cdylib
       - name: Siteyi üret
         run: python3 site/build.py -o _site
       - uses: actions/configure-pages@v5

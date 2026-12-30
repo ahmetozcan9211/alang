@@ -1,20 +1,13 @@
-mod ast;
-mod checker;
-mod codegen;
-mod error;
-mod lexer;
-mod lsp;
-mod parser;
-mod types;
-
-use error::{Error, SourceMap};
+use alang::error::{self, Error, SourceMap};
+use alang::{ast, checker, codegen, interp, load_source, lsp, read_disk, PRELUDE};
 use std::collections::HashSet;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::io::{self, BufRead, Write};
 use std::process::{self, Command};
+use std::time::{SystemTime, UNIX_EPOCH};
 
-pub(crate) const PRELUDE: &str = include_str!("prelude.al");
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn usage() -> ! {
@@ -26,6 +19,7 @@ kullanım:
   alang build <dosya.al> [-o çıktı]      çalıştırılabilir dosya üret
   alang check <dosya.al>                 yalnızca hataları denetle
   alang emit-c <dosya.al>                üretilen C kodunu yazdır
+  alang interp <dosya.al> [argümanlar...] C derleyicisi olmadan yorumlayıcıyla çalıştır
   alang lsp                              dil sunucusunu başlat (editörler için)
   alang version                          sürümü yazdır
 
@@ -48,14 +42,14 @@ fn main() {
         println!("alang {VERSION}");
         return;
     }
-    if !matches!(cmd.as_str(), "run" | "build" | "check" | "emit-c") || args.len() < 2 {
+    if !matches!(cmd.as_str(), "run" | "build" | "check" | "emit-c" | "interp") || args.len() < 2 {
         usage();
     }
     let file = args[1].as_str();
     let rest = &args[2..];
 
     let mut sm = SourceMap::default();
-    let c_src = match compile(file, &mut sm) {
+    let checked = match check_file(file, &mut sm) {
         Ok(c) => c,
         Err(errors) => {
             for e in &errors {
@@ -66,6 +60,11 @@ fn main() {
             process::exit(1);
         }
     };
+
+    if cmd == "interp" {
+        process::exit(run_interp(checked, rest));
+    }
+    let c_src = codegen::generate(&checked);
 
     match cmd.as_str() {
         "check" => eprintln!("hata yok: {}", file),
@@ -102,8 +101,8 @@ fn main() {
     }
 }
 
-/// Giriş dosyasını (ve içe aktardıklarını) C koduna çevirir.
-fn compile(path: &str, sm: &mut SourceMap) -> Result<String, Vec<Error>> {
+/// Giriş dosyasını (ve içe aktardıklarını) ayrıştırır ve denetler.
+fn check_file(path: &str, sm: &mut SourceMap) -> Result<checker::Checked, Vec<Error>> {
     let mut prog = ast::Program::default();
     load_source("<prelude>".into(), PRELUDE.into(), sm, &mut prog, &mut HashSet::new(), &read_disk).map_err(|e| vec![e])?;
 
@@ -118,46 +117,83 @@ fn compile(path: &str, sm: &mut SourceMap) -> Result<String, Vec<Error>> {
     }
     load_source(path.to_string(), src, sm, &mut prog, &mut seen, &read_disk).map_err(|e| vec![e])?;
 
-    let checked = checker::check(prog)?;
-    Ok(codegen::generate(&checked))
+    checker::check(prog)
 }
 
-fn read_disk(p: &Path) -> std::io::Result<String> {
-    fs::read_to_string(p)
+/// Konsol ve dosya sistemiyle çalışan yorumlayıcı ortamı.
+struct NativeHost {
+    out: io::BufWriter<io::Stdout>,
+    args: Vec<String>,
 }
 
-/// Kaynağı ayrıştırıp programa ekler; içe aktarılan dosyaları `read` ile okur
-/// (dil sunucusu, editörde açık ama kaydedilmemiş dosyaları da böyle verir).
-pub(crate) fn load_source(
-    path: String,
-    src: String,
-    sm: &mut SourceMap,
-    prog: &mut ast::Program,
-    seen: &mut HashSet<PathBuf>,
-    read: &dyn Fn(&Path) -> std::io::Result<String>,
-) -> Result<(), Error> {
-    let idx = sm.add(path.clone(), src.clone());
-    let toks = lexer::lex(&src, idx)?;
-    let parsed = parser::parse(toks)?;
-    prog.structs.extend(parsed.prog.structs);
-    prog.enums.extend(parsed.prog.enums);
-    prog.fns.extend(parsed.prog.fns);
-    prog.consts.extend(parsed.prog.consts);
-    prog.traits.extend(parsed.prog.traits);
-    prog.impls.extend(parsed.prog.impls);
-    let dir = Path::new(&path).parent().map(Path::to_path_buf).unwrap_or_default();
-    for (imp, span) in parsed.imports {
-        let target = dir.join(&imp);
-        let canon = target
-            .canonicalize()
-            .map_err(|e| Error::new(format!("'{}' içe aktarılamadı: {}", imp, e), span))?;
-        if !seen.insert(canon) {
-            continue;
-        }
-        let isrc = read(&target).map_err(|e| Error::new(format!("'{}' okunamadı: {}", imp, e), span))?;
-        load_source(target.to_string_lossy().into_owned(), isrc, sm, prog, seen, read)?;
+impl interp::Host for NativeHost {
+    fn write(&mut self, b: &[u8]) {
+        let _ = self.out.write_all(b);
     }
-    Ok(())
+    fn read_line(&mut self) -> Option<Vec<u8>> {
+        let _ = self.out.flush();
+        let mut buf = vec![];
+        match io::stdin().lock().read_until(b'\n', &mut buf) {
+            Ok(0) | Err(_) => None,
+            Ok(_) => {
+                if buf.last() == Some(&b'\n') {
+                    buf.pop();
+                }
+                Some(buf)
+            }
+        }
+    }
+    fn read_file(&mut self, path: &[u8]) -> Result<Vec<u8>, String> {
+        fs::read(String::from_utf8_lossy(path).as_ref()).map_err(io_msg)
+    }
+    fn write_file(&mut self, path: &[u8], data: &[u8]) -> Result<(), String> {
+        fs::write(String::from_utf8_lossy(path).as_ref(), data).map_err(io_msg)
+    }
+    fn args(&self) -> Vec<Vec<u8>> {
+        self.args.iter().map(|a| a.as_bytes().to_vec()).collect()
+    }
+    fn clock_ms(&mut self) -> i64 {
+        SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
+    }
+    fn seed(&mut self) -> u64 {
+        let n = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1);
+        n.wrapping_mul(0x9E3779B97F4A7C15) ^ process::id() as u64
+    }
+}
+
+/// C'deki strerror ile aynı metin ("No such file or directory").
+fn io_msg(e: io::Error) -> String {
+    let m = e.to_string();
+    match m.find(" (os error") {
+        Some(i) => m[..i].to_string(),
+        None => m,
+    }
+}
+
+/// Programı yorumlayıcıyla çalıştırır (C derleyicisi gerekmez); çıkış kodunu döndürür.
+fn run_interp(checked: checker::Checked, args: &[String]) -> i32 {
+    let args = args.to_vec();
+    // derin özyineleme için geniş yığınlı bir iş parçacığında çalıştır
+    let h = std::thread::Builder::new()
+        .stack_size(1 << 30)
+        .spawn(move || {
+            let mut host = NativeHost { out: io::BufWriter::new(io::stdout()), args };
+            let r = interp::run(&checked, &mut host, u64::MAX, 100_000);
+            let _ = host.out.flush();
+            match r {
+                interp::Outcome::Exit(n) => n as i32,
+                interp::Outcome::Panic(m) => {
+                    eprintln!("panik: {}", m);
+                    101
+                }
+                interp::Outcome::Limit => {
+                    eprintln!("panik: adım sınırı aşıldı");
+                    101
+                }
+            }
+        })
+        .expect("iş parçacığı başlatılamadı");
+    h.join().unwrap_or(101)
 }
 
 fn cc(c_src: &str, out: &Path) {
