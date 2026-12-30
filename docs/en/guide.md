@@ -701,6 +701,26 @@ fn main() {
 
 Structs are values too: `let copy = s;` makes an independent copy. Two structs of the same type can be compared with `==`.
 
+### Shorthand and update syntax
+
+When a variable has the same name as a field, you can write just `name` instead of `name: name`. `..base` copies the fields you didn't give from another value (it goes last):
+
+```alang
+struct Settings {
+    name: str,
+    size: int,
+    color: bool,
+}
+
+fn main() {
+    let name = "report";
+    let s = Settings { name, size: 10, color: false };   // name: name
+    let b = Settings { size: 12, ..s };                  // name and color from s
+    print(b);    // Settings { name: "report", size: 12, color: false }
+    print(s);    // s is unchanged
+}
+```
+
 ### Methods with impl
 
 ```alang

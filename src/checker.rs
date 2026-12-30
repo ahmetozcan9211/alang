@@ -2848,6 +2848,35 @@ impl Checker {
                     None => return err("boş dizinin tipi çıkarılamıyor; tip notu ekleyin: let a: [int] = [];", span),
                 }
             }
+            ExprKind::StructLit(name, fields) if fields.last().is_some_and(|f| f.0 == "..") => {
+                // P { x: 1, ..taban }  =>  match taban { __t => P { x: 1, y: __t.y, ... } }
+                static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+                let (_, base, bspan) = fields.pop().unwrap();
+                let Some(def) = self.env.structs.get(name.as_str()).cloned() else {
+                    return err(format!("bilinmeyen struct '{}'", name), span);
+                };
+                let tmp = format!("__taban{}", N.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+                let mut fs = std::mem::take(fields);
+                for f in &def.fields {
+                    if !fs.iter().any(|x| x.0 == f.name) {
+                        let v = Expr::new(ExprKind::Var(tmp.clone()), bspan);
+                        fs.push((f.name.clone(), Expr::new(ExprKind::Field(Box::new(v), f.name.clone()), bspan), bspan));
+                    }
+                }
+                let lit = Expr::new(ExprKind::StructLit(name.clone(), fs), span);
+                let arm = Arm { pats: vec![Pattern { kind: PatKind::Bind(tmp), span: bspan }], guard: None, body: vec![Stmt::Expr(lit)] };
+                let sname = name.clone();
+                e.kind = ExprKind::Match(Box::new(base), vec![arm]);
+                let r = self.expr(e, expected);
+                if r.is_err() {
+                    if let ExprKind::Match(b, _) = &e.kind {
+                        if b.ty != Type::Unknown && b.ty.head().as_deref() != Some(sname.as_str()) {
+                            return err(format!("'..' tabanı '{}' tipinde olmalı, '{}' verildi", sname, b.ty), bspan);
+                        }
+                    }
+                }
+                return r;
+            }
             ExprKind::StructLit(name, fields) => self.struct_lit(name, fields, expected, span)?,
             ExprKind::Call { callee, args, parens } => self.call(callee, args, *parens, expected, span)?,
             ExprKind::Try(inner) => {

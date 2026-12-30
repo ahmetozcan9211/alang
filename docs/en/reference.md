@@ -173,7 +173,7 @@ Operator types:
 Integer overflow, division by zero and `-INT_MIN` panic; going below zero in an unsigned type is overflow too, and `-x` on one is a compile error. Different integer types don't mix in one operation. An untyped integer literal adapts to the expected type or to the other operand's type (`let b: u8 = 200;`, `b + 1`); a literal that doesn't fit is a compile error. Shift amounts are limited by the type's bit width. float arithmetic follows IEEE rules (`1.0 / 0.0` is `inf`).
 
 **Constructing values:**
-- Struct: `Name { field: expr, ... }`. Every field must be given exactly once. In the head of `if`, `while`, `for` and `match`, wrap struct literals in parentheses.
+- Struct: `Name { field: expr, ... }`. Every field must be given exactly once. A bare `field` means `field: field`. A trailing `..base` (an expression of the same type, evaluated once) copies the fields not given from the base: `Name { x: 1, ..old }`. In the head of `if`, `while`, `for` and `match`, wrap struct literals in parentheses.
 - Array: `[a, b, c]`. The type of an empty `[]` must be inferable from context (an annotation, a parameter type and so on).
 - Variant: `E::V`, `E::V(x)`, or simply `V`, `V(x)` when the name belongs to a single enum.
 

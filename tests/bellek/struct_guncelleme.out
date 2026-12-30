@@ -1,0 +1,8 @@
+Ayar { ad: "özel", boyut: 10, renkli: false, etiketler: ["a"] }
+Ayar { ad: "yok", boyut: 99, renkli: true, etiketler: ["a"] }
+Ayar { ad: "yok", boyut: 10, renkli: false, etiketler: ["a"] }
+Ayar { ad: "kısa", boyut: 3, renkli: false, etiketler: ["a"] }
+Kutu { deger: "x", adet: 5 }
+Kutu { deger: 7, adet: 2 }
+["yeni"]
+true

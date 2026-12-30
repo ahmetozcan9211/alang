@@ -823,6 +823,33 @@ impl Parser {
         }
     }
 
+    /// Struct değişmezinin alanları (`{` okunduktan sonra): `ad: ifade`, kısa yazım `ad`
+    /// (`ad: ad`) ve sonda güncelleme tabanı `..ifade` (`".."` adlı alan olarak saklanır).
+    fn struct_fields(&mut self) -> Result<Vec<(String, Expr, Span)>, Error> {
+        let fields = self.with_struct(true, |p| {
+            p.list(Tok::RBrace, |p| {
+                if p.check(&Tok::DotDot) {
+                    let s = p.advance().span;
+                    let e = p.expr()?;
+                    return Ok(("..".to_string(), e, s));
+                }
+                let (fname, fspan) = p.ident("alan adı")?;
+                if matches!(p.peek(), Tok::Comma | Tok::RBrace) {
+                    return Ok((fname.clone(), Expr::new(ExprKind::Var(fname), fspan), fspan));
+                }
+                p.expect(Tok::Colon)?;
+                let e = p.expr()?;
+                Ok((fname, e, fspan))
+            })
+        })?;
+        if let Some(i) = fields.iter().position(|f| f.0 == "..") {
+            if i + 1 != fields.len() {
+                return Err(Error::new("'..taban' struct değişmezinin son öğesi olmalı", fields[i].2));
+            }
+        }
+        Ok(fields)
+    }
+
     fn cond(&mut self) -> Result<Expr, Error> {
         self.with_struct(false, |p| p.expr())
     }
@@ -1206,14 +1233,7 @@ impl Parser {
                     if self.check(&Tok::LBrace) && !self.no_struct && m.chars().next().is_some_and(|c| c.is_uppercase()) {
                         // modüldeki bir struct: `geo::Nokta { x: 1 }`
                         self.advance();
-                        let fields = self.with_struct(true, |p| {
-                            p.list(Tok::RBrace, |p| {
-                                let (fname, fspan) = p.ident("alan adı")?;
-                                p.expect(Tok::Colon)?;
-                                let e = p.expr()?;
-                                Ok((fname, e, fspan))
-                            })
-                        })?;
+                        let fields = self.struct_fields()?;
                         return Ok(Expr::new(ExprKind::StructLit(full, fields), span));
                     }
                     if self.check(&Tok::LParen) {
@@ -1227,14 +1247,7 @@ impl Parser {
                     ExprKind::Call { callee: Callee::Name(name), args, parens: true }
                 } else if self.check(&Tok::LBrace) && !self.no_struct {
                     self.advance();
-                    let fields = self.with_struct(true, |p| {
-                        p.list(Tok::RBrace, |p| {
-                            let (fname, fspan) = p.ident("alan adı")?;
-                            p.expect(Tok::Colon)?;
-                            let e = p.expr()?;
-                            Ok((fname, e, fspan))
-                        })
-                    })?;
+                    let fields = self.struct_fields()?;
                     ExprKind::StructLit(name, fields)
                 } else {
                     ExprKind::Var(name)

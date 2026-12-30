@@ -699,6 +699,26 @@ fn main() {
 
 Struct'lar da değerdir: `let kopya = o;` bağımsız bir kopya oluşturur. Aynı tipteki iki struct `==` ile karşılaştırılabilir.
 
+### Kısa yazım ve güncelleme
+
+Alanla aynı adlı bir değişken varsa `ad: ad` yerine yalnızca `ad` yazılabilir. `..taban` ise verilmeyen alanları başka bir değerden kopyalar (sonda yazılır):
+
+```alang
+struct Ayar {
+    ad: str,
+    boyut: int,
+    renkli: bool,
+}
+
+fn main() {
+    let ad = "rapor";
+    let v = Ayar { ad, boyut: 10, renkli: false };   // ad: ad
+    let b = Ayar { boyut: 12, ..v };                 // ad ve renkli v'den
+    print(b);    // Ayar { ad: "rapor", boyut: 12, renkli: false }
+    print(v);    // v değişmez
+}
+```
+
 ### impl ile metotlar
 
 ```alang

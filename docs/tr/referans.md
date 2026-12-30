@@ -173,7 +173,7 @@ let Desen(adlar) = ifade else { ... };
 Tamsayı işlemlerinde taşma, sıfıra bölme ve `-INT_MIN` panik üretir; işaretsiz tiplerde sıfırın altına inmek de taşmadır, `-x` ise derleme hatasıdır. Farklı tamsayı tipleri aynı işlemde karışmaz. Tipsiz bir tamsayı sabiti, beklenen tipe ya da işlemin diğer tarafının tipine uyar (`let b: u8 = 200;`, `b + 1`); sığmıyorsa derleme hatası verilir. Kaydırmada sınır, tipin bit sayısıdır. float işlemleri IEEE kurallarına uyar (`1.0 / 0.0` sonucu `inf`).
 
 **Değer oluşturma:**
-- Struct: `Ad { alan: ifade, ... }`. Her alan tam olarak bir kez verilmelidir. `if`, `while`, `for` ve `match` başlıklarında struct değeri parantez içinde yazılmalıdır.
+- Struct: `Ad { alan: ifade, ... }`. Her alan tam olarak bir kez verilmelidir. `alan` tek başına `alan: alan` demektir. Sonda yazılan `..taban` (aynı tipte bir ifade, bir kez değerlendirilir) verilmeyen alanları tabandan kopyalar: `Ad { x: 1, ..eski }`. `if`, `while`, `for` ve `match` başlıklarında struct değeri parantez içinde yazılmalıdır.
 - Dizi: `[a, b, c]`. Boş dizi `[]` için tip, bağlamdan (tip notu, parametre tipi vb.) çıkarılabilmelidir.
 - Varyant: `E::V`, `E::V(x)` ya da ad tek bir enum'a aitse kısaca `V`, `V(x)`.
 

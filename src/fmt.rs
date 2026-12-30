@@ -209,7 +209,13 @@ fn respace(line: &str) -> String {
             out.truncate(t);
             match op {
                 // bitişik yazılanlar
-                "::" | ".." | "..=" => out.push_str(op),
+                "::" | ".." | "..=" => {
+                    // struct güncelleme tabanı: `P { x: 1, ..eski }`
+                    if op == ".." && out.ends_with([',', '{']) {
+                        out.push(' ');
+                    }
+                    out.push_str(op);
+                }
                 ":" => {
                     out.push(':');
                     if next.is_some_and(|c| !matches!(c, ')' | ']' | ',')) {
@@ -335,6 +341,13 @@ mod tests {
     fn aralik_desenleri() {
         let src = "fn main() {\n    for i in 1 ..= 3 {\n        match i {\n            1..=2 => print(i),\n            _ if i > 2 => print(0),\n            _ => {}\n        }\n    }\n}\n";
         let want = "fn main() {\n    for i in 1..=3 {\n        match i {\n            1..=2 => print(i),\n            _ if i > 2 => print(0),\n            _ => {}\n        }\n    }\n}\n";
+        assert_eq!(format(src), want);
+    }
+
+    #[test]
+    fn struct_guncelleme() {
+        let src = "fn main() {\n    let b = P { x: 1,..a };\n    let c = P {..a };\n    let d = P { x,  y };\n}\n";
+        let want = "fn main() {\n    let b = P { x: 1, ..a };\n    let c = P { ..a };\n    let d = P { x, y };\n}\n";
         assert_eq!(format(src), want);
     }
 }
