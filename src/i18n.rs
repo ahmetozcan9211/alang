@@ -428,6 +428,8 @@ const MESSAGES: &[(&str, &str)] = &[
     ("'impl {} for {}' ekleyin", "add 'impl {} for {}'"),
     ("; trait sınırı ekleyin: {}: {}", "; add a trait bound: {}: {}"),
     ("'{}' tipi bir enum değil; varyant deseni kullanılamaz", "type '{}' is not an enum; a variant pattern cannot be used"),
+    ("'{}' tipi bir dizi değil; dizi deseni kullanılamaz", "type '{}' is not an array; an array pattern cannot be used"),
+    ("bir dizi deseninde en fazla bir '..' olabilir", "an array pattern can contain at most one '..'"),
     ("'{}' tipi bir tuple değil; '.{}' yalnızca tuple'larda kullanılır", "type '{}' is not a tuple; '.{}' is only used on tuples"),
     ("'{}' tipi bir tuple değil; tuple deseni kullanılamaz", "type '{}' is not a tuple; a tuple pattern cannot be used"),
     ("'{}' tipi indekslenemez", "type '{}' cannot be indexed"),

@@ -130,8 +130,10 @@ let Desen(adlar) = ifade else { ... };
 | `(d1, ..., dn)` | tuple ve tüm alt desenler | alt desenlerdekiler |
 | `d1 \| d2 \| ...` | herhangi biri | (bağlayamaz) |
 | `a..=b`, `a..b` | `a ≤ x ≤ b` / `a ≤ x < b` olan tamsayı (`int`, `i8`…`u64`); sınırlar sabit sayılardır | – |
+| `[d1, ..., dn]` | tam `n` elemanlı dizi ve tüm alt desenler | alt desenlerdekiler |
+| `[d1, .., dk]`, `[d1, ..ad]`, `[..ad, dk]` | en az o kadar elemanlı dizi; `..` aradaki elemanları atlar (en fazla bir kez) | alt desenlerdekiler; `..ad` aradaki elemanları yeni bir `[T]` dizisine |
 
-**Kapsayıcılık:** bir `match` olası her değeri kapsamalıdır. Derleyici desenleri iç içe inceler: `(true, _)` ve `(false, _)` bir `(bool, bool)` değerini, `Some(Daire(_))`, `Some(Kare(_))`, `Some(Bos)` ve `None` bir `Option<Sekil>` değerini tam kapsar. Tamsayı ve metin desenleri sonlu bir küme oluşturmaz; onlar için her şeyi yakalayan bir kol (`_` ya da `ad`) gerekir. Kapsanmayan bir durum varsa hata mesajı bir örnek gösterir: `eksik: Some(None)`.
+**Kapsayıcılık:** bir `match` olası her değeri kapsamalıdır. Derleyici desenleri iç içe inceler: `(true, _)` ve `(false, _)` bir `(bool, bool)` değerini, `Some(Daire(_))`, `Some(Kare(_))`, `Some(Bos)` ve `None` bir `Option<Sekil>` değerini tam kapsar. Tamsayı ve metin desenleri sonlu bir küme oluşturmaz; onlar için her şeyi yakalayan bir kol (`_` ya da `ad`) gerekir. Dizi desenleri uzunluğa göre incelenir: `[]` ve `[ilk, ..geri]` bir diziyi tam kapsar; `[]` ve `[x]` kapsamaz (`eksik: [_, _, ..]`). Kapsanmayan bir durum varsa hata mesajı bir örnek gösterir: `eksik: Some(None)`.
 
 **Koşullu kollar:** `desen if koşul => gövde` kolu, desen eşleşip koşul (`bool`) doğruysa seçilir; koşul desenin bağladığı adları kullanabilir. Koşul yanlışsa sonraki kollar denenir. Koşullu kollar kapsayıcılık hesabına katılmaz. Boş aralık (`5..=1`) derleme hatasıdır.
 

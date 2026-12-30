@@ -953,6 +953,38 @@ fn main() {
 
 Guarded arms don't count towards exhaustiveness: the compiler can't know when the condition holds, so an unguarded arm (or `_`) is still required.
 
+### Array patterns
+
+Arrays can be taken apart with patterns too. `[a, b]` matches an array of exactly two elements; `..` skips the elements in between, and `..name` binds them to a new array:
+
+```alang
+fn sum(xs: [int]) -> int {
+    return match xs {
+        [] => 0,
+        [first, ..rest] => first + sum(rest),
+    };
+}
+
+fn command(args: [str]) -> str {
+    return match args {
+        ["help"] | ["-h"] => "usage: prog <command>",
+        ["add", name] => "adding: {name}",
+        [first, .., last] if first == last => "same ends",
+        [c, ..] => "unknown command: {c}",
+        [] => "no command",
+    };
+}
+
+fn main() {
+    print(sum([1, 2, 3]));        // 6
+    print(command(["add", "apple"]));
+    let [first, ..] = [10, 20, 30] else { return; };
+    print(first);                 // 10
+}
+```
+
+The compiler checks the exhaustiveness of array patterns by length: for `sum` above, `[]` and `[first, ..rest]` cover every array. In the `[first, ..rest]` arm `rest` is a copy of the elements; for large arrays a loop or indexing is faster.
+
 ### Recursive enums
 
 An enum can contain itself, so trees, lists and expression trees are written directly:

@@ -130,8 +130,10 @@ let Pattern(names) = expr else { ... };
 | `(p1, ..., pn)` | the tuple and all sub-patterns | whatever the sub-patterns bind |
 | `p1 \| p2 \| ...` | any of them | (may not bind) |
 | `a..=b`, `a..b` | an integer (`int`, `i8`…`u64`) with `a ≤ x ≤ b` / `a ≤ x < b`; bounds are literal numbers | – |
+| `[p1, ..., pn]` | an array of exactly `n` elements and all sub-patterns | whatever the sub-patterns bind |
+| `[p1, .., pk]`, `[p1, ..name]`, `[..name, pk]` | an array with at least that many elements; `..` skips the elements in between (at most once) | whatever the sub-patterns bind; `..name` binds the skipped elements as a new `[T]` |
 
-**Exhaustiveness:** a `match` must cover every possible value. The compiler checks patterns in depth: `(true, _)` and `(false, _)` fully cover a `(bool, bool)` value; `Some(Circle(_))`, `Some(Square(_))`, `Some(Empty)` and `None` fully cover an `Option<Shape>`. Integer and string patterns don't form a finite set; they need a catch-all arm (`_` or `name`). When a case is missing, the error shows an example: `missing: Some(None)`.
+**Exhaustiveness:** a `match` must cover every possible value. The compiler checks patterns in depth: `(true, _)` and `(false, _)` fully cover a `(bool, bool)` value; `Some(Circle(_))`, `Some(Square(_))`, `Some(Empty)` and `None` fully cover an `Option<Shape>`. Integer and string patterns don't form a finite set; they need a catch-all arm (`_` or `name`). Array patterns are checked by length: `[]` and `[first, ..rest]` fully cover an array; `[]` and `[x]` don't (`missing: [_, _, ..]`). When a case is missing, the error shows an example: `missing: Some(None)`.
 
 **Guards:** an arm `pattern if cond => body` is chosen when the pattern matches and the `bool` condition is true; the condition may use the names the pattern binds. If it is false, the following arms are tried. Guarded arms don't count towards exhaustiveness. An empty range (`5..=1`) is a compile error.
 

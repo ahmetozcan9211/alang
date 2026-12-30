@@ -385,6 +385,15 @@ impl<'a> Ctx<'a> {
                     self.pattern(s);
                 }
             }
+            PatKind::Slice { pre, rest, post } => {
+                for s in pre.iter_mut().chain(post.iter_mut()) {
+                    self.pattern(s);
+                }
+                if let Some(Some(n)) = rest {
+                    let n = n.clone();
+                    self.bind(&n);
+                }
+            }
             PatKind::Variant { enum_name, name, subs, .. } => {
                 match enum_name.clone() {
                     Some(e) if self.aliases.contains_key(&e) => {

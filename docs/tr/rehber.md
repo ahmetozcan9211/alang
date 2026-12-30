@@ -950,6 +950,38 @@ fn main() {
 
 Koşullu kollar kapsayıcılık hesabına katılmaz: derleyici koşulun ne zaman doğru olacağını bilemez, bu yüzden koşulsuz bir kol (ya da `_`) yine gerekir.
 
+### Dizi desenleri
+
+Diziler de desenle açılabilir. `[a, b]` tam iki elemanlı bir diziyle eşleşir; `..` aradaki elemanları atlar, `..ad` ise onları yeni bir diziye bağlar:
+
+```alang
+fn toplam(xs: [int]) -> int {
+    return match xs {
+        [] => 0,
+        [ilk, ..geri] => ilk + toplam(geri),
+    };
+}
+
+fn komut(args: [str]) -> str {
+    return match args {
+        ["yardım"] | ["-h"] => "kullanım: prog <komut>",
+        ["ekle", ad] => "ekleniyor: {ad}",
+        [ilk, .., son] if ilk == son => "uçlar aynı",
+        [k, ..] => "bilinmeyen komut: {k}",
+        [] => "komut yok",
+    };
+}
+
+fn main() {
+    print(toplam([1, 2, 3]));     // 6
+    print(komut(["ekle", "elma"]));
+    let [ilk, ..] = [10, 20, 30] else { return; };
+    print(ilk);                   // 10
+}
+```
+
+Derleyici dizi desenlerinin kapsayıcılığını uzunluğa göre denetler: yukarıdaki `toplam` için `[]` ve `[ilk, ..geri]` her diziyi kapsar. `[ilk, ..geri]` kolunda `geri` elemanların bir kopyasıdır; büyük dizilerde döngü ya da indeks kullanmak daha hızlıdır.
+
 ### Özyinelemeli enum'lar
 
 Bir enum kendini içerebilir; ağaçlar, listeler ve ifade ağaçları doğrudan yazılır:

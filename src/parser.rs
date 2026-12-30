@@ -685,7 +685,8 @@ impl Parser {
         if !self.check(&Tok::Let) || self.pos + 2 >= self.toks.len() {
             return false;
         }
-        matches!(self.toks[self.pos + 1].tok, Tok::Ident(_)) && matches!(self.toks[self.pos + 2].tok, Tok::LParen | Tok::ColonColon)
+        matches!(self.toks[self.pos + 1].tok, Tok::LBracket)
+            || matches!(self.toks[self.pos + 1].tok, Tok::Ident(_)) && matches!(self.toks[self.pos + 2].tok, Tok::LParen | Tok::ColonColon)
     }
 
     /// `let DESEN = ifade else { ... };` ve bloğun geri kalanı:
@@ -948,6 +949,34 @@ impl Parser {
                     n if n > MAX_TUPLE => return Err(Error::new(format!("tuple en fazla {} eleman alabilir", MAX_TUPLE), span)),
                     _ => PatKind::Tuple(subs),
                 }
+            }
+            Tok::LBracket => {
+                self.advance();
+                let (mut pre, mut post, mut rest) = (vec![], vec![], None);
+                while !self.eat(&Tok::RBracket) {
+                    let sp = self.span();
+                    if self.eat(&Tok::DotDot) {
+                        if rest.is_some() {
+                            return Err(Error::new("bir dizi deseninde en fazla bir '..' olabilir", sp));
+                        }
+                        rest = Some(match self.peek().clone() {
+                            Tok::Ident(n) if n != "_" => {
+                                self.advance();
+                                Some(n)
+                            }
+                            _ => None,
+                        });
+                    } else if rest.is_some() {
+                        post.push(self.pattern()?);
+                    } else {
+                        pre.push(self.pattern()?);
+                    }
+                    if !self.eat(&Tok::Comma) {
+                        self.expect(Tok::RBracket)?;
+                        break;
+                    }
+                }
+                PatKind::Slice { pre, rest, post }
             }
             Tok::Int(_) | Tok::Minus => {
                 let lo = self.pat_int()?;

@@ -2237,6 +2237,50 @@ impl Checker {
             return None;
         }
         let t = &tys[0];
+        if let Type::Array(et) = t {
+            // dizi desenleri: 0..=L uzunlukları ve "L+1 ya da daha fazla" elemanlı diziler ayrı kurucular sayılır
+            let lens: Vec<usize> = rows.iter().filter_map(|r| match &r[0] {
+                Pat::Ctor(Ctor::Arr { pre, post, .. }, _) => Some(pre + post),
+                _ => None,
+            }).collect();
+            if let Some(&l) = lens.iter().max() {
+                for (k, var) in (0..=l).map(|k| (k, false)).chain([(l + 1, true)]) {
+                    let spec: Vec<Vec<Pat>> = rows
+                        .iter()
+                        .filter_map(|r| {
+                            let subs: Vec<Pat> = match &r[0] {
+                                Pat::Wild => vec![Pat::Wild; k],
+                                Pat::Ctor(Ctor::Arr { pre, post, var: false }, s) => {
+                                    if var || pre + post != k {
+                                        return None;
+                                    }
+                                    s.clone()
+                                }
+                                Pat::Ctor(Ctor::Arr { pre, post, var: true }, s) => {
+                                    if pre + post > k {
+                                        return None;
+                                    }
+                                    let mut v = s[..*pre].to_vec();
+                                    v.extend(std::iter::repeat_n(Pat::Wild, k - pre - post));
+                                    v.extend(s[*pre..].iter().cloned());
+                                    v
+                                }
+                                Pat::Ctor(..) => return None,
+                            };
+                            Some(subs.into_iter().chain(r[1..].iter().cloned()).collect())
+                        })
+                        .collect();
+                    let tys2: Vec<Type> = std::iter::repeat_n((**et).clone(), k).chain(tys[1..].iter().cloned()).collect();
+                    if let Some(mut w) = self.witness(&spec, &tys2, depth + 1) {
+                        let rest = w.split_off(k);
+                        let mut out = vec![Pat::Ctor(Ctor::Arr { pre: k, post: 0, var }, w)];
+                        out.extend(rest);
+                        return Some(out);
+                    }
+                }
+                return None;
+            }
+        }
         let heads: Vec<&Ctor> = rows.iter().filter_map(|r| match &r[0] {
             Pat::Ctor(c, _) => Some(c),
             Pat::Wild => None,
@@ -2284,6 +2328,17 @@ impl Checker {
             Pat::Wild => "_".into(),
             Pat::Ctor(Ctor::Bool(b), _) => b.to_string(),
             Pat::Ctor(Ctor::Lit(s), _) => s.clone(),
+            Pat::Ctor(Ctor::Arr { var, .. }, subs) => {
+                let et = match t {
+                    Type::Array(e) => (**e).clone(),
+                    _ => Type::Void,
+                };
+                let mut parts: Vec<String> = subs.iter().map(|s| self.show_pat(s, &et)).collect();
+                if *var {
+                    parts.push("..".into());
+                }
+                format!("[{}]", parts.join(", "))
+            }
             Pat::Ctor(Ctor::Tuple, subs) => {
                 let fs = self.env.struct_fields(t).unwrap_or_default();
                 let parts: Vec<String> = subs.iter().zip(fs).map(|(s, (_, ft))| self.show_pat(s, &ft)).collect();
@@ -2374,6 +2429,26 @@ impl Checker {
                     }
                 }
                 Ok(if full { Cov::All } else { Cov::Partial })
+            }
+            PatKind::Slice { pre, rest, post } => {
+                let Type::Array(et) = st else {
+                    return err(format!("'{}' tipi bir dizi değil; dizi deseni kullanılamaz", st), pspan);
+                };
+                let et = (**et).clone();
+                let mut full = rest.is_some();
+                for sp in pre.iter_mut().chain(post.iter_mut()) {
+                    if !matches!(self.check_pattern(sp, &et, multi)?, Cov::All) {
+                        full = false;
+                    }
+                }
+                if let Some(Some(n)) = rest {
+                    if multi {
+                        return err("'|' ile birleştirilen desenler değişken bağlayamaz", pspan);
+                    }
+                    let n = n.clone();
+                    self.declare(&n, VarInfo { ty: st.clone(), mutable: false, def: Span::default() }, pspan)?;
+                }
+                Ok(if full && pre.is_empty() && post.is_empty() { Cov::All } else { Cov::Partial })
             }
             PatKind::Ident(_) => unreachable!(),
         }
@@ -3851,6 +3926,8 @@ enum Ctor {
     Bool(bool),
     /// tamsayı ya da metin sabiti (sonsuz küme)
     Lit(String),
+    /// dizi deseni: `pre` baştaki, `post` sondaki eleman sayısı; `var`: `..` var (en az pre+post eleman)
+    Arr { pre: usize, post: usize, var: bool },
 }
 
 impl Pat {
@@ -3863,6 +3940,10 @@ impl Pat {
             PatKind::Bool(b) => Pat::Ctor(Ctor::Bool(*b), vec![]),
             PatKind::Variant { subs, idx, .. } => Pat::Ctor(Ctor::Variant(*idx), subs.iter().map(Pat::of).collect()),
             PatKind::Tuple(subs) => Pat::Ctor(Ctor::Tuple, subs.iter().map(Pat::of).collect()),
+            PatKind::Slice { pre, rest, post } => Pat::Ctor(
+                Ctor::Arr { pre: pre.len(), post: post.len(), var: rest.is_some() },
+                pre.iter().chain(post.iter()).map(Pat::of).collect(),
+            ),
         }
     }
 }

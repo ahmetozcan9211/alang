@@ -363,6 +363,9 @@ pub enum PatKind {
     Tuple(Vec<Pattern>),
     /// `1..=5` (iki uç dahil; `1..5` ayrıştırıcıda `1..=4` olur)
     Range(i64, i64),
+    /// `[a, b]`, `[ilk, ..geri]`, `[a, .., z]`: dizi deseni. `rest`: `..` yoksa None,
+    /// `..` için Some(None), `..ad` için Some(Some(ad)) (kalan elemanlar yeni bir diziye bağlanır).
+    Slice { pre: Vec<Pattern>, rest: Option<Option<String>>, post: Vec<Pattern> },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

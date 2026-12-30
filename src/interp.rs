@@ -1719,6 +1719,12 @@ fn pat_match(p: &Pattern, v: &V) -> bool {
             *idx as u32 == *tag && subs.iter().zip(payload.iter()).all(|(sp, x)| pat_match(sp, x))
         }
         (PatKind::Tuple(subs), V::Rec(fs)) => subs.iter().zip(fs.iter()).all(|(sp, x)| pat_match(sp, x)),
+        (PatKind::Slice { pre, rest, post }, V::Arr(a)) => {
+            let n = pre.len() + post.len();
+            (if rest.is_some() { a.len() >= n } else { a.len() == n })
+                && pre.iter().zip(a.iter()).all(|(sp, x)| pat_match(sp, x))
+                && post.iter().zip(a[a.len() - post.len()..].iter()).all(|(sp, x)| pat_match(sp, x))
+        }
         _ => false,
     }
 }
@@ -1734,6 +1740,18 @@ fn pat_bind<'a>(p: &'a Pattern, v: &V<'a>, env: &mut Env<'a>) {
         (PatKind::Tuple(subs), V::Rec(fs)) => {
             for (sp, x) in subs.iter().zip(fs.iter()) {
                 pat_bind(sp, x, env);
+            }
+        }
+        (PatKind::Slice { pre, rest, post }, V::Arr(a)) => {
+            let end = a.len() - post.len();
+            for (sp, x) in pre.iter().zip(a.iter()) {
+                pat_bind(sp, x, env);
+            }
+            for (sp, x) in post.iter().zip(a[end..].iter()) {
+                pat_bind(sp, x, env);
+            }
+            if let Some(Some(n)) = rest {
+                env.set(n, V::Arr(Rc::new(a[pre.len()..end].to_vec())));
             }
         }
         _ => {}

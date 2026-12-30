@@ -1796,6 +1796,29 @@ impl<'a> Gen<'a> {
                     format!("({})", cs.join(" && "))
                 }
             }
+            PatKind::Slice { pre, rest, post } => {
+                let Type::Array(et) = ty else { unreachable!() };
+                let len = format!("al_{}_len({})", m(ty), x);
+                let n = pre.len() + post.len();
+                let mut cs = vec![if rest.is_some() { format!("({} >= {})", len, n) } else { format!("({} == {})", len, n) }];
+                for (i, sp) in pre.iter().enumerate() {
+                    let c = self.pat_cond(sp, &format!("{}->data[{}]", x, i), et);
+                    if c != "1" {
+                        cs.push(c);
+                    }
+                }
+                for (j, sp) in post.iter().enumerate() {
+                    let c = self.pat_cond(sp, &format!("{}->data[{} - {}]", x, len, post.len() - j), et);
+                    if c != "1" {
+                        cs.push(c);
+                    }
+                }
+                if rest.is_some() && n == 0 {
+                    "1".to_string()
+                } else {
+                    format!("({})", cs.join(" && "))
+                }
+            }
             PatKind::Ident(_) => unreachable!(),
         }
     }
@@ -1823,6 +1846,22 @@ impl<'a> Gen<'a> {
                 let fs = self.env.struct_fields(ty).unwrap();
                 for (k, (sp, (_, t))) in subs.iter().zip(&fs).enumerate() {
                     self.pat_bind(sp, &format!("{}.f__{}", x, k), t);
+                }
+            }
+            PatKind::Slice { pre, rest, post } => {
+                let Type::Array(et) = ty else { unreachable!() };
+                let len = format!("al_{}_len({})", m(ty), x);
+                for (i, sp) in pre.iter().enumerate() {
+                    self.pat_bind(sp, &format!("{}->data[{}]", x, i), et);
+                }
+                for (j, sp) in post.iter().enumerate() {
+                    self.pat_bind(sp, &format!("{}->data[{} - {}]", x, len, post.len() - j), et);
+                }
+                if let Some(Some(n)) = rest {
+                    let ct = self.ctype(ty);
+                    let vn = self.var_name(n);
+                    self.line(&format!("{} {} = al_{}_slice({}, {}, {} - {});", ct, vn, m(ty), x, pre.len(), len, post.len()));
+                    self.scopes.last_mut().unwrap().vars.push((vn, ty.clone()));
                 }
             }
             _ => {}
