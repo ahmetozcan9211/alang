@@ -61,7 +61,7 @@ static AlStr *al_str_alloc(int64_t len) {
     s->data[len] = 0;
     return s;
 }
-static AlStr *al_str_new(const char *p, int64_t len) { AlStr *s = al_str_alloc(len); memcpy(s->data, p, (size_t)len); return s; }
+static AlStr *al_str_new(const char *p, int64_t len) { AlStr *s = al_str_alloc(len); if (len > 0) memcpy(s->data, p, (size_t)len); return s; }
 static AlStr *al_str_c(const char *p) { return al_str_new(p, (int64_t)strlen(p)); }
 static AlStr *al_copy_s(AlStr *s) { if (s->rc >= 0) s->rc++; return s; }
 static void al_drop_s(AlStr *s) { if (s->rc > 0 && --s->rc == 0) free(s); }
@@ -90,6 +90,7 @@ static AlStr *al_str_join_n(int64_t n, AlStr **parts) {
 /* ---- metin tamponu ---- */
 typedef struct { char *p; int64_t len, cap; } AlBuf;
 static void al_buf_raw(AlBuf *b, const char *p, int64_t n) {
+    if (n <= 0) return;
     if (b->len + n > b->cap) {
         int64_t c = b->cap ? b->cap * 2 : 32;
         while (c < b->len + n) c *= 2;

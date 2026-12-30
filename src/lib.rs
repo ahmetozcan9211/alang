@@ -127,7 +127,7 @@ pub fn load_source(
             } else {
                 let target = dir.join(&n.name);
                 n.content = (ld.read)(&target).map_err(|e| Error::new(format!("'{}' okunamadı: {}", n.name, e), n.span))?;
-                n.name = target.canonicalize().unwrap_or(target).to_string_lossy().into_owned();
+                n.name = canonical(&target).unwrap_or(target).to_string_lossy().into_owned();
             }
         }
         prog.natives.push(n);
@@ -141,8 +141,7 @@ pub fn load_source(
                 }
             }
             Target::File(target) => {
-                let canon = target
-                    .canonicalize()
+                let canon = canonical(&target)
                     .map_err(|e| Error::new(format!("'{}' içe aktarılamadı: {}", imp, e), span))?;
                 if !seen.insert(canon) {
                     continue;
@@ -153,4 +152,17 @@ pub fn load_source(
         }
     }
     Ok(())
+}
+
+/// `canonicalize`, ama Windows'taki `\\?\` önekini atar (C derleyicileri bu önekli yolları anlamaz).
+pub fn canonical(p: &Path) -> std::io::Result<PathBuf> {
+    let c = p.canonicalize()?;
+    let s = c.to_string_lossy();
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        return Ok(PathBuf::from(format!(r"\\{}", rest)));
+    }
+    if let Some(rest) = s.strip_prefix(r"\\?\") {
+        return Ok(PathBuf::from(rest));
+    }
+    Ok(c)
 }

@@ -301,7 +301,7 @@ pub fn deps_for(entry: &Path) -> HashMap<String, PathBuf> {
         for (name, src) in m.deps {
             match src {
                 Source::Path(p) => {
-                    let p = p.canonicalize().unwrap_or(p);
+                    let p = crate::canonical(&p).unwrap_or(p);
                     out.entry(name).or_insert_with(|| p.clone());
                     if p.join(MANIFEST).is_file() {
                         work.push(p);
@@ -411,7 +411,7 @@ pub fn fetch(root: &Path, update: bool, only: &[String]) -> Result<Vec<Locked>, 
                 if !p.join("lib.al").is_file() {
                     return Err(format!("'{}' paketi bulunamadı: {} içinde lib.al yok", name, p.display()));
                 }
-                let canon = p.canonicalize().unwrap_or(p.clone());
+                let canon = crate::canonical(&p).unwrap_or(p.clone());
                 if path_seen.insert(canon.clone()) && canon.join(MANIFEST).is_file() {
                     for (n, s) in read_manifest(&canon)?.deps.into_iter().rev() {
                         work.push((n, s, canon.clone()));

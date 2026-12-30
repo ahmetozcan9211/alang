@@ -438,11 +438,11 @@ impl Server {
             .iter()
             .map(|(u, t)| {
                 let p = uri_to_path(u);
-                (p.canonicalize().unwrap_or(p), t.clone())
+                (crate::canonical(&p).unwrap_or(p), t.clone())
             })
             .collect();
         let read = move |p: &Path| -> io::Result<String> {
-            let c = p.canonicalize()?;
+            let c = crate::canonical(&p)?;
             match open.get(&c) {
                 Some(t) => Ok(t.clone()),
                 None => std::fs::read_to_string(p),
@@ -458,7 +458,7 @@ impl Server {
             if let Err(e) = load_source("<prelude>".into(), PRELUDE.into(), &mut sm, &mut prog, &mut seen, &ld) {
                 return (sm, vec![e], None);
             }
-            if let Ok(c) = path.canonicalize() {
+            if let Ok(c) = crate::canonical(&path) {
                 seen.insert(c);
             }
             if let Err(e) = load_source(path.to_string_lossy().into_owned(), text.clone(), &mut sm, &mut prog, &mut seen, &ld) {
@@ -494,7 +494,7 @@ impl Server {
             } else if e.span.file == 1 {
                 uri.to_string()
             } else {
-                path_to_uri(&Path::new(&fpath).canonicalize().unwrap_or_else(|_| PathBuf::from(&fpath)))
+                path_to_uri(&crate::canonical(&Path::new(&fpath)).unwrap_or_else(|_| PathBuf::from(&fpath)))
             };
             by_file.entry(furi).or_default().push(obj(vec![
                 ("range", range_for(&fsrc, e.span)),
@@ -567,7 +567,7 @@ impl Server {
         let furi = match sp.file {
             0 => self.prelude_uri()?,
             1 => uri.to_string(),
-            _ => path_to_uri(&Path::new(&fpath).canonicalize().unwrap_or_else(|_| PathBuf::from(&fpath))),
+            _ => path_to_uri(&crate::canonical(&Path::new(&fpath)).unwrap_or_else(|_| PathBuf::from(&fpath))),
         };
         Some(obj(vec![("uri", s(furi)), ("range", range_for(&fsrc, sp))]))
     }
@@ -671,10 +671,10 @@ impl Server {
     fn reanalyze_others(&mut self, changed: &str) {
         let others: Vec<String> = self.docs.keys().filter(|u| u.as_str() != changed).cloned().collect();
         let changed_path = uri_to_path(changed);
-        let changed_path = changed_path.canonicalize().unwrap_or(changed_path);
+        let changed_path = crate::canonical(&changed_path).unwrap_or(changed_path);
         for o in others {
             let imports = self.analyses.get(&o).is_some_and(|a| {
-                a.files.iter().skip(2).any(|(p, _)| Path::new(p).canonicalize().ok().as_ref() == Some(&changed_path))
+                a.files.iter().skip(2).any(|(p, _)| crate::canonical(&Path::new(p)).ok().as_ref() == Some(&changed_path))
             });
             if imports {
                 self.analyze(&o);

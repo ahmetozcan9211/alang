@@ -277,7 +277,7 @@ fn load_program(path: &str, sm: &mut SourceMap) -> Result<ast::Program, Vec<Erro
         sm.add(path.to_string(), String::new());
         vec![Error::new(format!("'{}' okunamadı: {}", path, e), error::Span { file: 1, line: 1, col: 1 })]
     })?;
-    if let Ok(c) = entry.canonicalize() {
+    if let Ok(c) = alang::canonical(entry) {
         seen.insert(c);
     }
     load_source(path.to_string(), src, sm, &mut prog, &mut seen, &ld).map_err(|e| vec![e])?;
