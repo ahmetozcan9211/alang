@@ -14,10 +14,28 @@ pub enum Type {
     Array(Box<Type>),
     /// struct ya da enum; tip argümanlarıyla: `Option<int>`
     Named(String, Vec<Type>),
-    /// generic tanım içindeki tip parametresi: `T`
+    /// Fonksiyon tipi: `fn(int, str) -> bool`
+    Fn(Vec<Type>, Box<Type>),
+    /// generic tanım içindeki tip parametresi: `T`.
+    /// Sonu `'` ile biten adlar soyut denetimdeki "katı" (rigid) parametrelerdir.
     Param(String),
     /// Tip denetiminden önceki yer tutucu.
     Unknown,
+}
+
+impl Type {
+    /// Metot adlarında kullanılan tip başı: `Nokta`, `int`, `[]`.
+    pub fn head(&self) -> Option<String> {
+        Some(match self {
+            Type::Int => "int".into(),
+            Type::Float => "float".into(),
+            Type::Bool => "bool".into(),
+            Type::Str => "str".into(),
+            Type::Array(_) => "[]".into(),
+            Type::Named(n, _) => n.clone(),
+            _ => return None,
+        })
+    }
 }
 
 impl fmt::Display for Type {
@@ -34,7 +52,15 @@ impl fmt::Display for Type {
                 let a: Vec<String> = args.iter().map(|t| t.to_string()).collect();
                 write!(f, "{}<{}>", n, a.join(", "))
             }
-            Type::Param(p) => write!(f, "{}", p),
+            Type::Fn(ps, r) => {
+                let a: Vec<String> = ps.iter().map(|t| t.to_string()).collect();
+                write!(f, "fn({})", a.join(", "))?;
+                if **r != Type::Void {
+                    write!(f, " -> {}", r)?;
+                }
+                Ok(())
+            }
+            Type::Param(p) => write!(f, "{}", p.trim_end_matches('\'')),
             Type::Unknown => write!(f, "?"),
         }
     }
@@ -46,6 +72,28 @@ pub struct Program {
     pub enums: Vec<EnumDef>,
     pub fns: Vec<FnDef>,
     pub consts: Vec<ConstDef>,
+    pub traits: Vec<TraitDef>,
+    pub impls: Vec<ImplDef>,
+}
+
+/// `trait Ad { fn m(self) -> T; fn varsayilan(self) { ... } }`
+#[derive(Debug, Clone)]
+pub struct TraitDef {
+    pub name: String,
+    /// Gövdesi olan metotlar varsayılan uygulamadır.
+    pub methods: Vec<(FnDef, bool)>,
+    pub span: Span,
+}
+
+/// `impl<T: B> Trait for Tip { ... }`
+#[derive(Debug, Clone)]
+pub struct ImplDef {
+    pub trait_name: String,
+    pub tparams: Vec<String>,
+    pub bounds: Vec<(String, Vec<String>)>,
+    pub self_ty: Type,
+    pub fns: Vec<FnDef>,
+    pub span: Span,
 }
 
 #[derive(Debug, Clone)]
@@ -99,6 +147,8 @@ pub struct Param {
 pub struct FnDef {
     pub name: String,
     pub tparams: Vec<String>,
+    /// Tip parametresi sınırları: `T: Show + Ord`
+    pub bounds: Vec<(String, Vec<String>)>,
     pub params: Vec<Param>,
     pub ret: Type,
     pub body: Vec<Stmt>,
@@ -222,6 +272,23 @@ pub enum ExprKind {
     ArrayLit(Vec<Expr>),
     /// `ifade?`
     Try(Box<Expr>),
+    /// Kapanış (closure): `fn(x: int) => x * 2` ya da `fn(x) { ... }`
+    Lambda(Box<Lambda>),
+    /// Değer olarak kullanılan fonksiyon (denetleyici çözer; örnek anahtarı).
+    FnRef(String),
+}
+
+#[derive(Debug, Clone)]
+pub struct Lambda {
+    pub params: Vec<(String, Option<Type>, Span)>,
+    pub ret: Option<Type>,
+    /// `=> ifade` biçimi ayrıştırıcıda tek bir `Expr` deyimine çevrilir; `expr_body` bunu işaretler.
+    pub body: Vec<Stmt>,
+    pub expr_body: bool,
+    /// Denetleyicinin doldurdukları: yakalanan değişkenler ve parametre tipleri.
+    pub captures: Vec<(String, Type)>,
+    pub param_tys: Vec<Type>,
+    pub ret_ty: Type,
 }
 
 #[derive(Debug, Clone)]
@@ -236,6 +303,8 @@ pub enum Callee {
     Name(String),
     Path(String, String),
     Method(Box<Expr>, String),
+    /// Fonksiyon tipinde bir değerin çağrılması: `f(3)`, `(g)(1)`
+    Value(Box<Expr>),
     // denetleyicinin çözdükleri
     Fn(String),
     Builtin(Builtin),
@@ -256,6 +325,7 @@ pub enum Builtin {
     Print,
     Write,
     ToStr,
+    Repr,
     ToInt,
     ToFloat,
     ParseInt,
@@ -275,6 +345,7 @@ pub enum Builtin {
     Round,
     Rand,
     ClockMs,
+    Hash,
     // str metotları
     SLen,
     SSubstr,
@@ -302,4 +373,134 @@ pub enum Builtin {
     ASort,
     AJoin,
     AClear,
+}
+
+// ---- yardımcılar ----
+
+/// Tipteki `Self` adını verilen tiple değiştirir.
+pub fn replace_self_ty(t: &mut Type, st: &Type) {
+    match t {
+        Type::Named(n, args) if n == "Self" && args.is_empty() => *t = st.clone(),
+        Type::Named(_, args) => args.iter_mut().for_each(|a| replace_self_ty(a, st)),
+        Type::Array(e) => replace_self_ty(e, st),
+        Type::Fn(ps, r) => {
+            ps.iter_mut().for_each(|p| replace_self_ty(p, st));
+            replace_self_ty(r, st);
+        }
+        _ => {}
+    }
+}
+
+/// Bir fonksiyondaki tüm `Self` kullanımlarını (tipler, struct değerleri, `Self::m()` yolları) değiştirir.
+pub fn replace_self_in_fn(f: &mut FnDef, st: &Type) {
+    let head = st.head().unwrap_or_default();
+    for p in &mut f.params {
+        replace_self_ty(&mut p.ty, st);
+    }
+    replace_self_ty(&mut f.ret, st);
+    walk_stmts(&mut f.body, &mut |e| match &mut e.kind {
+        ExprKind::StructLit(n, _) if n == "Self" => *n = head.clone(),
+        ExprKind::Call { callee: Callee::Path(n, _), .. } if n == "Self" => *n = head.clone(),
+        ExprKind::Lambda(l) => {
+            for (_, t, _) in &mut l.params {
+                if let Some(t) = t {
+                    replace_self_ty(t, st);
+                }
+            }
+            if let Some(r) = &mut l.ret {
+                replace_self_ty(r, st);
+            }
+        }
+        _ => {}
+    }, &mut |s| {
+        if let Stmt::Let { ty: Some(t), .. } = s {
+            replace_self_ty(t, st);
+        }
+    });
+}
+
+/// Deyimleri ve içlerindeki tüm ifadeleri (kapanış gövdeleri dahil) dolaşır.
+pub fn walk_stmts(stmts: &mut [Stmt], fe: &mut dyn FnMut(&mut Expr), fs: &mut dyn FnMut(&mut Stmt)) {
+    for s in stmts {
+        fs(s);
+        match s {
+            Stmt::Let { value, .. } => walk_expr(value, fe, fs),
+            Stmt::Assign { target, value, .. } => {
+                walk_expr(target, fe, fs);
+                walk_expr(value, fe, fs);
+            }
+            Stmt::Expr(e) => walk_expr(e, fe, fs),
+            Stmt::Return { value, .. } => {
+                if let Some(v) = value {
+                    walk_expr(v, fe, fs);
+                }
+            }
+            Stmt::If { cond, then, els } => {
+                walk_expr(cond, fe, fs);
+                walk_stmts(then, fe, fs);
+                if let Some(e) = els {
+                    walk_stmts(e, fe, fs);
+                }
+            }
+            Stmt::While { cond, body } => {
+                walk_expr(cond, fe, fs);
+                walk_stmts(body, fe, fs);
+            }
+            Stmt::ForRange { start, end, body, .. } => {
+                walk_expr(start, fe, fs);
+                walk_expr(end, fe, fs);
+                walk_stmts(body, fe, fs);
+            }
+            Stmt::ForEach { iter, body, .. } => {
+                walk_expr(iter, fe, fs);
+                walk_stmts(body, fe, fs);
+            }
+            Stmt::Match { scrutinee, arms, .. } => {
+                walk_expr(scrutinee, fe, fs);
+                for a in arms {
+                    walk_stmts(&mut a.body, fe, fs);
+                }
+            }
+            Stmt::Break(_) | Stmt::Continue(_) => {}
+        }
+    }
+}
+
+pub fn walk_expr(e: &mut Expr, fe: &mut dyn FnMut(&mut Expr), fs: &mut dyn FnMut(&mut Stmt)) {
+    fe(e);
+    match &mut e.kind {
+        ExprKind::Interp(ps) => {
+            for p in ps {
+                if let Part::Expr(x) = p {
+                    walk_expr(x, fe, fs);
+                }
+            }
+        }
+        ExprKind::Unary(_, x) | ExprKind::Field(x, _) | ExprKind::Try(x) => walk_expr(x, fe, fs),
+        ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => {
+            walk_expr(a, fe, fs);
+            walk_expr(b, fe, fs);
+        }
+        ExprKind::Call { callee, args, .. } => {
+            match callee {
+                Callee::Method(r, _) | Callee::Value(r) => walk_expr(r, fe, fs),
+                _ => {}
+            }
+            for a in args {
+                walk_expr(&mut a.expr, fe, fs);
+            }
+        }
+        ExprKind::StructLit(_, fs2) => {
+            for (_, x, _) in fs2 {
+                walk_expr(x, fe, fs);
+            }
+        }
+        ExprKind::ArrayLit(xs) => {
+            for x in xs {
+                walk_expr(x, fe, fs);
+            }
+        }
+        ExprKind::Lambda(l) => walk_stmts(&mut l.body, fe, fs),
+        _ => {}
+    }
 }

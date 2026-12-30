@@ -19,15 +19,23 @@ pub fn subst(t: &Type, map: &HashMap<String, Type>) -> Type {
         Type::Param(p) => map.get(p).cloned().unwrap_or_else(|| t.clone()),
         Type::Array(e) => Type::Array(Box::new(subst(e, map))),
         Type::Named(n, args) => Type::Named(n.clone(), args.iter().map(|a| subst(a, map)).collect()),
+        Type::Fn(ps, r) => Type::Fn(ps.iter().map(|p| subst(p, map)).collect(), Box::new(subst(r, map))),
         _ => t.clone(),
     }
 }
 
+/// Soyut denetimde kullanılan katı (rigid) tip parametresi mi? (`T'`)
+pub fn is_rigid(p: &str) -> bool {
+    p.ends_with('\'')
+}
+
 pub fn is_concrete(t: &Type) -> bool {
     match t {
-        Type::Param(_) | Type::Unknown => false,
+        Type::Param(p) => is_rigid(p),
+        Type::Unknown => false,
         Type::Array(e) => is_concrete(e),
         Type::Named(_, a) => a.iter().all(is_concrete),
+        Type::Fn(ps, r) => ps.iter().all(is_concrete) && is_concrete(r),
         _ => true,
     }
 }
@@ -35,7 +43,7 @@ pub fn is_concrete(t: &Type) -> bool {
 /// `pat` içindeki tip parametrelerini `actual` ile eşleştirir.
 pub fn unify(pat: &Type, actual: &Type, map: &mut HashMap<String, Type>) -> bool {
     match (pat, actual) {
-        (Type::Param(p), _) => match map.get(p) {
+        (Type::Param(p), _) if !is_rigid(p) => match map.get(p) {
             Some(b) => b == actual,
             None => {
                 map.insert(p.clone(), actual.clone());
@@ -45,6 +53,9 @@ pub fn unify(pat: &Type, actual: &Type, map: &mut HashMap<String, Type>) -> bool
         (Type::Array(a), Type::Array(b)) => unify(a, b, map),
         (Type::Named(n1, a1), Type::Named(n2, a2)) => {
             n1 == n2 && a1.len() == a2.len() && a1.iter().zip(a2).all(|(x, y)| unify(x, y, map))
+        }
+        (Type::Fn(p1, r1), Type::Fn(p2, r2)) => {
+            p1.len() == p2.len() && p1.iter().zip(p2).all(|(x, y)| unify(x, y, map)) && unify(r1, r2, map)
         }
         _ => pat == actual,
     }

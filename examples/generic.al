@@ -33,7 +33,7 @@ fn takas_et<A, B>(c: Cift<A, B>) -> Cift<B, A> {
     return Cift { ilk: c.ikinci, ikinci: c.ilk };
 }
 
-fn en_buyuk<T>(xs: [T]) -> Option<T> {
+fn en_buyuk<T: Ord>(xs: [T]) -> Option<T> {
     if xs.len() == 0 {
         return None;
     }

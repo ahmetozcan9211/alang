@@ -17,12 +17,14 @@ Dilin tüm ayrıntılarına bakmak isterseniz [Dil Başvuru Kılavuzu](referans.
 9. [Enum'lar ve match](#9-enumlar-ve-match)
 10. [Hata yönetimi: Option, Result ve ?](#10-hata-yönetimi-option-result-ve-)
 11. [Generic'ler](#11-genericler)
-12. [Map (sözlük)](#12-map-sözlük)
-13. [Modüller](#13-modüller)
-14. [Giriş/çıkış](#14-girişçıkış)
-15. [Bellek modeli: alang nasıl güvenli kalır?](#15-bellek-modeli-alang-nasıl-güvenli-kalır)
-16. [Derleyiciyi kullanmak](#16-derleyiciyi-kullanmak)
-17. [Sırada ne var?](#17-sırada-ne-var)
+12. [Trait'ler](#12-traitler)
+13. [Kapanışlar](#13-kapanışlar)
+14. [Map ve Set](#14-map-ve-set)
+15. [Modüller](#15-modüller)
+16. [Giriş/çıkış](#16-girişçıkış)
+17. [Bellek modeli: alang nasıl güvenli kalır?](#17-bellek-modeli-alang-nasıl-güvenli-kalır)
+18. [Derleyiciyi kullanmak](#18-derleyiciyi-kullanmak)
+19. [Sırada ne var?](#19-sırada-ne-var)
 
 ---
 
@@ -391,7 +393,7 @@ fn main() {
 
 `&` işaretini çağrıda yazmak zorunludur. Böylece kodu okuyan biri bir değişkenin değişebileceğini çağrıya bakarak anlar.
 
-**Dışlayıcılık kuralı:** Aynı değişken bir çağrıya iki kez `inout` olarak geçirilemez. `takas(&x, &x)` derleme hatasıdır. Bu kural, iki farklı adın aynı belleği göstermesini (aliasing) imkânsız kılar. Ayrıntılar [Bölüm 15](#15-bellek-modeli-alang-nasıl-güvenli-kalır)'te.
+**Dışlayıcılık kuralı:** Aynı değişken bir çağrıya iki kez `inout` olarak geçirilemez. `takas(&x, &x)` derleme hatasıdır. Bu kural, iki farklı adın aynı belleği göstermesini (aliasing) imkânsız kılar. Ayrıntılar [Bölüm 17](#17-bellek-modeli-alang-nasıl-güvenli-kalır)'te.
 
 ---
 
@@ -428,6 +430,8 @@ fn main() {
     print(kelimeler.join("-"));   // "a-b-c"
 }
 ```
+
+`sort()` `int`, `float` ve `str` dizilerinde ve `Ord` trait'ini uygulayan her tipin dizisinde çalışır ([Bölüm 12](#12-traitler)). Kapanış alan `map`, `filter`, `fold` gibi metotlar [Bölüm 13](#13-kapanışlar)'te.
 
 Sınır dışı indeks programı panikle durdurur, bellek bozulmaz:
 
@@ -735,7 +739,7 @@ Generic'ler aynı kodu farklı tiplerle kullanmanızı sağlar.
 ### Generic fonksiyonlar
 
 ```alang
-fn en_buyuk<T>(xs: [T]) -> Option<T> {
+fn en_buyuk<T: Ord>(xs: [T]) -> Option<T> {
     if xs.len() == 0 {
         return None;
     }
@@ -755,7 +759,9 @@ fn main() {
 }
 ```
 
-`T`'nin ne olduğunu derleyici argümanlardan çıkarır. Generic fonksiyonlar **şablon** gibi çalışır: her tip için ayrı bir kopya üretilir ve o tiple denetlenir. `en_buyuk` fonksiyonunu `>` ile karşılaştırılamayan bir tiple çağırırsanız hata çağrının yapıldığı tip için raporlanır. Çalışma zamanında hiçbir ek maliyet yoktur.
+`T`'nin ne olduğunu derleyici argümanlardan çıkarır. `T: Ord` bir **trait sınırıdır**: "`T` hangi tip olursa olsun `>` ile karşılaştırılabilmeli" demektir. Sınır olmadan generic gövdede `>` kullanılamaz, çünkü her tip sıralanabilir değildir. Trait'leri [Bölüm 12](#12-traitler)'de ayrıntılı göreceğiz.
+
+Generic fonksiyonlar iki kez denetlenir: önce `T` henüz bilinmezken (yalnızca sınırların izin verdiği işlemler kullanılabilir), sonra her somut tip için. Derleyici her tip için ayrı bir kopya üretir, bu yüzden çalışma zamanında hiçbir ek maliyet yoktur.
 
 ### Generic struct'lar ve metotlar
 
@@ -802,13 +808,385 @@ fn main() {
 }
 ```
 
-Prelude'da hazır generic fonksiyonlar da bulunur: `min(a, b)` ve `max(a, b)`.
+Prelude'da hazır generic fonksiyonlar da bulunur: `min(a, b)` ve `max(a, b)` (ikisi de `T: Ord` ister).
 
 ---
 
-## 12. Map (sözlük)
+## 12. Trait'ler
 
-`Map<K, V>` anahtarları değerlere eşler:
+Trait, birden fazla tipin paylaştığı bir **davranışı** tanımlar: "alanı hesaplanabilir", "metne çevrilebilir", "sıralanabilir" gibi. Trait yalnızca metot imzalarını, isterseniz varsayılan gövdeleri de içerir. Tipler bu metotları `impl Trait for Tip` ile sağlar.
+
+### Trait tanımlamak ve uygulamak
+
+```alang
+trait Sekil {
+    fn alan(self) -> float;
+    fn ad(self) -> str;
+
+    // varsayılan metot: uygulayan tip isterse kendi sürümünü yazar
+    fn tanit(self) -> str {
+        return "{self.ad()}, alan {self.alan()}";
+    }
+}
+
+struct Daire {
+    r: float,
+}
+
+struct Dikdortgen {
+    en: float,
+    boy: float,
+}
+
+impl Sekil for Daire {
+    fn alan(self) -> float {
+        return 3.14159 * self.r * self.r;
+    }
+    fn ad(self) -> str {
+        return "daire";
+    }
+}
+
+impl Sekil for Dikdortgen {
+    fn alan(self) -> float {
+        return self.en * self.boy;
+    }
+    fn ad(self) -> str {
+        return "dikdörtgen";
+    }
+    fn tanit(self) -> str {
+        return "{self.en} x {self.boy} dikdörtgen";
+    }
+}
+
+fn main() {
+    let d = Daire { r: 1.0 };
+    let k = Dikdortgen { en: 2.0, boy: 3.0 };
+    print(d.tanit());      // daire, alan 3.14159
+    print(k.tanit());      // 2.0 x 3.0 dikdörtgen
+    print(k.alan());       // 6.0
+}
+```
+
+- Gövdesi olmayan (`;` ile biten) metotlar **zorunludur**. Uygulamada eksik kalırsa derleyici hangi metodun eksik olduğunu söyler.
+- Gövdesi olan metotlar **varsayılandır**: uygulayan tip yazmazsa trait'teki sürüm kullanılır.
+- Uygulamadaki imza trait'tekiyle birebir aynı olmalıdır (parametreler, `inout self` ve dönüş tipi).
+- Trait metotları tipin kendi metotları gibi çağrılır. Bir tipte aynı adda iki metot olamaz.
+
+### Trait sınırları
+
+Generic bir fonksiyonda `T: Trait` yazarak "`T`, bu trait'i uygulayan herhangi bir tip olabilir" dersiniz. Fonksiyonun içinde `T` tipindeki değerlerin yalnızca sınırların sağladığı metotları kullanılabilir:
+
+```alang
+trait Sekil {
+    fn alan(self) -> float;
+}
+
+struct Kare {
+    a: float,
+}
+
+impl Sekil for Kare {
+    fn alan(self) -> float {
+        return self.a * self.a;
+    }
+}
+
+fn toplam_alan<T: Sekil>(xs: [T]) -> float {
+    var t = 0.0;
+    for x in xs {
+        t = t + x.alan();
+    }
+    return t;
+}
+
+fn main() {
+    print(toplam_alan([Kare { a: 1.0 }, Kare { a: 2.0 }]));   // 5.0
+}
+```
+
+Birden fazla sınır `+` ile yazılır: `fn f<T: Show + Ord>(x: T)`. Sınırı karşılamayan bir tiple çağırırsanız hata çağrının yapıldığı yerde verilir:
+
+```text
+hata: 'Nokta' tipi 'Sekil' trait'ini uygulamıyor ('toplam_alan' için T: Sekil gerekli; 'impl Sekil for Nokta' ekleyin)
+```
+
+Generic gövdeler ayrıca `T` henüz bilinmeden de denetlenir. Sınır yazmadan `x.alan()` çağırırsanız, fonksiyon hiç çağrılmasa bile hatayı görürsünüz:
+
+```text
+hata: 'T' tipinin 'alan' adında bir metodu yok; trait sınırı ekleyin: T: Sekil
+```
+
+`==` ve `!=` her tipte yapısal olarak çalışır; bunlar için sınır gerekmez. `print`, `to_str` ve `"{x}"` de her tipte kullanılabilir.
+
+### Hazır trait'ler: Ord ve Show
+
+Prelude iki trait tanımlar:
+
+| Trait | Metot | Sağladıkları |
+|---|---|---|
+| `Ord` | `fn cmp(self, other: Self) -> int` | `<`, `<=`, `>`, `>=`, `sort()`, `min`, `max` |
+| `Show` | `fn show(self) -> str` | `print`, `to_str` ve `"{x}"` bu gösterimi kullanır |
+
+`int`, `float` ve `str` zaten `Ord` uygular. `cmp`, `self` daha küçükse negatif, eşitse 0, daha büyükse pozitif bir sayı döndürmelidir:
+
+```alang
+struct Surum {
+    ana: int,
+    alt: int,
+}
+
+impl Ord for Surum {
+    fn cmp(self, o: Surum) -> int {
+        if self.ana != o.ana {
+            return self.ana - o.ana;
+        }
+        return self.alt - o.alt;
+    }
+}
+
+impl Show for Surum {
+    fn show(self) -> str {
+        return "v{self.ana}.{self.alt}";
+    }
+}
+
+fn main() {
+    var s = [Surum { ana: 2, alt: 0 }, Surum { ana: 1, alt: 10 }, Surum { ana: 1, alt: 2 }];
+    s.sort();
+    print(s);                       // [v1.2, v1.10, v2.0]
+    print(s[0] < s[1]);             // true
+    print(max(s[0], s[2]));         // v2.0
+    print("en yeni: {s[2]}");       // en yeni: v2.0
+    print(Some(s[0]));              // Some(v1.2)
+}
+```
+
+`Show` iç içe değerlerde de kullanılır: `[Surum]` ya da `Option<Surum>` yazdırılırken her eleman kendi `show` metoduyla gösterilir. `Show` uygulamayan tipler varsayılan gösterimle yazılır (`Surum { ana: 1, alt: 2 }`).
+
+### Self ve statik metotlar
+
+Trait içinde `Self`, trait'i uygulayan tipin yerine geçer. `self` almayan metotlar **statiktir**; generic kodda `T::metot()` biçiminde çağrılır. Trait'leri yerleşik tipler (`int`, `float`, `bool`, `str`, `[T]`) için de uygulayabilirsiniz:
+
+```alang
+trait Bos {
+    fn bos() -> Self;
+    fn birlestir(self, o: Self) -> Self;
+}
+
+impl Bos for int {
+    fn bos() -> int {
+        return 0;
+    }
+    fn birlestir(self, o: int) -> int {
+        return self + o;
+    }
+}
+
+impl Bos for str {
+    fn bos() -> str {
+        return "";
+    }
+    fn birlestir(self, o: str) -> str {
+        return self + o;
+    }
+}
+
+fn hepsini_birlestir<T: Bos>(xs: [T]) -> T {
+    var sonuc = T::bos();
+    for x in xs {
+        sonuc = sonuc.birlestir(x);
+    }
+    return sonuc;
+}
+
+fn main() {
+    print(hepsini_birlestir([1, 2, 3]));         // 6
+    print(hepsini_birlestir(["a", "b", "c"]));   // abc
+}
+```
+
+`Self` normal `impl` bloklarında da kullanılabilir: `fn yeni(x: int) -> Self { return Self { x: x }; }`.
+
+### Generic impl'ler
+
+Bir trait'i generic bir tip için, tip parametrelerine sınır koyarak uygulayabilirsiniz:
+
+```alang
+struct Kutu<T> {
+    icerik: T,
+}
+
+impl<T: Show> Show for Kutu<T> {
+    fn show(self) -> str {
+        return "Kutu(" + self.icerik.show() + ")";
+    }
+}
+
+struct Elma {
+    agirlik: int,
+}
+
+impl Show for Elma {
+    fn show(self) -> str {
+        return "{self.agirlik} g elma";
+    }
+}
+
+fn main() {
+    print(Kutu { icerik: Elma { agirlik: 150 } });   // Kutu(150 g elma)
+    print(Kutu { icerik: 5 });                       // Kutu { icerik: 5 }
+}
+```
+
+`Kutu<T>` yalnızca `T` de `Show` uyguluyorsa `Show` uygular. `int` `Show` uygulamadığı için `Kutu<int>` varsayılan gösterimle yazılır.
+
+**Alıştırma 12.1:** `ses(self) -> str` ve `ad(self) -> str` metotları olan bir `Hayvan` trait'i tanımlayın. `Kedi` ve `Kopek` için uygulayın. Bir dizideki her hayvan için `"<ad> der ki <ses>"` yazdıran generic bir `koro` fonksiyonu yazın.
+
+---
+
+## 13. Kapanışlar
+
+Kapanış (closure), değer gibi taşınabilen isimsiz bir fonksiyondur ve `fn` ile yazılır:
+
+```alang
+fn main() {
+    let cift = fn(x: int) -> int {
+        return x * 2;
+    };
+    let kare = fn(x: int) => x * x;     // kısa biçim: => ifade
+    print(cift(5));                      // 10
+    print(kare(5));                      // 25
+}
+```
+
+- Blok biçiminde (`{ ... }`) dönüş tipi `->` ile yazılır. Yazılmazsa ilk `return` deyiminden çıkarılır.
+- Kısa biçimde (`=> ifade`) dönüş tipi ifadeden çıkarılır.
+- Beklenen tip biliniyorsa parametre tipleri yazılmayabilir (aşağıya bakın).
+
+### Fonksiyon tipleri
+
+Fonksiyonların da tipi vardır: `fn(int) -> int`, iki `str` alıp `bool` döndüren `fn(str, str) -> bool` ya da değer döndürmeyen `fn(int)`. Fonksiyonlar parametre olarak geçirilebilir, döndürülebilir; değişkenlerde, dizilerde ve struct alanlarında saklanabilir. Adlı fonksiyonlar ve metotlar (`Nokta::uzunluk`) da değer olarak kullanılabilir:
+
+```alang
+fn iki_kez(f: fn(int) -> int, x: int) -> int {
+    return f(f(x));
+}
+
+fn bir_ekle(x: int) -> int {
+    return x + 1;
+}
+
+fn main() {
+    print(iki_kez(bir_ekle, 5));             // 7
+    print(iki_kez(fn(x) => x * 10, 5));      // 500
+    let islemler = [bir_ekle, fn(x: int) => x - 1];
+    print(islemler[1](10));                  // 9
+}
+```
+
+`fn(x) => x * 10` yazarken `x`'in tipini yazmadık: `iki_kez` bir `fn(int) -> int` beklediği için derleyici bunu biliyor.
+
+### Yakalama: değerler kopyalanır
+
+Kapanışlar çevrelerindeki değişkenleri kullanabilir. alang'da yakalama **kopyalayarak** yapılır: kapanış, oluşturulduğu andaki değerin kopyasını saklar. Değişkeni sonradan değiştirmek kapanışı etkilemez; kapanış da yakaladığı değeri değiştiremez:
+
+```alang
+fn toplayici(n: int) -> fn(int) -> int {
+    return fn(x) => x + n;      // n kopyalanır
+}
+
+fn main() {
+    let on_ekle = toplayici(10);
+    print(on_ekle(5));          // 15
+
+    var ad = "Ada";
+    let selam = fn() => "Merhaba " + ad;
+    ad = "Alan";
+    print(selam());             // Merhaba Ada
+    print(ad);                  // Alan
+}
+```
+
+Bu kural alang'ın bellek modelini korur. Kapanışlar referans saklamaz; bu yüzden bir kapanış ne kadar yaşarsa yaşasın sarkan referans oluşamaz ve lifetime gerekmez. Yakalanan bir değeri değiştirmeye çalışırsanız:
+
+```text
+hata: 'sayac' kapanış tarafından yakalandı; kapanışlar değerleri kopyalayarak yakalar ve bu kopyalar değiştirilemez
+```
+
+Değişen bir durum gerekiyorsa değeri parametre olarak verin ve yeni değeri döndürün (`fold` bunu sizin için yapar).
+
+### Dizilerle kapanışlar
+
+Prelude dizilere kapanış alan metotlar ekler:
+
+```alang
+fn main() {
+    let xs = [1, 2, 3, 4, 5, 6];
+    print(xs.map(fn(x) => x * x));                 // [1, 4, 9, 16, 25, 36]
+    print(xs.filter(fn(x) => x % 2 == 0));         // [2, 4, 6]
+    print(xs.fold(0, fn(acc, x) => acc + x));      // 21
+    print(xs.any(fn(x) => x > 5));                 // true
+    print(xs.all(fn(x) => x > 0));                 // true
+    print(xs.count(fn(x) => x > 2));               // 4
+    print(xs.find(fn(x) => x > 3));                // Some(4)
+    print(xs.position(fn(x) => x == 3));           // Some(2)
+
+    var kelimeler = ["zeytin", "elma", "kiraz"];
+    kelimeler.sort_by(fn(a, b) => a.len() - b.len());
+    print(kelimeler);                              // ["elma", "kiraz", "zeytin"]
+
+    ["a", "b"].each(fn(s) => print("> " + s));    // "> a" ve "> b" satırları
+}
+```
+
+| Metot | Açıklama |
+|---|---|
+| `map(f)` | Her elemana `f` uygulanmış yeni dizi |
+| `filter(f)` | Yalnızca `f(x)` doğru olan elemanlar |
+| `fold(baslangic, f)` | Soldan sağa biriktirme: `f(f(baslangic, x0), x1)...` |
+| `each(f)` | Her eleman için `f`'yi çağırır |
+| `any(f)` / `all(f)` | En az biri / hepsi `f`'yi sağlıyor mu? |
+| `count(f)` | `f`'yi sağlayan eleman sayısı |
+| `find(f)` | `f`'yi sağlayan ilk eleman (`Option<T>`) |
+| `position(f)` | `f`'yi sağlayan ilk elemanın indeksi (`Option<int>`) |
+| `sort_by(cmp)` | Kararlı sıralama; `cmp(a, b)` negatifse `a` önce gelir (`var` gerekir) |
+
+Bu metotların hepsi prelude'da alang ile yazılmıştır (`impl<T> [T] { ... }`). Siz de yerleşik tiplere kendi metotlarınızı ekleyebilirsiniz: `impl int { fn kare(self) -> int { return self * self; } }`.
+
+### Kapanışlar ve generic'ler
+
+```alang
+fn uygula<T, U>(xs: [T], f: fn(T) -> U) -> [U] {
+    var sonuc: [U] = [];
+    for x in xs {
+        sonuc.push(f(x));
+    }
+    return sonuc;
+}
+
+struct Dugme {
+    etiket: str,
+    tiklaninca: fn(str) -> str,
+}
+
+fn main() {
+    print(uygula(["a", "bb", "ccc"], fn(s) => s.len()));   // [1, 2, 3]
+
+    let d = Dugme { etiket: "Kaydet", tiklaninca: fn(e) => e + " tıklandı" };
+    print(d.tiklaninca(d.etiket));                         // Kaydet tıklandı
+}
+```
+
+`T = str` argümandan bilindiği için `s`'nin tipini yazmak gerekmez. `U = int` ise kapanışın gövdesinden çıkarılır. Fonksiyon tipindeki bir struct alanı metot gibi çağrılabilir: `d.tiklaninca(...)`.
+
+**Alıştırma 13.1:** Bir `[str]` dizisindeki 3 harften uzun kelimeleri büyük harfe çevirip döndüren `uzunlari_buyut` fonksiyonunu `filter` ve `map` ile yazın.
+
+---
+
+## 14. Map ve Set
+
+`Map<K, V>` anahtarları değerlere eşleyen bir hash tablosudur. Anahtar herhangi bir tip olabilir (`int`, `str`, struct, enum...). Hash değeri her tip için otomatik hesaplanır.
 
 ```alang
 fn main() {
@@ -822,19 +1200,57 @@ fn main() {
     print(notlar.get_or("Mehmet", 0));   // 0
     print(notlar.has("Ayşe"));           // true
     print(notlar.len());                 // 2
+    print(notlar);                       // {"Ali": 90, "Ayşe": 92}
 
     for ad in notlar.keys() {
-        print("{ad}: {notlar.get(ad).unwrap()}");
+        print("{ad}: {notlar.get_or(ad, 0)}");
     }
     print(notlar.remove("Ali"));         // Some(90)
 }
 ```
 
-Map anahtarları eklenme sırasını korur. Mevcut uygulama basittir: arama doğrusal zamanda (O(n)) yapılır. Birkaç bin elemana kadar idealdir.
+- Ekleme, arama ve silme ortalama sabit zamanda (O(1)) yapılır.
+- `keys()` ve `values()` eklenme sırasını verir. `remove()` silinen anahtarın yerine son anahtarı taşır; silmeden sonra sıra değişebilir.
+- Diğer metotlar: `is_empty()`, `clear()`, `values()`.
+
+Struct'lar da anahtar olabilir:
+
+```alang
+struct Konum {
+    x: int,
+    y: int,
+}
+
+fn main() {
+    var harita: Map<Konum, str> = Map::new();
+    harita.set(Konum { x: 0, y: 0 }, "başlangıç");
+    harita.set(Konum { x: 3, y: 4 }, "hazine");
+    print(harita.get(Konum { x: 3, y: 4 }));                          // Some("hazine")
+    print(hash(Konum { x: 1, y: 2 }) == hash(Konum { x: 1, y: 2 }));  // true
+}
+```
+
+### Set
+
+`Set<T>` tekrar etmeyen elemanlardan oluşan bir kümedir:
+
+```alang
+fn main() {
+    var s = Set::from([3, 1, 3, 2, 1]);
+    print(s.len());        // 3
+    print(s.has(2));       // true
+    s.add(10);
+    s.remove(1);
+    print(s);              // {3, 10, 2}
+    print(s.items());      // [3, 10, 2]
+}
+```
+
+Metotlar: `Set::new()`, `Set::from(dizi)`, `len()`, `has(x)`, `add(x)`, `remove(x)` (eleman varsa `true` döndürür) ve `items()`.
 
 ---
 
-## 13. Modüller
+## 15. Modüller
 
 Programınızı birden fazla dosyaya bölebilirsiniz. `import` belirtilen dosyadaki her şeyi (fonksiyonlar, tipler, sabitler) kullanılabilir hale getirir:
 
@@ -867,7 +1283,7 @@ Tam bir örnek için `examples/moduller.al` dosyasına bakın.
 
 ---
 
-## 14. Giriş/çıkış
+## 16. Giriş/çıkış
 
 ```alang
 fn main() {
@@ -918,7 +1334,7 @@ Diğer yardımcılar: `parse_int(s)` ve `parse_float(s)` bir `Option` döndürü
 
 ---
 
-## 15. Bellek modeli: alang nasıl güvenli kalır?
+## 17. Bellek modeli: alang nasıl güvenli kalır?
 
 alang'ın Rust ile aynı hedefi var: çöp toplayıcı olmadan bellek güvenliği. Ancak oraya farklı bir yoldan gider.
 
@@ -933,7 +1349,7 @@ Rust bunu **referansları izleyerek** çözer. Borrow checker ve lifetime'lar he
 alang referansların **saklanmasına izin vermez**:
 
 1. **Her değer bağımsızdır.** Atama ve parametre geçirme değeri mantıksal olarak kopyalar. `let b = a;` yazdıktan sonra `a` ve `b` birbirini asla etkilemez.
-2. **Referans yalnızca `inout` ile ve yalnızca çağrı süresince vardır.** `inout` parametresi çağrı bitince ortadan kalkar; bir referansı bir değişkende, struct'ta ya da dizide saklamanın yolu yoktur. Bu yüzden sarkan referans oluşamaz ve lifetime yazmaya gerek kalmaz.
+2. **Referans yalnızca `inout` ile ve yalnızca çağrı süresince vardır.** `inout` parametresi çağrı bitince ortadan kalkar; bir referansı bir değişkende, struct'ta ya da dizide saklamanın yolu yoktur. Kapanışlar da değişkenleri referansla değil, kopyalayarak yakalar. Bu yüzden sarkan referans oluşamaz ve lifetime yazmaya gerek kalmaz.
 3. **Dışlayıcılık kuralı.** Bir değişken aynı çağrıya iki kez `inout` geçirilemez. Böylece bir fonksiyonun içinde iki farklı adın aynı değeri göstermesi imkânsız olur.
 
 ### Peki kopyalamak yavaş değil mi?
@@ -972,7 +1388,7 @@ Bu modelin bir bedeli de var: döngüsel veri yapıları (çift yönlü bağlı 
 
 ---
 
-## 16. Derleyiciyi kullanmak
+## 18. Derleyiciyi kullanmak
 
 ```sh
 alang run dosya.al [argümanlar...]   # derle ve çalıştır
@@ -1005,9 +1421,9 @@ ALANG_CFLAGS="-g -fsanitize=address" alang run program.al
 
 ---
 
-## 17. Sırada ne var?
+## 19. Sırada ne var?
 
-- `examples/` klasöründeki programları inceleyin. `hesap_makinesi.al` (sözcük çözümleyici ve ayrıştırıcı), `hayat_oyunu.al` ve `kelime_sayaci.al` dilin özelliklerini birlikte kullanır.
+- `examples/` klasöründeki programları inceleyin. `hesap_makinesi.al` (sözcük çözümleyici ve ayrıştırıcı), `hayat_oyunu.al`, `kelime_sayaci.al`, `traitler.al` ve `kapanislar.al` dilin özelliklerini birlikte kullanır.
 - Ayrıntılar için [Dil Başvuru Kılavuzu](referans.md)'na bakın.
 - Kendi projelerinizi yazın: bir yapılacaklar listesi, bir metin tabanlı oyun, bir JSON ayrıştırıcı...
 
@@ -1062,6 +1478,57 @@ fn aralik(xs: [int]) -> int {
 
 fn main() {
     print(aralik([4, 9, 1, 7]));   // 8
+}
+```
+</details>
+
+<details>
+<summary>12.1</summary>
+
+```alang
+trait Hayvan {
+    fn ad(self) -> str;
+    fn ses(self) -> str;
+}
+
+struct Kedi { isim: str }
+struct Kopek { isim: str }
+
+impl Hayvan for Kedi {
+    fn ad(self) -> str { return self.isim; }
+    fn ses(self) -> str { return "miyav"; }
+}
+
+impl Hayvan for Kopek {
+    fn ad(self) -> str { return self.isim; }
+    fn ses(self) -> str { return "hav"; }
+}
+
+fn koro<T: Hayvan>(hs: [T]) {
+    for h in hs {
+        print("{h.ad()} der ki {h.ses()}");
+    }
+}
+
+fn main() {
+    koro([Kedi { isim: "Tekir" }, Kedi { isim: "Pamuk" }]);
+    koro([Kopek { isim: "Karabaş" }]);
+}
+```
+
+Bir dizinin elemanları aynı tipte olmalıdır; bu yüzden kediler ve köpekler ayrı dizilerde. Farklı tipleri tek dizide tutmak için bir enum kullanın.
+</details>
+
+<details>
+<summary>13.1</summary>
+
+```alang
+fn uzunlari_buyut(xs: [str]) -> [str] {
+    return xs.filter(fn(k) => k.len() > 3).map(fn(k) => k.upper());
+}
+
+fn main() {
+    print(uzunlari_buyut(["bir", "masa", "ve", "kalem"]));   // ["MASA", "KALEM"]
 }
 ```
 </details>

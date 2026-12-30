@@ -4,6 +4,11 @@ use crate::ast::*;
 use crate::error::{Error, Span};
 use crate::lexer::{lex_from, Tok, Token};
 
+enum ImplItem {
+    Inherent(Vec<FnDef>),
+    Trait(ImplDef),
+}
+
 pub struct Parsed {
     pub prog: Program,
     pub imports: Vec<(String, Span)>,
@@ -121,22 +126,68 @@ impl Parser {
                 }
                 Tok::Struct => prog.structs.push(self.struct_def()?),
                 Tok::Enum => prog.enums.push(self.enum_def()?),
-                Tok::Impl => {
-                    let fs = self.impl_block()?;
-                    prog.fns.extend(fs);
-                }
-                Tok::Fn => prog.fns.push(self.fn_def(None)?),
-                _ => return self.err("'fn', 'struct', 'enum', 'impl', 'const' ya da 'import'"),
+                Tok::Impl => match self.impl_block()? {
+                    ImplItem::Inherent(fs) => prog.fns.extend(fs),
+                    ImplItem::Trait(i) => prog.impls.push(i),
+                },
+                Tok::Trait => prog.traits.push(self.trait_def()?),
+                Tok::Fn => prog.fns.push(self.fn_def(None, false)?.0),
+                _ => return self.err("'fn', 'struct', 'enum', 'trait', 'impl', 'const' ya da 'import'"),
             }
         }
         Ok(Parsed { prog, imports })
     }
 
-    fn tparams(&mut self) -> Result<Vec<String>, Error> {
+    /// `<T, U: Show + Ord>`: tip parametreleri ve sınırları.
+    fn tparams_bounded(&mut self) -> Result<(Vec<String>, Vec<(String, Vec<String>)>), Error> {
         if !self.eat(&Tok::Lt) {
-            return Ok(vec![]);
+            return Ok((vec![], vec![]));
         }
-        self.list(Tok::Gt, |p| Ok(p.ident("tip parametresi")?.0))
+        let items = self.list(Tok::Gt, |p| {
+            let (name, _) = p.ident("tip parametresi")?;
+            let mut bounds = vec![];
+            if p.eat(&Tok::Colon) {
+                bounds.push(p.ident("trait adı")?.0);
+                while p.eat(&Tok::Plus) {
+                    bounds.push(p.ident("trait adı")?.0);
+                }
+            }
+            Ok((name, bounds))
+        })?;
+        let names = items.iter().map(|(n, _)| n.clone()).collect();
+        let bounds = items.into_iter().filter(|(_, b)| !b.is_empty()).collect();
+        Ok((names, bounds))
+    }
+
+    /// Sınır alamayan tip parametreleri (struct ve enum).
+    fn tparams(&mut self) -> Result<Vec<String>, Error> {
+        let span = self.span();
+        let (names, bounds) = self.tparams_bounded()?;
+        if !bounds.is_empty() {
+            return Err(Error::new(
+                "struct ve enum tip parametrelerine trait sınırı yazılamaz; sınırı metotlara ya da impl bloğuna yazın",
+                span,
+            ));
+        }
+        Ok(names)
+    }
+
+    fn trait_def(&mut self) -> Result<TraitDef, Error> {
+        self.expect(Tok::Trait)?;
+        let (name, span) = self.ident("trait adı")?;
+        if self.check(&Tok::Lt) {
+            return Err(Error::new("trait'ler tip parametresi almaz", self.span()));
+        }
+        self.expect(Tok::LBrace)?;
+        let self_ty = Type::Named("Self".into(), vec![]);
+        let mut methods = vec![];
+        while !self.eat(&Tok::RBrace) {
+            if !self.check(&Tok::Fn) {
+                return self.err("'fn' ya da '}'");
+            }
+            methods.push(self.fn_def(Some(("", &self_ty, &[], &[])), true)?);
+        }
+        Ok(TraitDef { name, methods, span })
     }
 
     fn struct_def(&mut self) -> Result<StructDef, Error> {
@@ -166,24 +217,45 @@ impl Parser {
         Ok(EnumDef { name, tparams, variants, span })
     }
 
-    fn impl_block(&mut self) -> Result<Vec<FnDef>, Error> {
-        self.expect(Tok::Impl)?;
-        let tps = self.tparams()?;
-        let (tname, _) = self.ident("tip adı")?;
-        let targs = if self.eat(&Tok::Lt) { self.list(Tok::Gt, |p| p.ty())? } else { vec![] };
-        let self_ty = Type::Named(tname.clone(), targs);
+    fn impl_block(&mut self) -> Result<ImplItem, Error> {
+        let span = self.expect(Tok::Impl)?;
+        let (tps, bounds) = self.tparams_bounded()?;
+        let tspan = self.span();
+        let first = self.ty()?;
+        let (trait_name, self_ty) = if self.eat(&Tok::For) {
+            match first {
+                Type::Named(n, a) if a.is_empty() => (Some(n), self.ty()?),
+                _ => return Err(Error::new("'for' öncesinde bir trait adı bekleniyordu", tspan)),
+            }
+        } else {
+            (None, first)
+        };
+        let Some(head) = self_ty.head() else {
+            return Err(Error::new(format!("'{}' tipi için impl yazılamaz", self_ty), tspan));
+        };
         self.expect(Tok::LBrace)?;
         let mut fs = vec![];
         while !self.eat(&Tok::RBrace) {
             if !self.check(&Tok::Fn) {
                 return self.err("'fn' ya da '}'");
             }
-            fs.push(self.fn_def(Some((&tname, &self_ty, &tps)))?);
+            let mut f = self.fn_def(Some((&head, &self_ty, &tps, &bounds)), false)?.0;
+            replace_self_in_fn(&mut f, &self_ty);
+            fs.push(f);
         }
-        Ok(fs)
+        Ok(match trait_name {
+            Some(trait_name) => ImplItem::Trait(ImplDef { trait_name, tparams: tps, bounds, self_ty, fns: fs, span }),
+            None => ImplItem::Inherent(fs),
+        })
     }
 
     fn ty(&mut self) -> Result<Type, Error> {
+        if self.eat(&Tok::Fn) {
+            self.expect(Tok::LParen)?;
+            let ps = self.list(Tok::RParen, |p| p.ty())?;
+            let ret = if self.eat(&Tok::Arrow) { self.ty()? } else { Type::Void };
+            return Ok(Type::Fn(ps, Box::new(ret)));
+        }
         if self.eat(&Tok::LBracket) {
             let inner = self.ty()?;
             self.expect(Tok::RBracket)?;
@@ -200,17 +272,28 @@ impl Parser {
         })
     }
 
-    fn fn_def(&mut self, imp: Option<(&str, &Type, &[String])>) -> Result<FnDef, Error> {
+    /// Fonksiyon ya da metot. `imp`: (tip başı, self tipi, impl tip parametreleri, sınırları).
+    /// `in_trait` ise gövde yerine `;` gelebilir; dönen bool gövde olup olmadığıdır.
+    #[allow(clippy::type_complexity)]
+    fn fn_def(
+        &mut self,
+        imp: Option<(&str, &Type, &[String], &[(String, Vec<String>)])>,
+        in_trait: bool,
+    ) -> Result<(FnDef, bool), Error> {
         self.expect(Tok::Fn)?;
         let (name, span) = self.ident("fonksiyon adı")?;
-        let own_tps = self.tparams()?;
+        let tps_span = self.span();
+        let (own_tps, own_bounds) = self.tparams_bounded()?;
+        if in_trait && !own_tps.is_empty() {
+            return Err(Error::new("trait metotları kendi tip parametrelerini alamaz", tps_span));
+        }
         self.expect(Tok::LParen)?;
         let mut params: Vec<Param> = vec![];
         while !self.check(&Tok::RParen) {
             let inout = self.eat(&Tok::Inout);
             let (pname, pspan) = self.ident("parametre adı")?;
             if pname == "self" {
-                let Some((_, st, _)) = imp else {
+                let Some((_, st, _, _)) = imp else {
                     return Err(Error::new("'self' yalnızca impl bloklarındaki metotlarda kullanılabilir", pspan));
                 };
                 if !params.is_empty() {
@@ -228,12 +311,17 @@ impl Parser {
         }
         self.expect(Tok::RParen)?;
         let ret = if self.eat(&Tok::Arrow) { self.ty()? } else { Type::Void };
-        let body = self.block()?;
-        let (name, tparams) = match imp {
-            Some((tn, _, itps)) => (format!("{}::{}", tn, name), itps.iter().cloned().chain(own_tps).collect()),
-            None => (name, own_tps),
+        let (body, has_body) = if in_trait && self.eat(&Tok::Semi) { (vec![], false) } else { (self.block()?, true) };
+        let (name, tparams, bounds) = match imp {
+            Some((_, _, _, _)) if in_trait => (name, own_tps, own_bounds),
+            Some((tn, _, itps, ibounds)) => (
+                format!("{}::{}", tn, name),
+                itps.iter().cloned().chain(own_tps).collect(),
+                ibounds.iter().cloned().chain(own_bounds).collect(),
+            ),
+            None => (name, own_tps, own_bounds),
         };
-        Ok(FnDef { name, tparams, params, ret, body, span })
+        Ok((FnDef { name, tparams, bounds, params, ret, body, span }, has_body))
     }
 
     // ---- deyimler ----
@@ -515,11 +603,55 @@ impl Parser {
             } else if self.check(&Tok::Question) {
                 let span = self.advance().span;
                 e = Expr::new(ExprKind::Try(Box::new(e)), span);
+            } else if self.check(&Tok::LParen) {
+                // fonksiyon değeri döndüren bir ifadenin çağrılması: make()(1), (f)(2), xs[0](3)
+                let span = self.span();
+                let args = self.call_args()?;
+                e = Expr::new(ExprKind::Call { callee: Callee::Value(Box::new(e)), args, parens: true }, span);
             } else {
                 break;
             }
         }
         Ok(e)
+    }
+
+    /// `fn(x: int, y) -> int => ifade` ya da `fn(x) { ... }`
+    fn lambda(&mut self) -> Result<Expr, Error> {
+        let span = self.expect(Tok::Fn)?;
+        if !self.check(&Tok::LParen) {
+            return Err(Error::new(
+                "iç içe adlı fonksiyon tanımlanamaz; kapanış için 'fn(x) => ...' yazın",
+                self.span(),
+            ));
+        }
+        self.expect(Tok::LParen)?;
+        let params = self.list(Tok::RParen, |p| {
+            if p.check(&Tok::Inout) {
+                return Err(Error::new("kapanış parametreleri 'inout' olamaz", p.span()));
+            }
+            let (name, pspan) = p.ident("parametre adı")?;
+            let ty = if p.eat(&Tok::Colon) { Some(p.ty()?) } else { None };
+            Ok((name, ty, pspan))
+        })?;
+        let ret = if self.eat(&Tok::Arrow) { Some(self.ty()?) } else { None };
+        let (body, expr_body) = if self.eat(&Tok::FatArrow) {
+            let e = self.with_struct(true, |p| p.expr())?;
+            (vec![Stmt::Expr(e)], true)
+        } else if self.check(&Tok::LBrace) {
+            (self.block()?, false)
+        } else {
+            return self.err("'=>' ya da '{'");
+        };
+        let lam = Lambda {
+            params,
+            ret,
+            body,
+            expr_body,
+            captures: vec![],
+            param_tys: vec![],
+            ret_ty: Type::Unknown,
+        };
+        Ok(Expr::new(ExprKind::Lambda(Box::new(lam)), span))
     }
 
     fn primary(&mut self) -> Result<Expr, Error> {
@@ -538,6 +670,7 @@ impl Parser {
                 interp(s, span)?
             }
             Tok::True | Tok::False => ExprKind::Bool(self.advance().tok == Tok::True),
+            Tok::Fn => return self.lambda(),
             Tok::LParen => {
                 self.advance();
                 let e = self.with_struct(true, |p| p.expr())?;

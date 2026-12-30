@@ -48,6 +48,8 @@ fn main() {
     for s in st.items {
         print("{s} -> {area(s)}");
     }
+    let big = st.items.filter(fn(s) => area(s) > 5.0);
+    print(big);             // [Rect(2.0, 3.0)]
     print(parse("42"));     // Ok(42)
     print(parse("x"));      // Err("not a number: x")
 }
@@ -86,13 +88,15 @@ cargo test                      # tüm testler / all tests
 ## Özellikler / Features
 
 - **Tipler / Types:** `int`, `float`, `bool`, `str`, dinamik diziler `[T]` / growable arrays, `struct`, `enum` (veri taşıyan varyantlarla / with data-carrying variants)
-- **Generic'ler / Generics:** generic fonksiyonlar, struct'lar, enum'lar ve metotlar; tip çıkarımıyla / generic functions, structs, enums and methods, with type inference
+- **Generic'ler / Generics:** generic fonksiyonlar, struct'lar, enum'lar ve metotlar; tip çıkarımı ve trait sınırlarıyla / generic functions, structs, enums and methods, with type inference and trait bounds
+- **Trait'ler / Traits:** varsayılan metotlar, `Self`, statik metotlar, yerleşik tipler için impl, koşullu impl'ler; `Ord` ve `Show` ile özel sıralama ve gösterim / default methods, `Self`, static methods, impls for built-in types, conditional impls; custom ordering and printing via `Ord` and `Show`
+- **Kapanışlar / Closures:** `fn(x) => x * 2`, fonksiyon tipleri / function types `fn(int) -> int`, kopyalayarak yakalama / capture by copy; `map`, `filter`, `fold`, `sort_by`...
 - **match:** iç içe desenler ve kapsayıcılık denetimi / nested patterns and exhaustiveness checking
 - **Hata yönetimi / Error handling:** `Option<T>`, `Result<T, E>`, `?` operatörü / operator; `null` ve istisna yok / no null, no exceptions
 - **Metotlar / Methods:** `impl` blokları, `self` / `inout self`
 - **Bellek / Memory:** referans sayımı + copy-on-write, belirlenimci serbest bırakma, çöp toplayıcı yok / reference counting + copy-on-write, deterministic freeing, no GC
 - **Güvenlik / Safety:** taşma, sıfıra bölme ve sınır dışı erişim tanımsız davranış değil, panik üretir / overflow, division by zero and out-of-bounds access panic instead of being undefined behaviour
-- **Diğer / Also:** metin yerleştirme / string interpolation `"{x}"`, `for` döngüleri / loops, `import` ile modüller / modules, sabitler / constants, `Map<K, V>`, dosya ve konsol G/Ç / file and console I/O
+- **Diğer / Also:** metin yerleştirme / string interpolation `"{x}"`, `for` döngüleri / loops, `import` ile modüller / modules, sabitler / constants, hash tabanlı / hash-based `Map<K, V>` ve / and `Set<T>`, dosya ve konsol G/Ç / file and console I/O
 - **Araçlar / Tooling:** birden fazla hatayı birlikte raporlayan Türkçe hata mesajları / multi-error reporting with precise locations, VS Code sözdizimi renklendirme / syntax highlighting (`editors/vscode`)
 
 ## Ana fikir / The core idea
@@ -104,7 +108,7 @@ cargo test                      # tüm testler / all tests
 | Dışlayıcılık: `f(&x, &x)` yasak / Exclusivity: `f(&x, &x)` is rejected | Paylaşılan değiştirme yok / No shared mutation |
 | Copy-on-write | Kopyalama ucuz / Copies are cheap |
 
-Ayrıntılar / Details: [rehber §15](docs/tr/rehber.md#15-bellek-modeli-alang-nasıl-güvenli-kalır) · [guide §15](docs/en/guide.md#15-the-memory-model-how-alang-stays-safe)
+Ayrıntılar / Details: [rehber §17](docs/tr/rehber.md#17-bellek-modeli-alang-nasıl-güvenli-kalır) · [guide §17](docs/en/guide.md#17-the-memory-model-how-alang-stays-safe)
 
 ## Proje yapısı / Project layout
 
@@ -112,7 +116,7 @@ Ayrıntılar / Details: [rehber §15](docs/tr/rehber.md#15-bellek-modeli-alang-n
 src/
   lexer.rs      sözcük çözümleyici / tokenizer
   parser.rs     ayrıştırıcı → AST / parser → AST
-  checker.rs    tip denetimi, generic örnekleme / type checking, generic instantiation
+  checker.rs    tip denetimi, trait'ler, generic örnekleme / type checking, traits, generic instantiation
   codegen.rs    C kodu üretimi, sahiplik / C code generation, ownership
   types.rs      tip ortamı / type environment
   prelude.al    standart prelude (alang ile yazılmış) / standard prelude (written in alang)

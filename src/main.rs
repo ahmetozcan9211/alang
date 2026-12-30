@@ -130,6 +130,8 @@ fn load_source(
     prog.enums.extend(parsed.prog.enums);
     prog.fns.extend(parsed.prog.fns);
     prog.consts.extend(parsed.prog.consts);
+    prog.traits.extend(parsed.prog.traits);
+    prog.impls.extend(parsed.prog.impls);
     let dir = Path::new(&path).parent().map(Path::to_path_buf).unwrap_or_default();
     for (imp, span) in parsed.imports {
         let target = dir.join(&imp);

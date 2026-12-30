@@ -1,0 +1,53 @@
+daire: 3.0
+[kare büyük]
+15.0
+["[kare büyük]", "[kare küçük]"]
+12,05 TL
+fiyat: 0,99 TL
+[1,00 TL, 2,50 TL]
+Some(12,05 TL)
+0,07 TL
+Kutu<5,00 TL>
+[v1.9, v1.10, v2.0]
+true
+v3.1
+armut
+10
+abc
+15
+21
+12
+[3, 6, 9]
+[2, 4, 6]
+10
+[1, 2, 3]
+true
+false
+2
+Some(8)
+Some(2)
+["xx", "yy"]
+["elma", "ayva", "kiraz", "zeytin"]
+öğe 1
+öğe 2
+1
+<<ab
+<<xy
+tıklandı: tamam
+[20, 20, 9]
+200
+Some(225)
+None
+50
+Some(39601)
+None
+1
+51
+1532926
+Some("yeni")
+true
+3
+true
+true
+false
+[3, 10, 2]

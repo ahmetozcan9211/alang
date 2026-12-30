@@ -1,0 +1,15 @@
+21
+10
+29
+[6, 10, 4]
+55
+Some(12)
+çift: 3
+büyük: 2
+["muz", "elma", "armut", "kiraz", "üzüm"]
+- muz
+- elma
+- armut
+- kiraz
+- üzüm
+{3: ["muz"], 4: ["elma"], 5: ["armut", "kiraz"], 6: ["üzüm"]}

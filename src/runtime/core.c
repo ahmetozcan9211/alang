@@ -112,7 +112,14 @@ static AlStr *al_str_f(double v) {
     char t[64];
     if (isnan(v)) return al_str_c("nan");
     if (isinf(v)) return al_str_c(v > 0 ? "inf" : "-inf");
-    for (int p = 1; p <= 17; p++) { snprintf(t, sizeof t, "%.*g", p, v); if (strtod(t, NULL) == v) break; }
+    int p = 1;
+    for (; p <= 17; p++) { snprintf(t, sizeof t, "%.*g", p, v); if (strtod(t, NULL) == v) break; }
+    char *e = strchr(t, 'e');
+    if (e) {
+        /* %g kısa hassasiyette 10.0'ı "1e+01" yazar; küçük üslerde düz yazıma geç */
+        int x = atoi(e + 1);
+        if (x >= 0 && x < 16) snprintf(t, sizeof t, "%.*g", p > x + 1 ? p : x + 1, v);
+    }
     if (!strpbrk(t, ".en")) strcat(t, ".0");
     return al_str_c(t);
 }
@@ -244,3 +251,39 @@ static int64_t al_clock_ms(void) {
     timespec_get(&ts, TIME_UTC);
     return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
+
+/* ---- fonksiyon değerleri (kapanışlar) ----
+   Her fonksiyon değeri { çağrı işaretçisi, ortam } çiftidir. Ortam, yakalanan
+   değerlerin kopyalarını tutan referans sayımlı bir bloktur (yakalama yoksa NULL). */
+typedef struct AlFnHdr { int64_t rc; void (*drop)(struct AlFnHdr *); } AlFnHdr;
+static inline AlFnHdr *al_env_alloc(size_t size, void (*drop)(AlFnHdr *)) {
+    AlFnHdr *h = malloc(size);
+    if (!h) al_oom();
+    h->rc = 1;
+    h->drop = drop;
+    return h;
+}
+static inline void al_env_retain(AlFnHdr *h) { if (h) h->rc++; }
+static inline void al_env_release(AlFnHdr *h) { if (h && --h->rc == 0) h->drop(h); }
+
+/* ---- hash ---- */
+static inline uint64_t al_mix(uint64_t h) {
+    h ^= h >> 33; h *= 0xff51afd7ed558ccdULL;
+    h ^= h >> 33; h *= 0xc4ceb9fe1a85ec53ULL;
+    h ^= h >> 33;
+    return h;
+}
+static inline uint64_t al_hash_comb(uint64_t a, uint64_t b) { return al_mix(a * 31 + b + 0x9e3779b97f4a7c15ULL); }
+static inline uint64_t al_hash_i(int64_t x) { return al_mix((uint64_t)x); }
+static inline uint64_t al_hash_b(bool x) { return al_mix(x ? 1 : 2); }
+static inline uint64_t al_hash_f(double x) {
+    if (x == 0) x = 0; /* -0.0 ve 0.0 eşittir */
+    uint64_t u; memcpy(&u, &x, sizeof u);
+    return al_mix(u);
+}
+static inline uint64_t al_hash_s(AlStr *s) {
+    uint64_t h = 1469598103934665603ULL;
+    for (int64_t i = 0; i < s->len; i++) { h ^= (unsigned char)s->data[i]; h *= 1099511628211ULL; }
+    return al_mix(h);
+}
+static inline int64_t al_hash_out(uint64_t h) { return (int64_t)(h >> 1); }

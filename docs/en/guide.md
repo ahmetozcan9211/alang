@@ -19,12 +19,14 @@ For complete details, see the [Language Reference](reference.md).
 9. [Enums and match](#9-enums-and-match)
 10. [Error handling: Option, Result and ?](#10-error-handling-option-result-and-)
 11. [Generics](#11-generics)
-12. [Map](#12-map)
-13. [Modules](#13-modules)
-14. [Input and output](#14-input-and-output)
-15. [The memory model: how alang stays safe](#15-the-memory-model-how-alang-stays-safe)
-16. [Using the compiler](#16-using-the-compiler)
-17. [Where to go next](#17-where-to-go-next)
+12. [Traits](#12-traits)
+13. [Closures](#13-closures)
+14. [Map and Set](#14-map-and-set)
+15. [Modules](#15-modules)
+16. [Input and output](#16-input-and-output)
+17. [The memory model: how alang stays safe](#17-the-memory-model-how-alang-stays-safe)
+18. [Using the compiler](#18-using-the-compiler)
+19. [Where to go next](#19-where-to-go-next)
 
 ---
 
@@ -393,7 +395,7 @@ fn main() {
 
 The `&` at the call site is mandatory, so anyone reading the call can see which variables may change.
 
-**The exclusivity rule:** the same variable cannot be passed as `inout` twice in one call. `swap(&x, &x)` is a compile error. This rule makes it impossible for two different names to refer to the same memory (aliasing). See [chapter 15](#15-the-memory-model-how-alang-stays-safe) for details.
+**The exclusivity rule:** the same variable cannot be passed as `inout` twice in one call. `swap(&x, &x)` is a compile error. This rule makes it impossible for two different names to refer to the same memory (aliasing). See [chapter 17](#17-the-memory-model-how-alang-stays-safe) for details.
 
 ---
 
@@ -430,6 +432,8 @@ fn main() {
     print(words.join("-"));       // "a-b-c"
 }
 ```
+
+`sort()` works on arrays of `int`, `float` and `str`, and on arrays of any type that implements the `Ord` trait ([chapter 12](#12-traits)). Methods that take closures, such as `map`, `filter` and `fold`, are in [chapter 13](#13-closures).
 
 An out-of-bounds index stops the program with a panic instead of corrupting memory:
 
@@ -738,7 +742,7 @@ Generics let you write code once and use it with many types.
 ### Generic functions
 
 ```alang
-fn largest<T>(xs: [T]) -> Option<T> {
+fn largest<T: Ord>(xs: [T]) -> Option<T> {
     if xs.len() == 0 {
         return None;
     }
@@ -758,7 +762,9 @@ fn main() {
 }
 ```
 
-The compiler infers `T` from the arguments. Generic functions work like **templates**: a separate copy is produced for each type and checked against that type. If you call `largest` with a type that can't be compared with `>`, the error is reported for that type. There is no runtime cost.
+The compiler infers `T` from the arguments. `T: Ord` is a **trait bound**: it says "whatever `T` is, it must be comparable with `>`". Without the bound, `>` can't be used in a generic body, because not every type can be ordered. Traits are covered in detail in [chapter 12](#12-traits).
+
+Generic functions are checked twice: first while `T` is still unknown (only the operations its bounds allow can be used), then for each concrete type. The compiler produces a separate copy for each type, so there is no runtime cost.
 
 ### Generic structs and methods
 
@@ -805,39 +811,452 @@ fn main() {
 }
 ```
 
-The prelude also includes the generic functions `min(a, b)` and `max(a, b)`.
+The prelude also includes the generic functions `min(a, b)` and `max(a, b)` (both need `T: Ord`).
 
 ---
 
-## 12. Map
+## 12. Traits
 
-`Map<K, V>` maps keys to values:
+A trait describes a **behavior** that several types share, such as "has an area", "can be turned into text" or "can be ordered". A trait contains only method signatures, and optionally default bodies. Types provide the methods with `impl Trait for Type`.
+
+### Defining and implementing a trait
 
 ```alang
-fn main() {
-    var scores: Map<str, int> = Map::new();
-    scores.set("Alan", 85);
-    scores.set("Grace", 92);
-    scores.set("Alan", 90);               // updates
+trait Shape {
+    fn area(self) -> float;
+    fn name(self) -> str;
 
-    print(scores.get("Alan"));            // Some(90)
-    print(scores.get("Linus"));           // None
-    print(scores.get_or("Linus", 0));     // 0
-    print(scores.has("Grace"));           // true
-    print(scores.len());                  // 2
-
-    for name in scores.keys() {
-        print("{name}: {scores.get(name).unwrap()}");
+    // default method: an implementing type may write its own version
+    fn describe(self) -> str {
+        return "{self.name()}, area {self.area()}";
     }
-    print(scores.remove("Alan"));         // Some(90)
+}
+
+struct Circle {
+    r: float,
+}
+
+struct Rect {
+    w: float,
+    h: float,
+}
+
+impl Shape for Circle {
+    fn area(self) -> float {
+        return 3.14159 * self.r * self.r;
+    }
+    fn name(self) -> str {
+        return "circle";
+    }
+}
+
+impl Shape for Rect {
+    fn area(self) -> float {
+        return self.w * self.h;
+    }
+    fn name(self) -> str {
+        return "rectangle";
+    }
+    fn describe(self) -> str {
+        return "{self.w} x {self.h} rectangle";
+    }
+}
+
+fn main() {
+    let c = Circle { r: 1.0 };
+    let r = Rect { w: 2.0, h: 3.0 };
+    print(c.describe());   // circle, area 3.14159
+    print(r.describe());   // 2.0 x 3.0 rectangle
+    print(r.area());       // 6.0
 }
 ```
 
-Map keys keep their insertion order. The current implementation is simple: lookups are linear (O(n)), which works well up to a few thousand entries.
+- Methods without a body (ending in `;`) are **required**. If an impl leaves one out, the compiler tells you which method is missing.
+- Methods with a body are **defaults**: if the implementing type doesn't write one, the trait's version is used.
+- The signature in the impl must match the trait exactly (parameters, `inout self` and return type).
+- Trait methods are called like the type's own methods. A type can't have two methods with the same name.
+
+### Trait bounds
+
+In a generic function, `T: Trait` says "`T` can be any type that implements this trait". Inside the function, values of type `T` can only use the methods their bounds provide:
+
+```alang
+trait Shape {
+    fn area(self) -> float;
+}
+
+struct Square {
+    a: float,
+}
+
+impl Shape for Square {
+    fn area(self) -> float {
+        return self.a * self.a;
+    }
+}
+
+fn total_area<T: Shape>(xs: [T]) -> float {
+    var t = 0.0;
+    for x in xs {
+        t = t + x.area();
+    }
+    return t;
+}
+
+fn main() {
+    print(total_area([Square { a: 1.0 }, Square { a: 2.0 }]));   // 5.0
+}
+```
+
+Several bounds are joined with `+`: `fn f<T: Show + Ord>(x: T)`. If you call the function with a type that doesn't meet the bound, the error points at the call:
+
+```text
+hata: 'Point' tipi 'Shape' trait'ini uygulamıyor ('total_area' için T: Shape gerekli; 'impl Shape for Point' ekleyin)
+      (type 'Point' does not implement trait 'Shape' ('total_area' needs T: Shape; add 'impl Shape for Point'))
+```
+
+Generic bodies are also checked before `T` is known. If you call `x.area()` without the bound, you get an error even if the function is never called:
+
+```text
+hata: 'T' tipinin 'area' adında bir metodu yok; trait sınırı ekleyin: T: Shape
+      (type 'T' has no method named 'area'; add a trait bound: T: Shape)
+```
+
+`==` and `!=` work structurally on every type and need no bound. `print`, `to_str` and `"{x}"` also work on every type.
+
+### Built-in traits: Ord and Show
+
+The prelude defines two traits:
+
+| Trait | Method | What it gives you |
+|---|---|---|
+| `Ord` | `fn cmp(self, other: Self) -> int` | `<`, `<=`, `>`, `>=`, `sort()`, `min`, `max` |
+| `Show` | `fn show(self) -> str` | `print`, `to_str` and `"{x}"` use this text |
+
+`int`, `float` and `str` already implement `Ord`. `cmp` must return a negative number if `self` is smaller, 0 if they are equal, and a positive number if `self` is larger:
+
+```alang
+struct Version {
+    major: int,
+    minor: int,
+}
+
+impl Ord for Version {
+    fn cmp(self, o: Version) -> int {
+        if self.major != o.major {
+            return self.major - o.major;
+        }
+        return self.minor - o.minor;
+    }
+}
+
+impl Show for Version {
+    fn show(self) -> str {
+        return "v{self.major}.{self.minor}";
+    }
+}
+
+fn main() {
+    var vs = [Version { major: 2, minor: 0 }, Version { major: 1, minor: 10 }, Version { major: 1, minor: 2 }];
+    vs.sort();
+    print(vs);                      // [v1.2, v1.10, v2.0]
+    print(vs[0] < vs[1]);           // true
+    print(max(vs[0], vs[2]));       // v2.0
+    print("newest: {vs[2]}");       // newest: v2.0
+    print(Some(vs[0]));             // Some(v1.2)
+}
+```
+
+`Show` is used inside nested values too: when a `[Version]` or an `Option<Version>` is printed, each element is shown with its own `show` method. Types that don't implement `Show` use the default form (`Version { major: 1, minor: 2 }`).
+
+### Self and static methods
+
+Inside a trait, `Self` stands for the type that implements it. Methods that don't take `self` are **static**; in generic code they are called as `T::method()`. You can also implement traits for the built-in types (`int`, `float`, `bool`, `str`, `[T]`):
+
+```alang
+trait Monoid {
+    fn empty() -> Self;
+    fn combine(self, o: Self) -> Self;
+}
+
+impl Monoid for int {
+    fn empty() -> int {
+        return 0;
+    }
+    fn combine(self, o: int) -> int {
+        return self + o;
+    }
+}
+
+impl Monoid for str {
+    fn empty() -> str {
+        return "";
+    }
+    fn combine(self, o: str) -> str {
+        return self + o;
+    }
+}
+
+fn combine_all<T: Monoid>(xs: [T]) -> T {
+    var result = T::empty();
+    for x in xs {
+        result = result.combine(x);
+    }
+    return result;
+}
+
+fn main() {
+    print(combine_all([1, 2, 3]));         // 6
+    print(combine_all(["a", "b", "c"]));   // abc
+}
+```
+
+`Self` also works in ordinary `impl` blocks: `fn new(x: int) -> Self { return Self { x: x }; }`.
+
+### Generic impls
+
+You can implement a trait for a generic type and put bounds on its type parameters:
+
+```alang
+struct Box<T> {
+    content: T,
+}
+
+impl<T: Show> Show for Box<T> {
+    fn show(self) -> str {
+        return "Box(" + self.content.show() + ")";
+    }
+}
+
+struct Apple {
+    grams: int,
+}
+
+impl Show for Apple {
+    fn show(self) -> str {
+        return "{self.grams} g apple";
+    }
+}
+
+fn main() {
+    print(Box { content: Apple { grams: 150 } });   // Box(150 g apple)
+    print(Box { content: 5 });                      // Box { content: 5 }
+}
+```
+
+`Box<T>` implements `Show` only when `T` implements `Show` too. `int` doesn't implement `Show`, so `Box<int>` uses the default form.
+
+**Exercise 12.1:** Define an `Animal` trait with methods `sound(self) -> str` and `name(self) -> str`. Implement it for `Cat` and `Dog`. Write a generic `choir` function that prints `"<name> says <sound>"` for each animal in an array.
 
 ---
 
-## 13. Modules
+## 13. Closures
+
+A closure is an anonymous function that can be passed around like a value. It is written with `fn`:
+
+```alang
+fn main() {
+    let double = fn(x: int) -> int {
+        return x * 2;
+    };
+    let square = fn(x: int) => x * x;   // short form: => expression
+    print(double(5));                    // 10
+    print(square(5));                    // 25
+}
+```
+
+- In block form (`{ ... }`), the return type is written with `->`. If you leave it out, it is inferred from the first `return` statement.
+- In the short form (`=> expression`), the return type is inferred from the expression.
+- Parameter types can be left out when the expected type is known (see below).
+
+### Function types
+
+Functions have types too: `fn(int) -> int`, `fn(str, str) -> bool` for one taking two `str`s and returning `bool`, or `fn(int)` for one that returns nothing. Functions can be passed as arguments, returned, and stored in variables, arrays and struct fields. Named functions and methods (`Point::length`) can be used as values too:
+
+```alang
+fn twice(f: fn(int) -> int, x: int) -> int {
+    return f(f(x));
+}
+
+fn add_one(x: int) -> int {
+    return x + 1;
+}
+
+fn main() {
+    print(twice(add_one, 5));                // 7
+    print(twice(fn(x) => x * 10, 5));        // 500
+    let ops = [add_one, fn(x: int) => x - 1];
+    print(ops[1](10));                       // 9
+}
+```
+
+We didn't write the type of `x` in `fn(x) => x * 10`: `twice` expects a `fn(int) -> int`, so the compiler knows it.
+
+### Capture: values are copied
+
+Closures can use variables from their surroundings. In alang, capture is **by copy**: the closure keeps a copy of the value as it was when the closure was created. Changing the variable later doesn't affect the closure, and the closure can't change the value it captured:
+
+```alang
+fn adder(n: int) -> fn(int) -> int {
+    return fn(x) => x + n;      // n is copied
+}
+
+fn main() {
+    let add_ten = adder(10);
+    print(add_ten(5));          // 15
+
+    var name = "Ada";
+    let greet = fn() => "Hello " + name;
+    name = "Alan";
+    print(greet());             // Hello Ada
+    print(name);                // Alan
+}
+```
+
+This rule protects alang's memory model. Closures never hold references, so no matter how long a closure lives, it can't leave a dangling reference, and no lifetimes are needed. If you try to change a captured value:
+
+```text
+hata: 'counter' kapanış tarafından yakalandı; kapanışlar değerleri kopyalayarak yakalar ve bu kopyalar değiştirilemez
+      ('counter' is captured by a closure; closures capture values by copy and those copies can't be changed)
+```
+
+If you need changing state, pass the value in as a parameter and return the new value (`fold` does this for you).
+
+### Closures with arrays
+
+The prelude adds methods to arrays that take closures:
+
+```alang
+fn main() {
+    let xs = [1, 2, 3, 4, 5, 6];
+    print(xs.map(fn(x) => x * x));                 // [1, 4, 9, 16, 25, 36]
+    print(xs.filter(fn(x) => x % 2 == 0));         // [2, 4, 6]
+    print(xs.fold(0, fn(acc, x) => acc + x));      // 21
+    print(xs.any(fn(x) => x > 5));                 // true
+    print(xs.all(fn(x) => x > 0));                 // true
+    print(xs.count(fn(x) => x > 2));               // 4
+    print(xs.find(fn(x) => x > 3));                // Some(4)
+    print(xs.position(fn(x) => x == 3));           // Some(2)
+
+    var words = ["olive", "fig", "cherry"];
+    words.sort_by(fn(a, b) => a.len() - b.len());
+    print(words);                                  // ["fig", "olive", "cherry"]
+
+    ["a", "b"].each(fn(s) => print("> " + s));    // prints "> a" and "> b"
+}
+```
+
+| Method | Description |
+|---|---|
+| `map(f)` | A new array with `f` applied to each element |
+| `filter(f)` | Only the elements where `f(x)` is true |
+| `fold(init, f)` | Accumulates left to right: `f(f(init, x0), x1)...` |
+| `each(f)` | Calls `f` for each element |
+| `any(f)` / `all(f)` | Does at least one / every element satisfy `f`? |
+| `count(f)` | How many elements satisfy `f` |
+| `find(f)` | The first element that satisfies `f` (`Option<T>`) |
+| `position(f)` | The index of the first element that satisfies `f` (`Option<int>`) |
+| `sort_by(cmp)` | Stable sort; `a` comes first when `cmp(a, b)` is negative (needs `var`) |
+
+All of these methods are written in alang itself, in the prelude (`impl<T> [T] { ... }`). You can add your own methods to built-in types the same way: `impl int { fn squared(self) -> int { return self * self; } }`.
+
+### Closures and generics
+
+```alang
+fn apply<T, U>(xs: [T], f: fn(T) -> U) -> [U] {
+    var result: [U] = [];
+    for x in xs {
+        result.push(f(x));
+    }
+    return result;
+}
+
+struct Button {
+    label: str,
+    on_click: fn(str) -> str,
+}
+
+fn main() {
+    print(apply(["a", "bb", "ccc"], fn(s) => s.len()));   // [1, 2, 3]
+
+    let b = Button { label: "Save", on_click: fn(l) => l + " clicked" };
+    print(b.on_click(b.label));                           // Save clicked
+}
+```
+
+`T = str` is known from the argument, so the type of `s` doesn't need to be written. `U = int` is inferred from the closure's body. A struct field of function type can be called like a method: `b.on_click(...)`.
+
+**Exercise 13.1:** Using `filter` and `map`, write a function `shout_long` that takes a `[str]` and returns the words longer than 3 letters, in upper case.
+
+---
+
+## 14. Map and Set
+
+`Map<K, V>` is a hash table that maps keys to values. The key can be any type (`int`, `str`, a struct, an enum...). Hashes are computed automatically for every type.
+
+```alang
+fn main() {
+    var grades: Map<str, int> = Map::new();
+    grades.set("Ali", 85);
+    grades.set("Ayse", 92);
+    grades.set("Ali", 90);               // updates
+
+    print(grades.get("Ali"));            // Some(90)
+    print(grades.get("Mehmet"));         // None
+    print(grades.get_or("Mehmet", 0));   // 0
+    print(grades.has("Ayse"));           // true
+    print(grades.len());                 // 2
+    print(grades);                       // {"Ali": 90, "Ayse": 92}
+
+    for name in grades.keys() {
+        print("{name}: {grades.get_or(name, 0)}");
+    }
+    print(grades.remove("Ali"));         // Some(90)
+}
+```
+
+- Insert, lookup and remove take constant time on average (O(1)).
+- `keys()` and `values()` return entries in insertion order. `remove()` moves the last key into the removed key's place, so the order can change after a removal.
+- Other methods: `is_empty()`, `clear()`, `values()`.
+
+Structs can be keys too:
+
+```alang
+struct Pos {
+    x: int,
+    y: int,
+}
+
+fn main() {
+    var map: Map<Pos, str> = Map::new();
+    map.set(Pos { x: 0, y: 0 }, "start");
+    map.set(Pos { x: 3, y: 4 }, "treasure");
+    print(map.get(Pos { x: 3, y: 4 }));                       // Some("treasure")
+    print(hash(Pos { x: 1, y: 2 }) == hash(Pos { x: 1, y: 2 }));  // true
+}
+```
+
+### Set
+
+`Set<T>` is a collection of unique elements:
+
+```alang
+fn main() {
+    var s = Set::from([3, 1, 3, 2, 1]);
+    print(s.len());        // 3
+    print(s.has(2));       // true
+    s.add(10);
+    s.remove(1);
+    print(s);              // {3, 10, 2}
+    print(s.items());      // [3, 10, 2]
+}
+```
+
+Methods: `Set::new()`, `Set::from(array)`, `len()`, `has(x)`, `add(x)`, `remove(x)` (returns `true` if the element was there) and `items()`.
+
+---
+
+## 15. Modules
 
 You can split a program across several files. `import` makes everything in the named file (functions, types, constants) available:
 
@@ -870,7 +1289,7 @@ See `examples/moduller.al` for a complete example.
 
 ---
 
-## 14. Input and output
+## 16. Input and output
 
 ```alang
 fn main() {
@@ -921,7 +1340,7 @@ Other helpers: `parse_int(s)` and `parse_float(s)` return an `Option`. `to_str(x
 
 ---
 
-## 15. The memory model: how alang stays safe
+## 17. The memory model: how alang stays safe
 
 alang shares Rust's goal of memory safety without a garbage collector, but takes a different road to get there.
 
@@ -936,7 +1355,7 @@ Rust solves this by **tracking references**. The borrow checker and lifetimes pr
 alang simply **doesn't let you store references**:
 
 1. **Every value is independent.** Assignment and parameter passing logically copy the value. After `let b = a;`, `a` and `b` never affect each other.
-2. **A reference exists only through `inout`, and only for the duration of a call.** An `inout` parameter disappears when the call returns; there is no way to store a reference in a variable, struct or array. So dangling references can't exist, and there are no lifetimes to write.
+2. **A reference exists only through `inout`, and only for the duration of a call.** An `inout` parameter disappears when the call returns; there is no way to store a reference in a variable, struct or array. Closures capture variables by copying them, not by reference. So dangling references can't exist, and there are no lifetimes to write.
 3. **The exclusivity rule.** A variable cannot be passed as `inout` twice in the same call, so two names can never refer to the same value inside a function.
 
 ### Isn't copying slow?
@@ -975,7 +1394,7 @@ This model has a price too: cyclic data structures (doubly linked lists, tree no
 
 ---
 
-## 16. Using the compiler
+## 18. Using the compiler
 
 ```sh
 alang run file.al [args...]    # compile and run
@@ -1010,9 +1429,9 @@ ALANG_CFLAGS="-g -fsanitize=address" alang run program.al
 
 ---
 
-## 17. Where to go next
+## 19. Where to go next
 
-- Study the programs in `examples/`. `hesap_makinesi.al` (a tokenizer and parser for arithmetic), `hayat_oyunu.al` (Game of Life) and `kelime_sayaci.al` (a word counter) combine many features.
+- Study the programs in `examples/`. `hesap_makinesi.al` (a tokenizer and parser for arithmetic), `hayat_oyunu.al` (Game of Life), `kelime_sayaci.al` (a word counter), `traitler.al` (traits) and `kapanislar.al` (closures) combine many features.
 - Read the [Language Reference](reference.md) for every detail.
 - Write your own projects: a to-do list, a text adventure, a JSON parser...
 
@@ -1067,6 +1486,57 @@ fn spread(xs: [int]) -> int {
 
 fn main() {
     print(spread([4, 9, 1, 7]));   // 8
+}
+```
+</details>
+
+<details>
+<summary>12.1</summary>
+
+```alang
+trait Animal {
+    fn name(self) -> str;
+    fn sound(self) -> str;
+}
+
+struct Cat { called: str }
+struct Dog { called: str }
+
+impl Animal for Cat {
+    fn name(self) -> str { return self.called; }
+    fn sound(self) -> str { return "meow"; }
+}
+
+impl Animal for Dog {
+    fn name(self) -> str { return self.called; }
+    fn sound(self) -> str { return "woof"; }
+}
+
+fn choir<T: Animal>(xs: [T]) {
+    for a in xs {
+        print("{a.name()} says {a.sound()}");
+    }
+}
+
+fn main() {
+    choir([Cat { called: "Tom" }, Cat { called: "Felix" }]);
+    choir([Dog { called: "Rex" }]);
+}
+```
+
+All elements of an array must have the same type, so cats and dogs go in separate arrays. To keep different types in one array, use an enum.
+</details>
+
+<details>
+<summary>13.1</summary>
+
+```alang
+fn shout_long(xs: [str]) -> [str] {
+    return xs.filter(fn(w) => w.len() > 3).map(fn(w) => w.upper());
+}
+
+fn main() {
+    print(shout_long(["one", "desk", "and", "pencil"]));   // ["DESK", "PENCIL"]
 }
 ```
 </details>

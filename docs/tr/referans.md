@@ -17,9 +17,9 @@ Bir harf ya da `_` ile başlar; harf, rakam ve `_` içerir. Unicode harfleri (`�
 ### Anahtar kelimeler
 ```text
 fn let var const struct enum impl import return if else while for in
-break continue match true false inout
+break continue match true false inout trait
 ```
-`self` bir anahtar kelime değildir, ancak metotlarda özel anlam taşır.
+`self` ve `Self` anahtar kelime değildir, ancak metotlarda ve trait'lerde özel anlam taşır.
 
 ### Sabit değerler (literal)
 | Tür | Örnekler |
@@ -41,12 +41,13 @@ Metin kaçış dizileri: `\n` `\t` `\r` `\0` `\\` `\"`. Metin içindeki `{ifade}
 | `str` | değiştirilemez UTF-8 metin (referans sayımlı) | |
 | `[T]` | dinamik dizi (referans sayımlı, copy-on-write) | |
 | `Ad`, `Ad<T, ...>` | kullanıcı tanımlı struct ya da enum | |
+| `fn(A, B) -> R`, `fn(A)` | fonksiyon değeri (kapanış ya da adlı fonksiyon; ortam referans sayımlı) | |
 
 Tüm tipler **değer semantiğine** sahiptir: atama, parametre geçirme ve değer döndürme mantıksal olarak kopyalar. Örtük tip dönüşümü yoktur.
 
-**Eşitlik (`==`, `!=`)** her tipte tanımlıdır ve yapısal karşılaştırma yapar. **Sıralama (`<`, `<=`, `>`, `>=`)** yalnızca `int`, `float` ve `str` için tanımlıdır.
+**Eşitlik (`==`, `!=`)** her tipte tanımlıdır ve yapısal karşılaştırma yapar. Fonksiyon tipleri karşılaştırılamaz. **Sıralama (`<`, `<=`, `>`, `>=`)** `int`, `float`, `str` ve `Ord` trait'ini uygulayan tipler için tanımlıdır; kullanıcı tiplerinde `a < b` ifadesi `a.cmp(b) < 0` anlamına gelir.
 
-**Metne çevirme:** her değer `print`, `to_str` ve metin yerleştirme ile yazdırılabilir. Struct'lar `Ad { alan: değer }`, enum'lar `Varyant(değer)`, diziler `[a, b]` biçiminde gösterilir; iç içe metinler tırnaklı yazılır.
+**Metne çevirme:** her değer `print`, `to_str` ve metin yerleştirme ile yazdırılabilir. Struct'lar `Ad { alan: değer }`, enum'lar `Varyant(değer)`, diziler `[a, b]` biçiminde gösterilir; iç içe metinler tırnaklı yazılır. `Show` trait'ini uygulayan tiplerin gösterimi `show()` metodundan gelir (iç içe değerlerde de).
 
 ## 3. Bildirimler (üst düzey)
 
@@ -56,14 +57,18 @@ const AD: tip = sabit_değer;
 struct Ad<T, ...> { alan: tip, ... }
 enum Ad<T, ...> { Varyant, Varyant(tip, ...), ... }
 impl<T, ...> Ad<T, ...> { fn ... }
-fn ad<T, ...>(param: tip, inout param: tip, ...) -> dönüş_tipi { ... }
+trait Ad { fn metot(self, ...) -> tip; fn varsayilan(self) { ... } ... }
+impl<T: Sınır, ...> Trait for Tip { fn ... }
+fn ad<T: Sınır + Sınır, ...>(param: tip, inout param: tip, ...) -> dönüş_tipi { ... }
 ```
 
 - **import:** yol, içeren dosyanın klasörüne göredir. Her dosya bir kez yüklenir; tüm adlar ortak bir alanı paylaşır.
 - **const:** tip `int`, `float`, `bool` ya da `str` olmalıdır. Değer doğrudan yazılmış bir sabit olmalıdır (eksi işaretine izin verilir).
 - **struct:** alanlar virgülle ayrılır; sondaki virgül isteğe bağlıdır. Bir struct kendini doğrudan ya da dolaylı olarak değer olarak içeremez (sonsuz boyut); bunun yerine `[T]` kullanılır.
 - **enum:** varyantlar değer taşıyabilir. Özyinelemeli enum'lar dizi üzerinden kurulur: `enum Agac { Yaprak(int), Dal([Agac]) }`.
-- **impl:** metotları bir tipe bağlar. İlk parametre `self` ya da `inout self` olabilir. `self` almayan fonksiyonlar statiktir ve `Tip::ad(...)` biçiminde çağrılır. Prelude tipleri de dahil olmak üzere her tipe `impl` eklenebilir.
+- **impl:** metotları bir tipe bağlar. İlk parametre `self` ya da `inout self` olabilir. `self` almayan fonksiyonlar statiktir ve `Tip::ad(...)` biçiminde çağrılır. Prelude tipleri ve yerleşik tipler (`int`, `float`, `bool`, `str`, `[T]`) dahil her tipe `impl` eklenebilir. Bir tipte aynı adda iki metot olamaz; yerleşik bir metotla aynı ada sahip metot tanımlanamaz.
+- **trait:** metot imzalarından oluşur. `;` ile biten metotlar zorunludur, gövdesi olanlar varsayılandır. `Self`, uygulayan tipin yerine geçer. `self` almayan trait metotları statiktir ve generic kodda `T::metot()` ile çağrılır.
+- **impl Trait for Tip:** tüm zorunlu metotlar sağlanmalı, imzalar trait'tekiyle aynı olmalıdır; trait'te olmayan metot eklenemez. Bir trait, aynı tip başı (`Kutu`, `int`, `[]` ...) için en fazla bir kez uygulanabilir. `impl<T: Show> Show for Kutu<T>` gibi koşullu uygulamalar yazılabilir.
 - **fn:** dönüş tipi yazılmazsa fonksiyon değer döndürmez. Değer döndüren fonksiyonlar her yolda `return` etmelidir. Ancak `panic(...)`, `exit(...)` ve içinde `break` olmayan bir `while true` döngüsü de yolu sonlandırmış sayılır.
 - **main:** parametre almaz, dönüş tipi yoktur ya da `int`'tir (çıkış kodu olarak kullanılır).
 
@@ -139,7 +144,10 @@ int işlemlerinde taşma, sıfıra bölme ve `-INT_MIN` panik üretir. float iş
 - Dizi: `[a, b, c]`. Boş dizi `[]` için tip, bağlamdan (tip notu, parametre tipi vb.) çıkarılabilmelidir.
 - Varyant: `E::V`, `E::V(x)` ya da ad tek bir enum'a aitse kısaca `V`, `V(x)`.
 
-**Çağrılar:** `f(a, &b)`: `inout` parametrelerine `&yer` geçirilir. Metot çağrısı `x.m(...)` ile yapılır; `inout self` alan metotlar için alıcının değiştirilebilir bir yer olması gerekir ve `&` yazılmaz.
+- Kapanış: `fn(x: int, y) -> tip { ... }` ya da `fn(x) => ifade`. Parametre tipleri beklenen fonksiyon tipinden çıkarılabiliyorsa yazılmayabilir. Dönüş tipi yazılmazsa ilk `return`'den ya da `=>` ifadesinden çıkarılır. Çevredeki değişkenler **kopyalanarak** yakalanır ve kapanış içinde değiştirilemez.
+- Fonksiyon değeri: adlı fonksiyonlar (`f`) ve metotlar (`Tip::m`) parantezsiz yazılınca değer olur. Generic bir fonksiyon, beklenen fonksiyon tipi tam biliniyorsa değer olarak kullanılabilir (`let f: fn(int) -> int = id;`).
+
+**Çağrılar:** `f(a, &b)`: `inout` parametrelerine `&yer` geçirilir. Metot çağrısı `x.m(...)` ile yapılır; `inout self` alan metotlar için alıcının değiştirilebilir bir yer olması gerekir ve `&` yazılmaz. Fonksiyon tipindeki bir değer `f(x)`, `dizi[i](x)`, `g()(x)` ya da alan için `nesne.alan(x)` biçiminde çağrılır.
 
 **Değerlendirme sırası:** argümanlar ve işlenenler soldan sağa değerlendirilir.
 
@@ -149,8 +157,9 @@ int işlemlerinde taşma, sıfıra bölme ve `-INT_MIN` panik üretir. float iş
 
 - Tip parametreleri `<...>` içinde yazılır: `fn f<T>`, `struct S<T>`, `enum E<T>`, `impl<T> S<T>`.
 - Çağrılarda tip argümanları açıkça yazılmaz; argüman tiplerinden ve beklenen tipten (tip notu, parametre tipi, dönüş tipi) **çıkarılır**. Çıkarılamazsa derleyici tip notu ister.
-- Generic gövdeler **örnekleme anında** denetlenir. Her somut tip kombinasyonu için ayrı bir kopya üretilir ve o tiplerle denetlenir. Hiç kullanılmayan bir generic fonksiyon denetlenmez.
-- Kısıt (trait) sistemi yoktur. Bir işlemin geçerli olup olmadığı örnekleme anında belli olur.
+- Tip parametrelerine trait sınırı konabilir: `fn f<T: Ord + Show>`, `impl<T: Show> Show for Kutu<T>`. Struct ve enum parametrelerinde sınır yazılmaz.
+- Generic gövdeler iki kez denetlenir: önce **soyut** olarak (tip parametreleri bilinmeyen tipler olarak; yalnızca sınırların sağladığı metotlar ve her tipte geçerli işlemler kullanılabilir: `==`, `!=`, `print`, `to_str`, `hash`, yerleştirme), sonra her somut tip kombinasyonu için. Her kombinasyon için ayrı bir kopya üretilir (monomorfizasyon); çalışma zamanı maliyeti yoktur.
+- Çağrı yerinde somut tiplerin sınırları sağlayıp sağlamadığı denetlenir.
 
 ## 8. inout ve dışlayıcılık
 
@@ -164,6 +173,7 @@ int işlemlerinde taşma, sıfıra bölme ve `-INT_MIN` panik üretir. float iş
 - `str` ve `[T]` yığında (heap) tutulur ve referans sayılır. Kopyalama sayacı artırır; değiştirme, paylaşılan veride önce kopya alır (copy-on-write).
 - Her değer, son sahibi kapsamdan çıktığında (blok sonu, `return`, `break`, `continue`) bırakılır. Çöp toplayıcı yoktur.
 - Referanslar saklanamaz, bu yüzden sarkan referans ya da kullanım sonrası serbest bırakma (use-after-free) oluşamaz.
+- Kapanışlar yakaladıkları değerlerin kopyasını, referans sayımlı bir ortamda saklar; referans tutmazlar.
 - Döngüsel referans kurulamadığı için referans sayımı sızıntıya yol açmaz.
 
 ## 10. Çalışma zamanı hataları (panik)
@@ -202,7 +212,9 @@ Panik, stderr'e `panik: <mesaj>` yazar ve programı **101** çıkış koduyla so
 | `pow(taban: float, üs: float) -> float` | |
 | `rand(a: int, b: int) -> int` | a ile b arasında (ikisi dahil) rastgele sayı |
 | `clock_ms() -> int` | Unix zamanı (milisaniye) |
-| `min<T>(a: T, b: T) -> T`, `max<T>(a: T, b: T) -> T` | prelude |
+| `min<T: Ord>(a: T, b: T) -> T`, `max<T: Ord>(a: T, b: T) -> T` | prelude |
+| `hash(x: herhangi) -> int` | yapısal hash; eşit değerlerin hash'i eşittir |
+| `repr(x: herhangi) -> str` | hata ayıklama gösterimi (metinler tırnaklı) |
 
 ### str metotları
 
@@ -234,11 +246,29 @@ Metotlar bayt indeksleriyle çalışır; `chars()` UTF-8 karakterlerine böler. 
 | `remove(i)`* | `T`: i konumundaki elemanı çıkarır |
 | `clear()`* | tüm elemanları siler |
 | `reverse()`* | sırayı tersine çevirir |
-| `sort()`* | küçükten büyüğe sıralar (yalnızca `[int]`, `[float]`, `[str]`) |
+| `sort()`* | küçükten büyüğe sıralar (`T: Ord`) |
+| `sort_by(cmp)`* | kararlı sıralama; `cmp(a, b) < 0` ise `a` önce |
 | `slice(i, j)` | `[T]`: [i, j) aralığının kopyası |
 | `contains(x)` | `bool` |
 | `index_of(x)` | `Option<int>` |
 | `join(ayraç)` | `str` (yalnızca `[str]`) |
+| `map(f: fn(T) -> U)` | `[U]` |
+| `filter(f: fn(T) -> bool)` | `[T]` |
+| `fold(baş: A, f: fn(A, T) -> A)` | `A` |
+| `each(f: fn(T))` | her eleman için `f` |
+| `any(f)`, `all(f)` | `bool` |
+| `count(f)` | `int` |
+| `find(f)` | `Option<T>` |
+| `position(f)` | `Option<int>` |
+
+Kapanış alan metotlar prelude'da alang ile yazılmıştır (`impl<T> [T]`).
+
+### Trait'ler: Ord ve Show
+
+| Trait | Metot | Uygulayanlar |
+|---|---|---|
+| `Ord` | `fn cmp(self, other: Self) -> int` (negatif: küçük, 0: eşit, pozitif: büyük) | `int`, `float`, `str` |
+| `Show` | `fn show(self) -> str` | (`int`, `float`, `bool` ve `str` için uygulanamaz) |
 
 ### Option&lt;T&gt;
 
@@ -254,19 +284,36 @@ Metotlar bayt indeksleriyle çalışır; `chars()` UTF-8 karakterlerine böler. 
 
 ### Map&lt;K, V&gt;
 
-Eklenme sırasını koruyan anahtar-değer sözlüğüdür. İşlemler O(n) karmaşıklıktadır.
+Açık adreslemeli hash tablosu. Anahtar herhangi bir tip olabilir (hash `hash()` ile yapısal olarak hesaplanır). Ekleme, arama ve silme ortalama O(1)'dir. `keys()`/`values()` eklenme sırasını verir; `remove` son girdiyi silinenin yerine taşır.
 
 | Metot | Sonuç |
 |---|---|
 | `Map::new()` | boş map (tip notu gerekir) |
-| `len()` | `int` |
+| `len()`, `is_empty()` | `int`, `bool` |
 | `has(k)` | `bool` |
 | `get(k)` | `Option<V>` |
 | `get_or(k, varsayılan)` | `V` |
 | `set(k, v)`* | ekler ya da günceller |
-| `remove(k)`* | `Option<V>` |
+| `remove(k)`* | `Option<V>`: silinen değer |
+| `clear()`* | tümünü siler |
 | `keys()` | `[K]` |
 | `values()` | `[V]` |
+
+Yazdırıldığında `{"a": 1, "b": 2}` biçiminde gösterilir.
+
+### Set&lt;T&gt;
+
+Tekrarsız elemanlar kümesi (`Map<T, bool>` üzerine kuruludur). Yazdırıldığında `{1, 2}` biçiminde gösterilir.
+
+| Metot | Sonuç |
+|---|---|
+| `Set::new()` | boş küme (tip notu gerekir) |
+| `Set::from(xs: [T])` | diziden küme |
+| `len()` | `int` |
+| `has(x)` | `bool` |
+| `add(x)`* | ekler |
+| `remove(x)`* | `bool`: eleman var mıydı |
+| `items()` | `[T]` |
 
 ## 12. Komut satırı
 
@@ -284,11 +331,12 @@ Derleyici çıkış kodları: `0` başarı, `1` derleme hatası, `2` kullanım h
 
 ## 13. Bilinen kısıtlar (1.0)
 
-- Fonksiyonlar değer değildir (closure ya da lambda yoktur).
-- Trait/arayüz sistemi yoktur; generic kısıtlar örnekleme anında denetlenir.
+- Kapanışlar değerleri kopyalayarak yakalar; yakalanan değerler kapanış içinde değiştirilemez.
+- Trait'ler generic parametre almaz; üst trait (supertrait) ve dinamik dağıtım (`dyn`) yoktur. Farklı tipleri tek dizide tutmak için enum kullanılır.
+- Bir trait, aynı tip başı için yalnızca bir kez uygulanabilir (`impl Show for Kutu<int>` ve `impl Show for Kutu<str>` birlikte yazılamaz).
+- Generic fonksiyonlar yalnızca tip parametreleri beklenen tipten çıkarılabiliyorsa değer olarak kullanılabilir (`xs.map(id)` gibi çağrılarda dönüş tipi bilinmediği için tip notu gerekir).
 - `match` ve `if` deyimdir, ifade değildir (değer döndürmez).
 - Tek tamsayı tipi vardır (`int`, 64 bit) ve tek ondalıklı tip vardır (`float`, 64 bit).
 - Metinler bayt tabanlı indekslenir; `upper`/`lower` yalnızca ASCII harfleri dönüştürür.
-- `Map` doğrusal aramalıdır.
 - Eşzamanlılık (thread) desteği yoktur.
 - Modüllerin ayrı ad alanları yoktur.

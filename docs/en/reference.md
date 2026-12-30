@@ -17,9 +17,9 @@ Start with a letter or `_`, followed by letters, digits or `_`. Unicode letters 
 ### Keywords
 ```text
 fn let var const struct enum impl import return if else while for in
-break continue match true false inout
+break continue match true false inout trait
 ```
-`self` is not a keyword, but it has a special meaning in methods.
+`self` and `Self` are not keywords, but they have a special meaning in methods and traits.
 
 ### Literals
 | Kind | Examples |
@@ -41,12 +41,13 @@ String escapes: `\n` `\t` `\r` `\0` `\\` `\"`. Inside a string, `{expr}` interpo
 | `str` | immutable UTF-8 text (reference counted) | |
 | `[T]` | growable array (reference counted, copy-on-write) | |
 | `Name`, `Name<T, ...>` | user-defined struct or enum | |
+| `fn(A, B) -> R`, `fn(A)` | function value (a closure or a named function; the environment is reference counted) | |
 
 All types have **value semantics**: assignment, parameter passing and returning logically copy. There are no implicit conversions.
 
-**Equality (`==`, `!=`)** is defined for every type and compares structurally. **Ordering (`<`, `<=`, `>`, `>=`)** is defined only for `int`, `float` and `str`.
+**Equality (`==`, `!=`)** is defined for every type and compares structurally. Function types can't be compared. **Ordering (`<`, `<=`, `>`, `>=`)** is defined for `int`, `float`, `str` and types that implement the `Ord` trait; on user types `a < b` means `a.cmp(b) < 0`.
 
-**String conversion:** every value can be printed with `print`, `to_str` and string interpolation. Structs print as `Name { field: value }`, enums as `Variant(value)` and arrays as `[a, b]`; nested strings are quoted.
+**String conversion:** every value can be printed with `print`, `to_str` and string interpolation. Structs print as `Name { field: value }`, enums as `Variant(value)` and arrays as `[a, b]`; nested strings are quoted. Types that implement the `Show` trait are displayed with their `show()` method (in nested values too).
 
 ## 3. Items (top level)
 
@@ -56,14 +57,18 @@ const NAME: type = literal;
 struct Name<T, ...> { field: type, ... }
 enum Name<T, ...> { Variant, Variant(type, ...), ... }
 impl<T, ...> Name<T, ...> { fn ... }
-fn name<T, ...>(param: type, inout param: type, ...) -> return_type { ... }
+trait Name { fn method(self, ...) -> type; fn default_method(self) { ... } ... }
+impl<T: Bound, ...> Trait for Type { fn ... }
+fn name<T: Bound + Bound, ...>(param: type, inout param: type, ...) -> return_type { ... }
 ```
 
 - **import:** the path is relative to the importing file's folder. Each file is loaded once; all names share one namespace.
 - **const:** the type must be `int`, `float`, `bool` or `str`. The value must be a literal (a leading minus sign is allowed).
 - **struct:** fields are comma-separated; a trailing comma is optional. A struct may not contain itself by value, directly or indirectly (infinite size); use `[T]` instead.
 - **enum:** variants may carry values. Recursive enums go through arrays: `enum Tree { Leaf(int), Node([Tree]) }`.
-- **impl:** attaches methods to a type. The first parameter may be `self` or `inout self`. Functions without `self` are static and called as `Type::name(...)`. You can add an `impl` to any type, including prelude types.
+- **impl:** attaches methods to a type. The first parameter may be `self` or `inout self`. Functions without `self` are static and called as `Type::name(...)`. You can add an `impl` to any type, including prelude types and the built-in types (`int`, `float`, `bool`, `str`, `[T]`). A type can't have two methods with the same name, and you can't define a method with the same name as a built-in method.
+- **trait:** a set of method signatures. Methods ending in `;` are required; methods with a body are defaults. `Self` stands for the implementing type. Trait methods without `self` are static and are called as `T::method()` in generic code.
+- **impl Trait for Type:** every required method must be provided, with exactly the trait's signature; methods not in the trait can't be added. A trait can be implemented at most once per type head (`Box`, `int`, `[]` ...). Conditional impls such as `impl<T: Show> Show for Box<T>` are allowed.
 - **fn:** without a return type the function returns nothing. A function returning a value must `return` on every path, but `panic(...)`, `exit(...)` and a `while true` loop without `break` also count as ending a path.
 - **main:** takes no parameters; its return type is either absent or `int` (used as the exit code).
 
@@ -139,7 +144,10 @@ int overflow, division by zero and `-INT_MIN` panic. float arithmetic follows IE
 - Array: `[a, b, c]`. The type of an empty `[]` must be inferable from context (an annotation, a parameter type and so on).
 - Variant: `E::V`, `E::V(x)`, or simply `V`, `V(x)` when the name belongs to a single enum.
 
-**Calls:** `f(a, &b)`: pass `&place` to `inout` parameters. Methods are called as `x.m(...)`; for methods taking `inout self`, the receiver must be a mutable place and no `&` is written.
+- Closure: `fn(x: int, y) -> type { ... }` or `fn(x) => expr`. Parameter types may be left out when they can be inferred from the expected function type. If the return type is left out, it's inferred from the first `return` or from the `=>` expression. Variables from the surrounding scope are captured **by copy** and can't be changed inside the closure.
+- Function values: named functions (`f`) and methods (`Type::m`) written without parentheses are values. A generic function can be used as a value when the expected function type is fully known (`let f: fn(int) -> int = id;`).
+
+**Calls:** `f(a, &b)`: pass `&place` to `inout` parameters. Methods are called as `x.m(...)`; for methods taking `inout self`, the receiver must be a mutable place and no `&` is written. A value of function type is called as `f(x)`, `arr[i](x)`, `g()(x)`, or, for a field, `obj.field(x)`.
 
 **Evaluation order:** arguments and operands are evaluated from left to right.
 
@@ -149,8 +157,9 @@ int overflow, division by zero and `-INT_MIN` panic. float arithmetic follows IE
 
 - Type parameters are written in `<...>`: `fn f<T>`, `struct S<T>`, `enum E<T>`, `impl<T> S<T>`.
 - Type arguments are never written at call sites. They're **inferred** from the argument types and from the expected type (an annotation, a parameter type or the return type). If they can't be inferred, the compiler asks for an annotation.
-- Generic bodies are checked **at instantiation**. A separate copy is produced for each concrete combination of types and checked with those types. A generic function that is never used is never checked.
-- There is no constraint (trait) system; whether an operation is valid is decided at instantiation.
+- Type parameters can have trait bounds: `fn f<T: Ord + Show>`, `impl<T: Show> Show for Box<T>`. Struct and enum parameters take no bounds.
+- Generic bodies are checked twice: first **abstractly** (type parameters are treated as unknown types; only the methods their bounds provide and the operations valid on every type can be used: `==`, `!=`, `print`, `to_str`, `hash`, interpolation), then for each concrete combination of types. A separate copy is produced for each combination (monomorphization), so there is no runtime cost.
+- At the call site, the compiler checks that the concrete types satisfy the bounds.
 
 ## 8. inout and exclusivity
 
@@ -164,6 +173,7 @@ int overflow, division by zero and `-INT_MIN` panic. float arithmetic follows IE
 - `str` and `[T]` live on the heap and are reference counted. Copying increments a count; mutating shared data copies it first (copy-on-write).
 - Every value is released when its last owner goes out of scope (end of block, `return`, `break`, `continue`). There is no garbage collector.
 - References can't be stored, so dangling references and use-after-free can't happen.
+- Closures store copies of the values they capture in a reference-counted environment; they never hold references.
 - Since reference cycles can't be created, reference counting never leaks.
 
 ## 10. Runtime errors (panics)
@@ -202,7 +212,9 @@ A panic writes `panik: <message>` to stderr and exits with code **101**. Causes:
 | `pow(base: float, exp: float) -> float` | |
 | `rand(a: int, b: int) -> int` | random integer between a and b (inclusive) |
 | `clock_ms() -> int` | Unix time in milliseconds |
-| `min<T>(a: T, b: T) -> T`, `max<T>(a: T, b: T) -> T` | prelude |
+| `min<T: Ord>(a: T, b: T) -> T`, `max<T: Ord>(a: T, b: T) -> T` | prelude |
+| `hash(x: any) -> int` | structural hash; equal values have equal hashes |
+| `repr(x: any) -> str` | debug representation (strings are quoted) |
 
 ### str methods
 
@@ -234,11 +246,29 @@ Methods marked `*` modify the array, so the receiver must be a variable declared
 | `remove(i)`* | `T`: removes the element at position i |
 | `clear()`* | removes all elements |
 | `reverse()`* | reverses the order |
-| `sort()`* | sorts in ascending order (only `[int]`, `[float]`, `[str]`) |
+| `sort()`* | sorts in ascending order (`T: Ord`) |
+| `sort_by(cmp)`* | stable sort; `a` comes first when `cmp(a, b) < 0` |
 | `slice(i, j)` | `[T]`: a copy of the range [i, j) |
 | `contains(x)` | `bool` |
 | `index_of(x)` | `Option<int>` |
 | `join(sep)` | `str` (only `[str]`) |
+| `map(f: fn(T) -> U)` | `[U]` |
+| `filter(f: fn(T) -> bool)` | `[T]` |
+| `fold(init: A, f: fn(A, T) -> A)` | `A` |
+| `each(f: fn(T))` | calls `f` for each element |
+| `any(f)`, `all(f)` | `bool` |
+| `count(f)` | `int` |
+| `find(f)` | `Option<T>` |
+| `position(f)` | `Option<int>` |
+
+The methods that take closures are written in alang in the prelude (`impl<T> [T]`).
+
+### Traits: Ord and Show
+
+| Trait | Method | Implemented by |
+|---|---|---|
+| `Ord` | `fn cmp(self, other: Self) -> int` (negative: less, 0: equal, positive: greater) | `int`, `float`, `str` |
+| `Show` | `fn show(self) -> str` | (can't be implemented for `int`, `float`, `bool` or `str`) |
 
 ### Option&lt;T&gt;
 
@@ -254,19 +284,36 @@ Methods marked `*` modify the array, so the receiver must be a variable declared
 
 ### Map&lt;K, V&gt;
 
-A key-value map that keeps insertion order. Operations are O(n).
+An open-addressing hash table. Keys can be of any type (hashed structurally with `hash()`). Insert, lookup and remove are O(1) on average. `keys()`/`values()` return insertion order; `remove` moves the last entry into the removed entry's place.
 
 | Method | Result |
 |---|---|
-| `Map::new()` | an empty map (needs a type annotation) |
-| `len()` | `int` |
+| `Map::new()` | empty map (needs a type annotation) |
+| `len()`, `is_empty()` | `int`, `bool` |
 | `has(k)` | `bool` |
 | `get(k)` | `Option<V>` |
 | `get_or(k, default)` | `V` |
 | `set(k, v)`* | inserts or updates |
-| `remove(k)`* | `Option<V>` |
+| `remove(k)`* | `Option<V>`: the removed value |
+| `clear()`* | removes everything |
 | `keys()` | `[K]` |
 | `values()` | `[V]` |
+
+Printed as `{"a": 1, "b": 2}`.
+
+### Set&lt;T&gt;
+
+A collection of unique elements (built on `Map<T, bool>`). Printed as `{1, 2}`.
+
+| Method | Result |
+|---|---|
+| `Set::new()` | empty set (needs a type annotation) |
+| `Set::from(xs: [T])` | set from an array |
+| `len()` | `int` |
+| `has(x)` | `bool` |
+| `add(x)`* | inserts |
+| `remove(x)`* | `bool`: whether the element was there |
+| `items()` | `[T]` |
 
 ## 12. Command line
 
@@ -284,12 +331,13 @@ Compiler exit codes: `0` success, `1` compile error, `2` usage error. `run` retu
 
 ## 13. Known limitations (1.0)
 
-- Functions are not values (there are no closures or lambdas).
-- There is no trait/interface system; generic constraints are checked at instantiation.
+- Closures capture values by copy; captured values can't be changed inside the closure.
+- Traits take no generic parameters; there are no supertraits and no dynamic dispatch (`dyn`). Use an enum to keep different types in one array.
+- A trait can be implemented only once per type head (`impl Show for Box<int>` and `impl Show for Box<str>` can't both exist).
+- A generic function can be used as a value only when its type parameters can be inferred from the expected type (calls like `xs.map(id)` need an annotation, because the result type is unknown).
 - `match` and `if` are statements, not expressions (they don't produce a value).
 - There is one integer type (`int`, 64-bit) and one floating-point type (`float`, 64-bit).
 - Strings are indexed by byte; `upper`/`lower` only convert ASCII letters.
-- `Map` uses linear search.
 - There is no concurrency (thread) support.
 - Modules don't have separate namespaces.
 - Compiler messages are in Turkish.

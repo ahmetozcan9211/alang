@@ -53,6 +53,14 @@ fn m(t: &Type) -> String {
             }
             s
         }
+        Type::Fn(ps, r) => {
+            let mut s = format!("F{}", ps.len());
+            for p in ps {
+                s.push_str(&m(p));
+            }
+            s.push_str(&m(r));
+            s
+        }
         Type::Param(_) | Type::Unknown => unreachable!("somut olmayan tip: {}", t),
     }
 }
@@ -87,6 +95,7 @@ fn has_call(e: &Expr) -> bool {
     match &e.kind {
         ExprKind::Call { callee: Callee::Variant(_), args, .. } => args.iter().any(|a| has_call(&a.expr)),
         ExprKind::Call { .. } | ExprKind::Try(_) => true,
+        ExprKind::Lambda(_) | ExprKind::FnRef(_) => false,
         ExprKind::Interp(ps) => ps.iter().any(|p| matches!(p, Part::Expr(x) if has_call(x))),
         ExprKind::Unary(_, x) | ExprKind::Field(x, _) => has_call(x),
         ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => has_call(a) || has_call(b),
@@ -116,6 +125,14 @@ struct Scope {
 
 struct Gen<'a> {
     env: &'a TypeEnv,
+    show: &'a HashMap<Type, String>,
+    /// örnek anahtarı -> (parametre tipleri, dönüş tipi); fonksiyon değeri sarmalayıcıları için
+    sigs: HashMap<String, (Vec<Type>, Type)>,
+    lam_defs: String,
+    lam_protos: String,
+    lam_fns: String,
+    lam_count: usize,
+    wrappers: HashSet<String>,
     decls: String,
     defs: String,
     protos: String,
@@ -139,6 +156,13 @@ struct Gen<'a> {
 pub fn generate(ch: &Checked) -> String {
     let mut g = Gen {
         env: &ch.env,
+        show: &ch.show,
+        sigs: ch.fns.iter().map(|f| (f.name.clone(), (f.params.iter().map(|p| p.ty.clone()).collect(), f.ret.clone()))).collect(),
+        lam_defs: String::new(),
+        lam_protos: String::new(),
+        lam_fns: String::new(),
+        lam_count: 0,
+        wrappers: HashSet::new(),
         decls: String::new(),
         defs: String::new(),
         protos: String::new(),
@@ -191,10 +215,14 @@ pub fn generate(ch: &Checked) -> String {
     o.push_str(&g.consts);
     o.push_str("\n/* ===== fonksiyon bildirimleri ===== */\n");
     o.push_str(&g.fn_protos);
+    o.push_str("\n/* ===== kapanış ortamları ===== */\n");
+    o.push_str(&g.lam_defs);
+    o.push_str(&g.lam_protos);
     o.push_str("\n/* ===== tip yardımcıları ===== */\n");
     o.push_str(&g.helpers);
     o.push_str("\n/* ===== program ===== */\n");
     o.push_str(&g.fns);
+    o.push_str(&g.lam_fns);
     o.push_str(main_c);
     o
 }
@@ -203,6 +231,7 @@ const ARRAY_PROTOS: &str = "static $T *al_copy_$M($T *a);
 static void al_drop_$M($T *a);
 static bool al_eq_$M($T *a, $T *b);
 static AlStr *al_str_$M($T *a);
+static uint64_t al_hash_$M($T *a);
 static int64_t al_$M_len($T *a);
 static $E *al_$M_at($T *a, int64_t i);
 static $E *al_$M_at_mut($T **pa, int64_t i);
@@ -336,6 +365,11 @@ static bool al_eq_$M($T *a, $T *b) {
     for (int64_t i = 0; i < n; i++) if (!al_$M_eeq(a->data[i], b->data[i])) return false;
     return true;
 }
+static uint64_t al_hash_$M($T *a) {
+    uint64_t h = 7;
+    for (int64_t i = 0; i < al_$M_len(a); i++) h = al_hash_comb(h, al_$M_ehash(a->data[i]));
+    return h;
+}
 static AlStr *al_str_$M($T *a) {
     AlBuf b = {0};
     al_buf_cstr(&b, \"[\");
@@ -353,7 +387,7 @@ impl<'a> Gen<'a> {
 
     fn needs_drop(&self, t: &Type) -> bool {
         match t {
-            Type::Str | Type::Array(_) => true,
+            Type::Str | Type::Array(_) | Type::Fn(..) => true,
             Type::Named(..) => {
                 if let Some(&b) = self.drop_memo.borrow().get(t) {
                     return b;
@@ -381,7 +415,7 @@ impl<'a> Gen<'a> {
             Type::Str => "AlStr*".into(),
             Type::Void => "void".into(),
             Type::Array(_) => format!("{}*", sname(t)),
-            Type::Named(..) => sname(t),
+            Type::Named(..) | Type::Fn(..) => sname(t),
             Type::Param(_) | Type::Unknown => unreachable!("somut olmayan tip: {}", t),
         }
     }
@@ -414,8 +448,26 @@ impl<'a> Gen<'a> {
         }
     }
 
-    /// İç içe gösterim (metinler tırnaklı).
+    /// Değerin hash'i (uint64_t C ifadesi).
+    fn hash_expr(&mut self, t: &Type, x: &str) -> String {
+        match t {
+            Type::Int => format!("al_hash_i({})", x),
+            Type::Float => format!("al_hash_f({})", x),
+            Type::Bool => format!("al_hash_b({})", x),
+            Type::Str => format!("al_hash_s({})", x),
+            _ => {
+                self.ensure(t);
+                format!("al_hash_{}({})", m(t), x)
+            }
+        }
+    }
+
+    /// İç içe gösterim (metinler tırnaklı). `Show` uygulayan tipler kendi `show` metotlarını kullanır.
     fn repr_fn(&mut self, t: &Type) -> String {
+        if let Some(k) = self.show.get(t) {
+            self.ensure(t);
+            return format!("f_{}", mangle_ident(k));
+        }
         match t {
             Type::Int => "al_str_i".into(),
             Type::Float => "al_str_f".into(),
@@ -430,13 +482,14 @@ impl<'a> Gen<'a> {
 
     /// Bir tip için C tanımını ve yardımcı fonksiyonlarını (bir kez) üretir.
     fn ensure(&mut self, t: &Type) {
-        if !matches!(t, Type::Array(_) | Type::Named(..)) || !self.emitted.insert(t.clone()) {
+        if !matches!(t, Type::Array(_) | Type::Named(..) | Type::Fn(..)) || !self.emitted.insert(t.clone()) {
             return;
         }
         let sn = sname(t);
         writeln!(self.decls, "typedef struct {0} {0};", sn).unwrap();
         match t {
             Type::Array(e) => self.gen_array(t, e),
+            Type::Fn(ps, r) => self.gen_fnty(t, ps, r),
             _ => {
                 if let Some(fields) = self.env.struct_fields(t) {
                     self.gen_struct(t, fields)
@@ -459,11 +512,13 @@ impl<'a> Gen<'a> {
         let edrop = self.drop_stmt(e, "x").unwrap_or_default();
         let eeq = self.eq_expr(e, "a", "b");
         let erepr = self.repr_fn(e);
+        let ehash = self.hash_expr(e, "x");
         let mut body = sub(&format!(
             "static inline $E al_$M_ecopy($E x) {{ return {ecopy}; }}\n\
              static inline void al_$M_edrop($E x) {{ (void)x; {edrop} }}\n\
              static inline bool al_$M_eeq($E a, $E b) {{ return {eeq}; }}\n\
-             static inline AlStr *al_$M_erepr($E x) {{ return {erepr}(x); }}\n"
+             static inline AlStr *al_$M_erepr($E x) {{ return {erepr}(x); }}\n\
+             static inline uint64_t al_$M_ehash($E x) {{ return {ehash}; }}\n"
         ));
         body.push_str(&sub(ARRAY_BODY));
         if matches!(e, Type::Int | Type::Float | Type::Str) {
@@ -482,6 +537,31 @@ impl<'a> Gen<'a> {
         }
         self.protos.push_str(&protos);
         self.helpers.push_str(&body);
+    }
+
+    fn gen_fnty(&mut self, t: &Type, ps: &[Type], r: &Type) {
+        let sn = sname(t);
+        let mm = m(t);
+        let rc = self.ctype(r);
+        let mut pcs = vec!["AlFnHdr *".to_string()];
+        for p in ps {
+            pcs.push(self.ctype(p));
+        }
+        writeln!(self.defs, "struct {} {{ {} (*call)({}); AlFnHdr *env; }};", sn, rc, pcs.join(", ")).unwrap();
+        writeln!(
+            self.protos,
+            "static {sn} al_copy_{mm}({sn} v);\nstatic void al_drop_{mm}({sn} v);\nstatic bool al_eq_{mm}({sn} a, {sn} b);\nstatic AlStr *al_str_{mm}({sn} v);\nstatic uint64_t al_hash_{mm}({sn} v);"
+        )
+        .unwrap();
+        writeln!(
+            self.helpers,
+            "static {sn} al_copy_{mm}({sn} v) {{ al_env_retain(v.env); return v; }}\n\
+             static void al_drop_{mm}({sn} v) {{ al_env_release(v.env); }}\n\
+             static bool al_eq_{mm}({sn} a, {sn} b) {{ return a.call == b.call && a.env == b.env; }}\n\
+             static AlStr *al_str_{mm}({sn} v) {{ (void)v; return al_str_c(\"<fn>\"); }}\n\
+             static uint64_t al_hash_{mm}({sn} v) {{ return al_hash_comb((uint64_t)(uintptr_t)v.call, (uint64_t)(uintptr_t)v.env); }}"
+        )
+        .unwrap();
     }
 
     fn gen_struct(&mut self, t: &Type, fields: Vec<(String, Type)>) {
@@ -521,11 +601,20 @@ impl<'a> Gen<'a> {
             body.push_str(&c);
             body.push_str(&dr);
         }
-        writeln!(self.protos, "static bool al_eq_{mm}({sn} a, {sn} b);\nstatic AlStr *al_str_{mm}({sn} v);").unwrap();
+        writeln!(
+            self.protos,
+            "static bool al_eq_{mm}({sn} a, {sn} b);\nstatic AlStr *al_str_{mm}({sn} v);\nstatic uint64_t al_hash_{mm}({sn} v);"
+        )
+        .unwrap();
         let mut conj = vec![];
+        let mut hs = format!("static uint64_t al_hash_{mm}({sn} v) {{\n    (void)v;\n    uint64_t h = 11;\n");
         for (n, _, ft) in &cfields {
             conj.push(self.eq_expr(ft, &format!("a.{}", n), &format!("b.{}", n)));
+            let he = self.hash_expr(ft, &format!("v.{}", n));
+            writeln!(hs, "    h = al_hash_comb(h, {});", he).unwrap();
         }
+        hs.push_str("    return h;\n}\n");
+        body.push_str(&hs);
         let conj = if conj.is_empty() { "true".to_string() } else { conj.join(" && ") };
         writeln!(body, "static bool al_eq_{mm}({sn} a, {sn} b) {{ (void)a; (void)b; return {conj}; }}").unwrap();
         let mut s = format!("static AlStr *al_str_{mm}({sn} v) {{\n    (void)v;\n    AlBuf b = {{0}};\n");
@@ -597,7 +686,25 @@ impl<'a> Gen<'a> {
             body.push_str(&c);
             body.push_str(&dr);
         }
-        writeln!(self.protos, "static bool al_eq_{mm}({sn} a, {sn} b);\nstatic AlStr *al_str_{mm}({sn} v);").unwrap();
+        writeln!(
+            self.protos,
+            "static bool al_eq_{mm}({sn} a, {sn} b);\nstatic AlStr *al_str_{mm}({sn} v);\nstatic uint64_t al_hash_{mm}({sn} v);"
+        )
+        .unwrap();
+        let mut hs = format!("static uint64_t al_hash_{mm}({sn} v) {{\n    uint64_t h = al_hash_i(v.tag);\n    switch (v.tag) {{\n");
+        for (i, (_, mem, fs)) in cvars.iter().enumerate() {
+            if fs.is_empty() {
+                continue;
+            }
+            write!(hs, "    case {}:", i).unwrap();
+            for (k, (_, ft)) in fs.iter().enumerate() {
+                let he = self.hash_expr(ft, &format!("v.u.{}._{}", mem, k));
+                write!(hs, " h = al_hash_comb(h, {});", he).unwrap();
+            }
+            hs.push_str(" break;\n");
+        }
+        hs.push_str("    default: break;\n    }\n    return h;\n}\n");
+        body.push_str(&hs);
         let mut e = format!("static bool al_eq_{mm}({sn} a, {sn} b) {{\n    if (a.tag != b.tag) return false;\n    switch (a.tag) {{\n");
         let mut s = format!("static AlStr *al_str_{mm}({sn} v) {{\n    AlBuf b = {{0}};\n    switch (v.tag) {{\n");
         for (i, (vn, mem, fs)) in cvars.iter().enumerate() {
@@ -1322,7 +1429,28 @@ impl<'a> Gen<'a> {
                 Val::Own(format!("al_{}_lit({}, ({}[]){{{}}})", m(&e.ty), os.len(), ce, os.join(", ")))
             }
             ExprKind::Try(inner) => self.gen_try(inner),
+            ExprKind::Lambda(l) => self.gen_lambda(l, &e.ty),
+            ExprKind::FnRef(key) => {
+                let w = self.fn_wrapper(key);
+                let ct = self.ctype(&e.ty);
+                Val::Own(format!("(({}){{ .call = {}, .env = NULL }})", ct, w))
+            }
             ExprKind::Call { callee, args, .. } => match callee {
+                Callee::Value(fe) => {
+                    let fv = self.gen(fe);
+                    let fv = self.materialize(fv, &fe.ty);
+                    let fv = self.borrowed(fv, &fe.ty);
+                    let avs = self.eval_args(args);
+                    let mut cs = vec![format!("{}.env", fv)];
+                    for (a, v) in args.iter().zip(avs) {
+                        cs.push(match v {
+                            ArgV::Val(v) => self.borrowed(v, &a.expr.ty),
+                            ArgV::Ref(lv) => format!("&({})", lv),
+                        });
+                    }
+                    let call = format!("{}.call({})", fv, cs.join(", "));
+                    self.call_result(&e.ty, call)
+                }
                 Callee::Fn(key) => {
                     let avs = self.eval_args(args);
                     let mut cs = vec![];
@@ -1397,6 +1525,110 @@ impl<'a> Gen<'a> {
         }
     }
 
+    /// Adlı bir fonksiyonu fonksiyon değeri olarak kullanmak için sarmalayıcı.
+    fn fn_wrapper(&mut self, key: &str) -> String {
+        let w = format!("al_fnw_{}", mangle_ident(key));
+        if self.wrappers.insert(key.to_string()) {
+            let (ps, r) = self.sigs[key].clone();
+            let rc = self.ctype(&r);
+            let mut decl = vec!["AlFnHdr *al_h".to_string()];
+            let mut names = vec![];
+            for (i, p) in ps.iter().enumerate() {
+                let ct = self.ctype(p);
+                decl.push(format!("{} a{}", ct, i));
+                names.push(format!("a{}", i));
+            }
+            let sig = format!("static {} {}({})", rc, w, decl.join(", "));
+            writeln!(self.lam_protos, "{};", sig).unwrap();
+            let ret = if r == Type::Void { "" } else { "return " };
+            writeln!(self.lam_fns, "{} {{ (void)al_h; {}f_{}({}); }}\n", sig, ret, mangle_ident(key), names.join(", ")).unwrap();
+        }
+        w
+    }
+
+    /// Kapanış: ortam (yakalanan değerlerin kopyaları) + gövde fonksiyonu.
+    fn gen_lambda(&mut self, l: &Lambda, fty: &Type) -> Val {
+        let id = self.lam_count;
+        self.lam_count += 1;
+        let ct = self.ctype(fty);
+        let env = format!("struct AlEnv{}", id);
+        let caps: Vec<(String, Type, String)> =
+            l.captures.iter().map(|(n, t)| (n.clone(), t.clone(), self.ctype(t))).collect();
+        if !caps.is_empty() {
+            let mut d = format!("{} {{ AlFnHdr h;", env);
+            for (n, _, c) in &caps {
+                write!(d, " {} c_{};", c, mangle_ident(n)).unwrap();
+            }
+            d.push_str(" };\n");
+            writeln!(d, "static void al_envdrop{}(AlFnHdr *al_h);", id).unwrap();
+            self.lam_defs.push_str(&d);
+            let mut dr = format!("static void al_envdrop{}(AlFnHdr *al_h) {{\n    {} *al_e = ({} *)al_h;\n", id, env, env);
+            for (n, t, _) in &caps {
+                if let Some(ds) = self.drop_stmt(t, &format!("al_e->c_{}", mangle_ident(n))) {
+                    writeln!(dr, "    {}", ds).unwrap();
+                }
+            }
+            dr.push_str("    free(al_e);\n}\n");
+            self.lam_fns.push_str(&dr);
+        }
+        // gövde fonksiyonu (ayrı bir C fonksiyonu olarak, durum saklanıp geri yüklenerek)
+        let rc = self.ctype(&l.ret_ty);
+        let mut decl = vec!["AlFnHdr *al_h".to_string()];
+        for ((n, _, _), t) in l.params.iter().zip(&l.param_tys) {
+            let c = self.ctype(t);
+            decl.push(format!("{} v_{}", c, mangle_ident(n)));
+        }
+        let name = format!("al_lam{}", id);
+        let sig = format!("static {} {}({})", rc, name, decl.join(", "));
+        writeln!(self.lam_protos, "{};", sig).unwrap();
+        let saved_out = std::mem::take(&mut self.out);
+        let saved_indent = std::mem::replace(&mut self.indent, 1);
+        let saved_scopes = std::mem::replace(&mut self.scopes, vec![Scope::default()]);
+        let saved_inout = std::mem::take(&mut self.inout);
+        let saved_ret = std::mem::replace(&mut self.cur_ret, l.ret_ty.clone());
+        if caps.is_empty() {
+            self.line("(void)al_h;");
+        } else {
+            self.line(&format!("{} *al_e = ({} *)al_h;", env, env));
+            for (n, _, c) in &caps {
+                let mn = mangle_ident(n);
+                self.line(&format!("{} v_{} = al_e->c_{};", c, mn, mn));
+                self.line(&format!("(void)v_{};", mn));
+            }
+        }
+        for (n, _, _) in &l.params {
+            self.line(&format!("(void)v_{};", mangle_ident(n)));
+        }
+        self.stmts(&l.body);
+        if l.ret_ty == Type::Void {
+            self.pop_scope();
+        } else {
+            self.scopes.pop();
+            self.line("al_panic(\"ulaşılamaz kod\");");
+        }
+        let body = std::mem::replace(&mut self.out, saved_out);
+        self.indent = saved_indent;
+        self.scopes = saved_scopes;
+        self.inout = saved_inout;
+        self.cur_ret = saved_ret;
+        writeln!(self.lam_fns, "{} {{\n{}}}\n", sig, body).unwrap();
+        // değerin oluşturulması
+        if caps.is_empty() {
+            return Val::Own(format!("(({}){{ .call = {}, .env = NULL }})", ct, name));
+        }
+        let t = self.new_tmp();
+        self.line(&format!(
+            "{} *{} = ({} *)al_env_alloc(sizeof({}), al_envdrop{});",
+            env, t, env, env, id
+        ));
+        for (n, ty, _) in &caps {
+            let src = if self.inout.contains(n) { format!("(*v_{})", mangle_ident(n)) } else { format!("v_{}", mangle_ident(n)) };
+            let cp = self.copy_expr(ty, &src);
+            self.line(&format!("{}->c_{} = {};", t, mangle_ident(n), cp));
+        }
+        Val::Tmp(self.temp(fty, &format!("(({}){{ .call = {}, .env = (AlFnHdr *){} }})", ct, name, t)))
+    }
+
     fn current_ret(&self) -> Type {
         self.cur_ret.clone()
     }
@@ -1431,6 +1663,10 @@ impl<'a> Gen<'a> {
                     self.line(&format!("al_print_own({}({}), {});", f, a[0], nl));
                 }
                 Val::Bor(String::new())
+            }
+            Repr => {
+                let f = self.repr_fn(&t0);
+                Val::Own(format!("{}({})", f, a[0]))
             }
             ToStr => {
                 if t0 == Type::Str {
@@ -1504,6 +1740,10 @@ impl<'a> Gen<'a> {
             Pow => Val::Bor(format!("pow({}, {})", a[0], a[1])),
             Rand => Val::Bor(self.temp_nodrop(&Type::Int, &format!("al_rand({}, {})", a[0], a[1]))),
             ClockMs => Val::Bor(self.temp_nodrop(&Type::Int, "al_clock_ms()")),
+            Hash => {
+                let h = self.hash_expr(&t0, &a[0]);
+                Val::Bor(format!("al_hash_out({})", h))
+            }
             SLen => Val::Bor(format!("({})->len", a[0])),
             SSubstr => Val::Own(format!("al_s_substr({}, {}, {})", a[0], a[1], a[2])),
             SContains => Val::Bor(format!("al_s_contains({}, {})", a[0], a[1])),

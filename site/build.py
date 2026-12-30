@@ -500,7 +500,9 @@ EXAMPLES = [
     ("diziler", "Diziler ve metinler", "Arrays and strings", "Dizi ve metin metotlarının turu.", "A tour of array and string methods."),
     ("nokta", "Struct'lar ve inout", "Structs and inout", "Değer semantiği ve yerinde değiştirme.", "Value semantics and in-place mutation."),
     ("enumlar", "Enum ve match", "Enums and match", "Veri taşıyan varyantlar, Option ve Result.", "Data-carrying variants, Option and Result."),
-    ("generic", "Generic'ler", "Generics", "Generic struct'lar, metotlar ve Map.", "Generic structs, methods and Map."),
+    ("generic", "Generic'ler", "Generics", "Generic struct'lar, metotlar, trait sınırları ve Map.", "Generic structs, methods, trait bounds and Map."),
+    ("traitler", "Trait'ler", "Traits", "Ortak davranış, varsayılan metotlar, Ord ile sıralama, Show ile gösterim, statik metotlar.", "Shared behaviour, default methods, ordering with Ord, printing with Show, static methods."),
+    ("kapanislar", "Kapanışlar", "Closures", "Fonksiyon tipleri, fonksiyon döndüren fonksiyonlar, map/filter/fold ve Map ile gruplama.", "Function types, functions returning functions, map/filter/fold and grouping with Map."),
     ("moduller", "Modüller", "Modules", "import ile başka dosyaları kullanmak.", "Using other files with import."),
     ("kelime_sayaci", "Kelime sayacı", "Word counter", "Map, split, sort ve struct bir arada.", "Map, split, sort and structs together."),
     ("hayat_oyunu", "Hayat Oyunu", "Game of Life", "Conway'in Hayat Oyunu; iki boyutlu diziler.", "Conway's Game of Life with 2-D arrays."),
@@ -519,7 +521,7 @@ LANDING = {
             ("Çöp toplayıcı yok", "Referans sayımı ve copy-on-write. Bellek, son sahibi kapsamdan çıktığı anda geri verilir."),
             ("C hızında", "Derleyici okunabilir C11 üretir. fib(35) ve 5 milyon elemanlık sıralama: alang 0,12 s, elle yazılmış C 0,10 s."),
             ("Tanımsız davranış yok", "Taşma, sıfıra bölme ve sınır dışı erişim kontrollü bir panik üretir."),
-            ("Modern ve tanıdık", "Generic'ler, veri taşıyan enum'lar, iç içe desenler, <code>Option</code>, <code>Result</code> ve <code>?</code>, metin yerleştirme."),
+            ("Modern ve tanıdık", "Trait'ler ve generic'ler, kapanışlar, veri taşıyan enum'lar, iç içe desenler, <code>Option</code>, <code>Result</code> ve <code>?</code>, hash tabanlı <code>Map</code> ve <code>Set</code>."),
         ],
         "idea_title": "Ana fikir: değer semantiği",
         "idea_text": "Bellek hatalarının çoğu takma adlardan doğar: iki isim aynı belleği gösterir, biri değiştirir, diğeri habersiz kalır. Rust bunu referansları izleyerek çözer; alang ise referansların saklanmasına hiç izin vermez.",
@@ -543,10 +545,10 @@ LANDING = {
         ],
         "quick_title": "Hızlı başlangıç",
         "quick_text": "Gerekenler: <a href=\"https://rustup.rs\" rel=\"noopener\">Rust</a> ve bir C derleyicisi (<code>cc</code>, <code>clang</code> ya da <code>gcc</code>).",
-        "quick_code": "git clone https://github.com/<kullanıcı>/alang.git\ncd alang\ncargo build --release\n./target/release/alang run examples/merhaba.al",
+        "quick_code": "git clone https://github.com/ahmetozcan9211/alang.git\ncd alang\ncargo build --release\n./target/release/alang run examples/merhaba.al",
         "learn_title": "Öğrenmeye başlayın",
         "learn": [
-            ("guide", "Öğrenme Rehberi", "17 bölümde sıfırdan ileri seviyeye. Her bölümde çalıştırılabilir örnekler ve alıştırmalar var."),
+            ("guide", "Öğrenme Rehberi", "19 bölümde sıfırdan ileri seviyeye. Her bölümde çalıştırılabilir örnekler ve alıştırmalar var."),
             ("ref", "Başvuru Kılavuzu", "Sözdizimi, tipler, öncelik tablosu ve standart kütüphanenin tamamı."),
             ("examples", "Örnek programlar", "Hayat Oyunu'ndan hesap makinesine, dilin özelliklerini birlikte kullanan programlar."),
         ],
@@ -584,7 +586,7 @@ fn main() {
             ("No garbage collector", "Reference counting with copy-on-write. Memory is returned the moment its last owner goes out of scope."),
             ("C speed", "The compiler emits readable C11. fib(35) plus sorting 5 million elements: alang 0.12 s, hand-written C 0.10 s."),
             ("No undefined behaviour", "Overflow, division by zero and out-of-bounds access produce a controlled panic."),
-            ("Modern and familiar", "Generics, data-carrying enums, nested patterns, <code>Option</code>, <code>Result</code> and <code>?</code>, string interpolation."),
+            ("Modern and familiar", "Traits and generics, closures, data-carrying enums, nested patterns, <code>Option</code>, <code>Result</code> and <code>?</code>, hash-based <code>Map</code> and <code>Set</code>."),
         ],
         "idea_title": "The core idea: value semantics",
         "idea_text": "Most memory bugs come from aliasing: two names point at the same memory, one changes it, the other doesn't know. Rust solves this by tracking references; alang simply doesn't let references be stored.",
@@ -608,10 +610,10 @@ fn main() {
         ],
         "quick_title": "Quick start",
         "quick_text": "You need <a href=\"https://rustup.rs\" rel=\"noopener\">Rust</a> and a C compiler (<code>cc</code>, <code>clang</code> or <code>gcc</code>).",
-        "quick_code": "git clone https://github.com/<user>/alang.git\ncd alang\ncargo build --release\n./target/release/alang run examples/merhaba.al",
+        "quick_code": "git clone https://github.com/ahmetozcan9211/alang.git\ncd alang\ncargo build --release\n./target/release/alang run examples/merhaba.al",
         "learn_title": "Start learning",
         "learn": [
-            ("guide", "The Guide", "From zero to advanced in 17 chapters, each with runnable examples and exercises."),
+            ("guide", "The Guide", "From zero to advanced in 19 chapters, each with runnable examples and exercises."),
             ("ref", "Language Reference", "Syntax, types, the precedence table and the complete standard library."),
             ("examples", "Example programs", "From the Game of Life to a calculator: programs that combine the language's features."),
         ],
@@ -894,7 +896,7 @@ class Site:
                 anchor_map[gh_slug(h)] = f"{page}#{gh_slug(h)}"
         self.anchor_maps[lang] = anchor_map
         for no, title, name, fname, body in chapters:
-            if no == 15:
+            if title.split(". ", 1)[-1].lower().startswith(("bellek modeli", "the memory model")):
                 self.memory_chapter[lang] = fname
 
         alt_lang = t["other"]
