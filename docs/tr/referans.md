@@ -407,6 +407,16 @@ Tekrarsız elemanlar kümesi (`Map<T, bool>` üzerine kuruludur). Yazdırıldı�
 | `try_recv()` | `Option<T>`: beklemez; hazır değer yoksa `None` |
 | `close()` | kanalı kapatır (bekleyen `recv`'ler uyanır); ikinci çağrı panik verir |
 
+### Shared&lt;T&gt;
+
+`Shared::new(v)` ile oluşturulan, paylaşılan değiştirilebilir hücre. Bir tanıtıcıdır: kopyaları (kapanışların ve görevlerin yakaladıkları dahil) aynı değeri gösterir. Değer içeri ve dışarı derin kopyalanarak geçer; her işlem kilit altında yapılır.
+
+| Metot | Sonuç |
+|---|---|
+| `get()` | `T`: değerin kopyası |
+| `set(v: T)` | değeri değiştirir |
+| `update(f: fn(T) -> T)` | `T`: değeri `f(değer)` ile bölünmeden değiştirir ve yeni değeri döndürür; `f` aynı hücreye erişmemelidir (kilitlenir) |
+
 ### Standart modüller
 
 `import "std/ad";` ile yüklenir. Başarısız olabilen fonksiyonlar `Result<_, str>` döndürür. Yorumlayıcıda doğrudan Rust ile gerçeklenmişlerdir; playground'da yalnızca `std/json` çalışır.
@@ -494,11 +504,11 @@ Yollar, bulundukları dosyaya göredir; `"std/handles.c"` standart tutamaç tabl
 
 ## 15. Bilinen kısıtlar (1.0)
 
-- Kapanışlar değerleri kopyalayarak yakalar; yakalanan değerler kapanış içinde değiştirilemez.
+- Kapanışlar değerleri kopyalayarak yakalar; yakalanan değerler kapanış içinde değiştirilemez (paylaşılan, değiştirilebilir durum için `Shared<T>`).
 - `dyn` tiplerinde generic trait argümanları somut olmalıdır (`dyn Donustur<T>` yazılamaz; yerine trait sınırı kullanılır).
 - Bir trait (ya da generic bir trait'in bir örneği), aynı tip başı için yalnızca bir kez uygulanabilir (`impl Show for Kutu<int>` ve `impl Show for Kutu<str>` birlikte yazılamaz).
 - Generic fonksiyonlar yalnızca tip parametreleri beklenen tipten çıkarılabiliyorsa değer olarak kullanılabilir (`xs.map(id)` gibi çağrılarda dönüş tipi bilinmediği için tip notu gerekir).
 - Tek ondalıklı tip vardır (`float`, 64 bit).
 - Metinler bayt tabanlı indekslenir (karakterler için `chars()`); harf dönüşümü dile özgü değildir (Türkçe `i`/`İ` Unicode varsayılanını izler).
-- Görevler arasında paylaşılan değişebilir durum yoktur; iletişim kanallar, `spawn` yakalamaları ve `join` sonuçları üzerindendir. Yorumlayıcıda (ve playground'da) görevler tek thread'de sırayla çalışır.
+- Görevler arasında paylaşılan değişebilir değişken yoktur; iletişim kanallar, kilitli `Shared<T>` hücreleri, `spawn` yakalamaları ve `join` sonuçları üzerindendir. Yorumlayıcıda (ve playground'da) görevler tek thread'de sırayla çalışır.
 - `as` olmadan içe aktarılan modüller ortak ad alanını paylaşır; böyle iki modülde aynı adlı iki tanım bulunamaz.

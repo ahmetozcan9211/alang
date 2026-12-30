@@ -1859,11 +1859,39 @@ fn main() {
 This rule protects alang's memory model. Closures never hold references, so no matter how long a closure lives, it can't leave a dangling reference, and no lifetimes are needed. If you try to change a captured value:
 
 ```text
-hata: 'counter' kapanış tarafından yakalandı; kapanışlar değerleri kopyalayarak yakalar ve bu kopyalar değiştirilemez
-      ('counter' is captured by a closure; closures capture values by copy and those copies can't be changed)
+hata: 'counter' kapanış tarafından yakalandı; kapanışlar değerleri kopyalayarak yakalar ve bu kopyalar değiştirilemez (paylaşılan, değiştirilebilir bir değer için Shared::new(...) kullanın)
+      ('counter' is captured by a closure; closures capture values by copy and those copies can't be changed (use Shared::new(...) for a shared, changeable value))
 ```
 
-If you need changing state, pass the value in as a parameter and return the new value (`fold` does this for you).
+If you need changing state, the cleanest way is usually to pass the value in as a parameter and return the new value (`fold` does this for you). When the state really has to live with the closure, use `Shared<T>`. A `Shared<T>` is a **handle**: its copies (including the ones closures capture) all refer to the same value. `get()` returns a copy of the value, `set(v)` replaces it, and `update(f)` replaces it with `f(value)` in one step and returns the new value:
+
+```alang
+fn make_counter() -> fn() -> int {
+    let n = Shared::new(0);
+    return fn() => n.update(fn(x) => x + 1);
+}
+
+fn main() {
+    let c = make_counter();
+    c();
+    c();
+    print(c());               // 3
+
+    let log: Shared<[str]> = Shared::new([]);
+    let write = fn(s: str) {
+        log.update(fn(l) {
+            var m = l;
+            m.push(s);
+            m
+        });
+    };
+    write("started");
+    write("done");
+    print(log.get());         // ["started", "done"]
+}
+```
+
+The value stays inside the cell and only copies come out, so dangling references still can't happen. Every operation takes a lock, so a `Shared` can also be shared safely between tasks (chapter 22). The function passed to `update` must not touch the same cell; if it does, it deadlocks.
 
 ### Closures with arrays
 
@@ -2684,6 +2712,30 @@ fn main() {
 - `try_recv()` doesn't wait: if no value is ready it returns `None` at once.
 - `send` on a closed channel, or a second `close`, panics.
 - A task that returns no value has type `Task<void>`.
+
+### Shared counters: Shared
+
+When tasks need to change a common value, use `Shared<T>` (chapter 13). Every operation takes a lock, and `update` does the read-modify-write in one step, so the program below always prints 8000:
+
+```alang
+fn main() {
+    let total = Shared::new(0);
+    var tasks: [Task<void>] = [];
+    for g in 0..8 {
+        tasks.push(spawn(fn() {
+            for _i in 0..1000 {
+                total.update(fn(n) => n + 1);
+            }
+        }));
+    }
+    for t in tasks {
+        t.join();
+    }
+    print(total.get());    // 8000
+}
+```
+
+Writing `total.set(total.get() + 1)` instead is wrong: two tasks can read the same value and write the same result. Since values are copied in and out this is a logic error, not a memory error, but still do everything that has to change together inside a single `update`.
 
 ### A parallel HTTP server
 

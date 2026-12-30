@@ -1068,6 +1068,17 @@ fn diverges(b: &[Stmt]) -> bool {
     })
 }
 
+/// Tip bir `dyn` içeriyor mu?
+fn mentions_dyn(t: &Type) -> bool {
+    match t {
+        Type::Dyn(_) => true,
+        Type::Named(_, a) => a.iter().any(mentions_dyn),
+        Type::Array(e) => mentions_dyn(e),
+        Type::Fn(ps, r) => ps.iter().any(mentions_dyn) || mentions_dyn(r),
+        _ => false,
+    }
+}
+
 /// Tip `Self` içeriyor mu?
 fn mentions_self(t: &Type) -> bool {
     match t {
@@ -1819,7 +1830,7 @@ impl Checker {
     fn immutable_msg(&self, root: &str, what: &str) -> String {
         if self.is_captured(root) {
             format!(
-                "'{}' kapanış tarafından yakalandı; kapanışlar değerleri kopyalayarak yakalar ve bu kopyalar değiştirilemez",
+                "'{}' kapanış tarafından yakalandı; kapanışlar değerleri kopyalayarak yakalar ve bu kopyalar değiştirilemez (paylaşılan, değiştirilebilir bir değer için Shared::new(...) kullanın)",
                 root
             )
         } else {
@@ -3561,6 +3572,12 @@ impl Checker {
             );
         }
         let mut map: HashMap<String, Type> = pre.iter().cloned().collect();
+        // beklenen dönüş tipinden çıkan ipucu: tipi kendinden belli olmayan argümanlar
+        // (`[]`, `None`, ...) için beklenen tip olarak kullanılır (`let s: Shared<[str]> = Shared::new([]);`)
+        let hint: Option<HashMap<String, Type>> = expected.filter(|e| is_concrete(e) && !mentions_dyn(e)).and_then(|e| {
+            let mut h = map.clone();
+            unify(&ret, e, &mut h).then_some(h)
+        });
         let mut roots = HashSet::new();
         for (i, (a, (pty, pinout))) in args.iter_mut().zip(params.iter()).enumerate() {
             let t = if i == 0 && recv.is_some() {
@@ -3589,7 +3606,15 @@ impl Checker {
                     }
                     t
                 } else {
-                    let want = subst(pty, &map);
+                    let mut want = subst(pty, &map);
+                    if !is_concrete(&want) {
+                        if let Some(h) = &hint {
+                            let w2 = subst(&want, h);
+                            if is_concrete(&w2) && !mentions_dyn(&w2) {
+                                want = w2;
+                            }
+                        }
+                    }
                     // kapanışlar kısmen bilinen tiplerden de yararlanır (parametre tipleri için)
                     let exp = (is_concrete(&want) || matches!(a.expr.kind, ExprKind::Lambda(_))).then_some(want);
                     self.expr(&mut a.expr, exp.as_ref())?

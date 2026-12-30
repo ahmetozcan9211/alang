@@ -1854,10 +1854,38 @@ fn main() {
 Bu kural alang'ın bellek modelini korur. Kapanışlar referans saklamaz; bu yüzden bir kapanış ne kadar yaşarsa yaşasın sarkan referans oluşamaz ve lifetime gerekmez. Yakalanan bir değeri değiştirmeye çalışırsanız:
 
 ```text
-hata: 'sayac' kapanış tarafından yakalandı; kapanışlar değerleri kopyalayarak yakalar ve bu kopyalar değiştirilemez
+hata: 'sayac' kapanış tarafından yakalandı; kapanışlar değerleri kopyalayarak yakalar ve bu kopyalar değiştirilemez (paylaşılan, değiştirilebilir bir değer için Shared::new(...) kullanın)
 ```
 
-Değişen bir durum gerekiyorsa değeri parametre olarak verin ve yeni değeri döndürün (`fold` bunu sizin için yapar).
+Değişen bir durum gerekiyorsa çoğu zaman en temizi, değeri parametre olarak verip yeni değeri döndürmektir (`fold` bunu sizin için yapar). Durumun gerçekten kapanışla birlikte yaşaması gerekiyorsa `Shared<T>` kullanın. `Shared<T>` bir **tanıtıcıdır**: kopyaları (kapanışların yakaladıkları dahil) aynı değeri gösterir. Değere `get()` ile kopyası alınarak ulaşılır, `set(v)` ile değiştirilir; `update(f)` değeri `f(değer)` ile bölünmeden değiştirir ve yeni değeri döndürür:
+
+```alang
+fn sayac_yap() -> fn() -> int {
+    let n = Shared::new(0);
+    return fn() => n.update(fn(x) => x + 1);
+}
+
+fn main() {
+    let say = sayac_yap();
+    say();
+    say();
+    print(say());               // 3
+
+    let kayit: Shared<[str]> = Shared::new([]);
+    let yaz = fn(s: str) {
+        kayit.update(fn(l) {
+            var m = l;
+            m.push(s);
+            m
+        });
+    };
+    yaz("başladı");
+    yaz("bitti");
+    print(kayit.get());         // ["başladı", "bitti"]
+}
+```
+
+Değer hücrenin içinde kalır, dışarı yalnızca kopyası çıkar; bu yüzden sarkan referans yine oluşamaz. Her işlem kilit altında yapıldığından `Shared` görevler arasında da güvenle paylaşılır (bölüm 22). `update`'e verilen fonksiyon aynı hücreye erişmemelidir; erişirse kilitlenir.
 
 ### Dizilerle kapanışlar
 
@@ -2675,6 +2703,30 @@ fn main() {
 - `try_recv()` beklemez: hazır bir değer yoksa hemen `None` döndürür.
 - Kapalı bir kanala `send` ya da ikinci bir `close` panik verir.
 - Değer döndürmeyen görevlerin tipi `Task<void>`'dir.
+
+### Paylaşılan sayaçlar: Shared
+
+Görevlerin ortak bir değeri değiştirmesi gerekiyorsa `Shared<T>` kullanılır (bölüm 13). Her işlem kilit altında yapılır; `update` oku-değiştir-yaz adımlarını bölünmeden yapar, bu yüzden aşağıdaki program her zaman 8000 yazdırır:
+
+```alang
+fn main() {
+    let toplam = Shared::new(0);
+    var gorevler: [Task<void>] = [];
+    for g in 0..8 {
+        gorevler.push(spawn(fn() {
+            for _i in 0..1000 {
+                toplam.update(fn(n) => n + 1);
+            }
+        }));
+    }
+    for t in gorevler {
+        t.join();
+    }
+    print(toplam.get());    // 8000
+}
+```
+
+`toplam.set(toplam.get() + 1)` yazmak ise yanlıştır: iki görev aynı değeri okuyup aynı sonucu yazabilir. Değer kopyalanarak girip çıktığı için bu bir mantık hatasıdır, bellek hatası değil; yine de birlikte değişmesi gereken her şeyi tek bir `update` içinde yapın.
 
 ### Paralel HTTP sunucusu
 

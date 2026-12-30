@@ -407,6 +407,16 @@ An unbounded FIFO queue that carries values between tasks, created with `Chan::n
 | `try_recv()` | `Option<T>`: doesn't wait; `None` if no value is ready |
 | `close()` | closes the channel (waiting `recv` calls wake up); a second call panics |
 
+### Shared&lt;T&gt;
+
+A shared, changeable cell created with `Shared::new(v)`. It is a handle: its copies (including the ones closures and tasks capture) refer to the same value. Values are deep-copied in and out, and every operation takes a lock.
+
+| Method | Result |
+|---|---|
+| `get()` | `T`: a copy of the value |
+| `set(v: T)` | replaces the value |
+| `update(f: fn(T) -> T)` | `T`: replaces the value with `f(value)` in one step and returns the new value; `f` must not touch the same cell (it would deadlock) |
+
 ### Standard modules
 
 Loaded with `import "std/name";`. Functions that can fail return `Result<_, str>`; the error text is in Turkish. In the interpreter they are implemented natively; in the playground only `std/json` works.
@@ -494,12 +504,12 @@ Paths are relative to the file that contains them; `"std/handles.c"` is the stan
 
 ## 15. Known limitations (1.0)
 
-- Closures capture values by copy; captured values can't be changed inside the closure.
+- Closures capture values by copy; captured values can't be changed inside the closure (use `Shared<T>` for shared, changeable state).
 - In `dyn` types, generic trait arguments must be concrete (`dyn Convert<T>` can't be written; use a trait bound instead).
 - A trait (or one instance of a generic trait) can be implemented only once per type head (`impl Show for Box<int>` and `impl Show for Box<str>` can't both exist).
 - A generic function can be used as a value only when its type parameters can be inferred from the expected type (calls like `xs.map(id)` need an annotation, because the result type is unknown).
 - There is one floating-point type (`float`, 64-bit).
 - Strings are indexed by byte (`chars()` gives characters); case conversion is not language-specific (Turkish `i`/`İ` follow the Unicode default).
-- Tasks have no shared mutable state; they communicate through channels, `spawn` captures and `join` results. In the interpreter (and the playground) tasks run one after another on a single thread.
+- Tasks share no mutable variables; they communicate through channels, locked `Shared<T>` cells, `spawn` captures and `join` results. In the interpreter (and the playground) tasks run one after another on a single thread.
 - Modules imported without `as` share one namespace; two such modules can't define the same name.
 - Compiler messages are in Turkish.

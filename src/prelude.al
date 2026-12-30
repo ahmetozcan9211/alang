@@ -990,6 +990,42 @@ impl<T> Chan<T> {
     }
 }
 
+// Paylaşılan değiştirilebilir hücre: kopyaları (kapanışların ve görevlerin yakaladıkları dahil)
+// aynı değeri gösterir. Değer içeri ve dışarı kopyalanarak geçer; her işlem kilit altında
+// yapılır, bu yüzden görevler arasında da veri yarışı olmaz. update'e verilen fonksiyon
+// aynı hücreye erişmemelidir (kilitlenir).
+struct Shared<T> {
+    c: Chan<T>,
+}
+
+impl<T> Shared<T> {
+    fn new(value: T) -> Shared<T> {
+        let c: Chan<T> = Chan::new();
+        c.send(value);
+        return Shared { c };
+    }
+
+    // Değerin bir kopyası.
+    fn get(self) -> T {
+        let v = self.c.recv().unwrap();
+        self.c.send(v);
+        return v;
+    }
+
+    // Değeri değiştirir.
+    fn set(self, value: T) {
+        let _eski = self.c.recv().unwrap();
+        self.c.send(value);
+    }
+
+    // Değeri f(değer) ile bölünmeden değiştirir ve yeni değeri döndürür.
+    fn update(self, f: fn(T) -> T) -> T {
+        let yeni = f(self.c.recv().unwrap());
+        self.c.send(yeni);
+        return yeni;
+    }
+}
+
 // f'yi dizinin her elemanına paralel uygular (işlemci sayısı kadar görevle); sıra korunur.
 fn par_map<T, U>(xs: [T], f: fn(T) -> U) -> [U] {
     let n = xs.len();

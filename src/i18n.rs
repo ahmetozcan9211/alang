@@ -402,7 +402,7 @@ const MESSAGES: &[(&str, &str)] = &[
         " ('{}' için {} trait'ini uygulayın: impl {} for {} {{ fn {}(self, other: {}) -> {} {{ ... }} }})",
         " (implement the {1} trait for '{0}': impl {2} for {3} {{ fn {4}(self, other: {5}) -> {6} {{ ... }} }})",
     ),
-    ("'{}' kapanış tarafından yakalandı; kapanışlar değerleri kopyalayarak yakalar ve bu kopyalar değiştirilemez", "'{}' was captured by a closure; closures capture values by copying them, and those copies cannot be changed"),
+    ("'{}' kapanış tarafından yakalandı; kapanışlar değerleri kopyalayarak yakalar ve bu kopyalar değiştirilemez (paylaşılan, değiştirilebilir bir değer için Shared::new(...) kullanın)", "'{}' was captured by a closure; closures capture values by copying them, and those copies cannot be changed (use Shared::new(...) for a shared, changeable value)"),
     ("'{}' metodu 'dyn {}' üzerinden çağrılamaz (statik, 'inout self' alıyor ya da imzasında Self geçiyor)", "method '{}' cannot be called through 'dyn {}' (it is static, takes 'inout self' or mentions Self in its signature)"),
     ("'{}' metodu '{}' trait'inde yok", "method '{}' is not in trait '{}'"),
     ("'{}' metodu alıcısını değiştirir; bir değişken üzerinde çağrılmalı", "method '{}' changes its receiver; it must be called on a variable"),
