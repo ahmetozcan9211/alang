@@ -1672,6 +1672,58 @@ impl<K, V> Map<K, V> {
     fn items(self) -> [(K, V)] {
         return self.keys.zip(self.values);
     }
+
+    // Çiftlerden map; aynı anahtar tekrar gelirse son değer kalır.
+    fn from(items: [(K, V)]) -> Map<K, V> {
+        var m: Map<K, V> = Map::new();
+        for (k, v) in items {
+            m.set(k, v);
+        }
+        return m;
+    }
+
+    // Değeri f ile günceller; anahtar yoksa f varsayılana uygulanır: m.update(w, 0, fn(n) => n + 1)
+    fn update(inout self, key: K, default: V, f: fn(V) -> V) {
+        let i = self.index_of(key);
+        if i >= 0 {
+            self.values[i] = f(self.values[i]);
+        } else {
+            self.set(key, f(default));
+        }
+    }
+
+    // Yalnızca f'nin true döndürdüğü girdileri bırakır (kalanların sırası korunur).
+    fn retain(inout self, f: fn(K, V) -> bool) {
+        var keys: [K] = [];
+        var values: [V] = [];
+        for i in 0..self.keys.len() {
+            if f(self.keys[i], self.values[i]) {
+                keys.push(self.keys[i]);
+                values.push(self.values[i]);
+            }
+        }
+        if keys.len() != self.keys.len() {
+            self.keys = keys;
+            self.values = values;
+            self.rebuild(self.slots.len());
+        }
+    }
+
+    // Diğer map'in girdilerini ekler (aynı anahtarlarda onun değeri kalır).
+    fn extend(inout self, other: Map<K, V>) {
+        for i in 0..other.keys.len() {
+            self.set(other.keys[i], other.values[i]);
+        }
+    }
+
+    // Aynı anahtarlar, f'den geçmiş değerler.
+    fn map_values<W>(self, f: fn(V) -> W) -> Map<K, W> {
+        var values: [W] = [];
+        for v in self.values {
+            values.push(f(v));
+        }
+        return Map { keys: self.keys, values, slots: self.slots, used: self.used };
+    }
 }
 
 impl<K, V> Show for Map<K, V> {
@@ -1721,6 +1773,55 @@ impl<T> Set<T> {
 
     fn items(self) -> [T] {
         return self.map.keys();
+    }
+
+    fn is_empty(self) -> bool {
+        return self.map.is_empty();
+    }
+
+    fn clear(inout self) {
+        self.map.clear();
+    }
+
+    // İki kümeden birinde olanlar.
+    fn union(self, other: Set<T>) -> Set<T> {
+        var s = self;
+        for x in other.items() {
+            s.add(x);
+        }
+        return s;
+    }
+
+    // İki kümede de olanlar.
+    fn intersection(self, other: Set<T>) -> Set<T> {
+        var s: Set<T> = Set::new();
+        for x in self.items() {
+            if other.has(x) {
+                s.add(x);
+            }
+        }
+        return s;
+    }
+
+    // Bu kümede olup diğerinde olmayanlar.
+    fn difference(self, other: Set<T>) -> Set<T> {
+        var s: Set<T> = Set::new();
+        for x in self.items() {
+            if !other.has(x) {
+                s.add(x);
+            }
+        }
+        return s;
+    }
+
+    // Her eleman diğer kümede de var mı?
+    fn is_subset(self, other: Set<T>) -> bool {
+        for x in self.items() {
+            if !other.has(x) {
+                return false;
+            }
+        }
+        return true;
     }
 }
 

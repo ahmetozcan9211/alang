@@ -2122,7 +2122,24 @@ fn main() {
 
 - Insert, lookup and remove take constant time on average (O(1)).
 - `keys()` and `values()` return entries in insertion order. `remove()` moves the last key into the removed key's place, so the order can change after a removal.
-- Other methods: `is_empty()`, `clear()`, `values()`.
+- Other methods: `is_empty()`, `clear()`, `values()`, `items()`, `extend(other)`.
+
+There are also ready-made methods for counting and filtering:
+
+```alang
+fn main() {
+    var count: Map<str, int> = Map::new();
+    for w in "apple pear apple".split(" ") {
+        count.update(w, 0, fn(n) => n + 1);   // starts from 0 if missing
+    }
+    print(count);                              // {"apple": 2, "pear": 1}
+
+    var m = Map::from([("a", 1), ("b", 2), ("c", 3)]);
+    m.retain(fn(k, v) => v % 2 == 1);          // keep only odd values
+    print(m);                                  // {"a": 1, "c": 3}
+    print(m.map_values(fn(v) => v * 10));      // {"a": 10, "c": 30}
+}
+```
 
 Structs can be keys too:
 
@@ -2157,7 +2174,18 @@ fn main() {
 }
 ```
 
-Methods: `Set::new()`, `Set::from(array)`, `len()`, `has(x)`, `add(x)`, `remove(x)` (returns `true` if the element was there) and `items()`.
+Methods: `Set::new()`, `Set::from(array)`, `len()`, `is_empty()`, `has(x)`, `add(x)`, `remove(x)` (returns `true` if the element was there), `clear()` and `items()`. Set operations return a new set:
+
+```alang
+fn main() {
+    let a = Set::from([1, 2, 3]);
+    let b = Set::from([2, 3, 4]);
+    print(a.union(b));          // {1, 2, 3, 4}
+    print(a.intersection(b));   // {2, 3}
+    print(a.difference(b));     // {1}
+    print(Set::from([2]).is_subset(a));   // true
+}
+```
 
 ---
 

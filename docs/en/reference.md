@@ -389,6 +389,11 @@ An open-addressing hash table. Keys can be of any type (hashed structurally with
 | `keys()` | `[K]` |
 | `values()` | `[V]` |
 | `items()` | `[(K, V)]` (insertion order) |
+| `Map::from(pairs: [(K, V)])` | map from pairs (last value wins for a repeated key) |
+| `update(k, default, f)`* | sets the value to `f(old)`; if the key is missing, inserts `f(default)` |
+| `retain(f: fn(K, V) -> bool)`* | keeps only entries for which `f` returns `true` |
+| `extend(other)`* | adds the other map's entries |
+| `map_values(f: fn(V) -> W)` | `Map<K, W>` |
 
 Printed as `{"a": 1, "b": 2}`.
 
@@ -405,6 +410,10 @@ A collection of unique elements (built on `Map<T, bool>`). Printed as `{1, 2}`.
 | `add(x)`* | inserts |
 | `remove(x)`* | `bool`: whether the element was there |
 | `items()` | `[T]` |
+| `is_empty()` | `bool` |
+| `clear()`* | removes everything |
+| `union(other)`, `intersection(other)`, `difference(other)` | `Set<T>`: union, intersection, difference |
+| `is_subset(other)` | `bool` |
 
 ### Task&lt;T&gt;
 

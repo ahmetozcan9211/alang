@@ -389,6 +389,11 @@ Açık adreslemeli hash tablosu. Anahtar herhangi bir tip olabilir (hash `hash()
 | `keys()` | `[K]` |
 | `values()` | `[V]` |
 | `items()` | `[(K, V)]` (ekleme sırasıyla) |
+| `Map::from(çiftler: [(K, V)])` | çiftlerden map (tekrar eden anahtarda son değer) |
+| `update(k, varsayılan, f)`* | değeri `f(eski)` yapar; anahtar yoksa `f(varsayılan)` ekler |
+| `retain(f: fn(K, V) -> bool)`* | yalnızca `f`'nin `true` dediği girdileri bırakır |
+| `extend(diğer)`* | diğer map'in girdilerini ekler |
+| `map_values(f: fn(V) -> W)` | `Map<K, W>` |
 
 Yazdırıldığında `{"a": 1, "b": 2}` biçiminde gösterilir.
 
@@ -405,6 +410,10 @@ Tekrarsız elemanlar kümesi (`Map<T, bool>` üzerine kuruludur). Yazdırıldı�
 | `add(x)`* | ekler |
 | `remove(x)`* | `bool`: eleman var mıydı |
 | `items()` | `[T]` |
+| `is_empty()` | `bool` |
+| `clear()`* | tümünü siler |
+| `union(diğer)`, `intersection(diğer)`, `difference(diğer)` | `Set<T>`: birleşim, kesişim, fark |
+| `is_subset(diğer)` | `bool` |
 
 ### Task&lt;T&gt;
 

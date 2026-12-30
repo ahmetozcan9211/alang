@@ -2116,7 +2116,24 @@ fn main() {
 
 - Ekleme, arama ve silme ortalama sabit zamanda (O(1)) yapılır.
 - `keys()` ve `values()` eklenme sırasını verir. `remove()` silinen anahtarın yerine son anahtarı taşır; silmeden sonra sıra değişebilir.
-- Diğer metotlar: `is_empty()`, `clear()`, `values()`.
+- Diğer metotlar: `is_empty()`, `clear()`, `values()`, `items()`, `extend(diğer)`.
+
+Sayma ve süzme için hazır metotlar da vardır:
+
+```alang
+fn main() {
+    var say: Map<str, int> = Map::new();
+    for k in "elma armut elma".split(" ") {
+        say.update(k, 0, fn(n) => n + 1);   // yoksa 0'dan başlar
+    }
+    print(say);                              // {"elma": 2, "armut": 1}
+
+    var m = Map::from([("a", 1), ("b", 2), ("c", 3)]);
+    m.retain(fn(k, v) => v % 2 == 1);        // yalnızca tek değerler kalır
+    print(m);                                // {"a": 1, "c": 3}
+    print(m.map_values(fn(v) => v * 10));    // {"a": 10, "c": 30}
+}
+```
 
 Struct'lar da anahtar olabilir:
 
@@ -2151,7 +2168,18 @@ fn main() {
 }
 ```
 
-Metotlar: `Set::new()`, `Set::from(dizi)`, `len()`, `has(x)`, `add(x)`, `remove(x)` (eleman varsa `true` döndürür) ve `items()`.
+Metotlar: `Set::new()`, `Set::from(dizi)`, `len()`, `is_empty()`, `has(x)`, `add(x)`, `remove(x)` (eleman varsa `true` döndürür), `clear()` ve `items()`. Küme işlemleri yeni bir küme döndürür:
+
+```alang
+fn main() {
+    let a = Set::from([1, 2, 3]);
+    let b = Set::from([2, 3, 4]);
+    print(a.union(b));          // {1, 2, 3, 4}
+    print(a.intersection(b));   // {2, 3}
+    print(a.difference(b));     // {1}
+    print(Set::from([2]).is_subset(a));   // true
+}
+```
 
 ---
 
