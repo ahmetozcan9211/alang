@@ -1108,10 +1108,30 @@ fn main() {
 | `is_some()`, `is_none()` | `is_ok()`, `is_err()` |
 | `unwrap()`: panics if empty | `unwrap()`, `unwrap_err()` |
 | `expect("message")` | `expect("message")` |
-| `unwrap_or(default)` | `unwrap_or(default)` |
-| | `ok()`: converts to `Option<T>` |
+| `unwrap_or(default)`, `unwrap_or_else(f)` | `unwrap_or(default)`, `unwrap_or_else(f)` |
+| `map(f)`: transforms the value if present | `map(f)`: transforms the success value |
+| `and_then(f)`: `f` returns an Option too | `and_then(f)`: `f` returns a Result too |
+| `filter(f)`, `or(o)`, `or_else(f)`, `is_some_and(f)` | `map_err(f)`, `or_else(f)`, `is_ok_and(f)` |
+| `ok_or(err)`: converts to `Result<T, E>` | `ok()`, `err()`: convert to `Option` |
 
 > `unwrap()` means "this cannot fail". If you're not sure, use `match`, `unwrap_or` or `?`.
+
+Combinators chain small steps without writing a `match`:
+
+```alang
+fn age(s: str) -> Result<int, str> {
+    return parse_int(s.trim())
+        .ok_or("not a number: '{s}'")
+        .and_then(fn(n) => if n >= 0 { Ok(n) } else { Err("negative age") });
+}
+
+fn main() {
+    print(age(" 42 "));                                    // Ok(42)
+    print(age("-1"));                                      // Err("negative age")
+    print(age("x").map_err(fn(e) => "invalid: {e}"));      // Err("invalid: not a number: 'x'")
+    print(age("7").map(fn(n) => n + 1).unwrap_or(0));      // 8
+}
+```
 
 ### let ... else
 

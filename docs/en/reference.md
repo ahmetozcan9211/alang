@@ -343,13 +343,13 @@ On user types `a + b`, `a - b`, `a * b`, `a / b`, `a % b` and `-a` are rewritten
 
 `enum Option<T> { Some(T), None }`
 
-`is_some()`, `is_none()`, `unwrap()`, `expect(message)`, `unwrap_or(default)`
+`is_some()`, `is_none()`, `unwrap()`, `expect(message)`, `unwrap_or(default)`, `unwrap_or_else(f)`, `map(f)`, `and_then(f)`, `filter(f)`, `or(o)`, `or_else(f)`, `is_some_and(f)`, `ok_or(err) -> Result<T, E>`
 
 ### Result&lt;T, E&gt;
 
 `enum Result<T, E> { Ok(T), Err(E) }`
 
-`is_ok()`, `is_err()`, `unwrap()`, `unwrap_err()`, `expect(message)`, `unwrap_or(default)`, `ok() -> Option<T>`
+`is_ok()`, `is_err()`, `unwrap()`, `unwrap_err()`, `expect(message)`, `unwrap_or(default)`, `unwrap_or_else(f)`, `ok() -> Option<T>`, `err() -> Option<E>`, `map(f)`, `map_err(f)`, `and_then(f)`, `or_else(f)`, `is_ok_and(f)`
 
 ### Map&lt;K, V&gt;
 

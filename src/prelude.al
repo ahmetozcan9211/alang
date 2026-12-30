@@ -40,6 +40,70 @@ impl<T> Option<T> {
             None => return default,
         }
     }
+
+    // Değer yoksa f() çağrılır.
+    fn unwrap_or_else(self, f: fn() -> T) -> T {
+        return match self {
+            Some(v) => v,
+            None => f(),
+        };
+    }
+
+    // Değer varsa f uygulanır: Some(3).map(fn(x) => x * 2) == Some(6)
+    fn map<U>(self, f: fn(T) -> U) -> Option<U> {
+        return match self {
+            Some(v) => Some(f(v)),
+            None => None,
+        };
+    }
+
+    // Değer varsa f'nin sonucu (f de Option döndürür).
+    fn and_then<U>(self, f: fn(T) -> Option<U>) -> Option<U> {
+        return match self {
+            Some(v) => f(v),
+            None => None,
+        };
+    }
+
+    // Değer varsa ve keep(değer) doğruysa Some.
+    fn filter(self, keep: fn(T) -> bool) -> Option<T> {
+        return match self {
+            Some(v) if keep(v) => Some(v),
+            _ => None,
+        };
+    }
+
+    // Değer yoksa other.
+    fn or(self, other: Option<T>) -> Option<T> {
+        return match self {
+            Some(v) => Some(v),
+            None => other,
+        };
+    }
+
+    // Değer yoksa f()'nin sonucu.
+    fn or_else(self, f: fn() -> Option<T>) -> Option<T> {
+        return match self {
+            Some(v) => Some(v),
+            None => f(),
+        };
+    }
+
+    // Değer varsa ve pred(değer) doğruysa true.
+    fn is_some_and(self, pred: fn(T) -> bool) -> bool {
+        return match self {
+            Some(v) => pred(v),
+            None => false,
+        };
+    }
+
+    // Some(v) => Ok(v), None => Err(err)
+    fn ok_or<E>(self, err: E) -> Result<T, E> {
+        return match self {
+            Some(v) => Ok(v),
+            None => Err(err),
+        };
+    }
 }
 
 // ---- Result: başarı (Ok) ya da hata (Err) ----
@@ -94,6 +158,62 @@ impl<T, E> Result<T, E> {
             Ok(v) => return Some(v),
             Err(_) => return None,
         }
+    }
+
+    // Hata varsa Some(hata).
+    fn err(self) -> Option<E> {
+        return match self {
+            Ok(_) => None,
+            Err(e) => Some(e),
+        };
+    }
+
+    // Hata varsa f(hata) çağrılır.
+    fn unwrap_or_else(self, f: fn(E) -> T) -> T {
+        return match self {
+            Ok(v) => v,
+            Err(e) => f(e),
+        };
+    }
+
+    // Başarı değerine f uygulanır; hata olduğu gibi kalır.
+    fn map<U>(self, f: fn(T) -> U) -> Result<U, E> {
+        return match self {
+            Ok(v) => Ok(f(v)),
+            Err(e) => Err(e),
+        };
+    }
+
+    // Hataya f uygulanır: r.map_err(fn(e) => "okunamadı: {e}")
+    fn map_err<F>(self, f: fn(E) -> F) -> Result<T, F> {
+        return match self {
+            Ok(v) => Ok(v),
+            Err(e) => Err(f(e)),
+        };
+    }
+
+    // Başarılıysa f'nin sonucu (f de Result döndürür).
+    fn and_then<U>(self, f: fn(T) -> Result<U, E>) -> Result<U, E> {
+        return match self {
+            Ok(v) => f(v),
+            Err(e) => Err(e),
+        };
+    }
+
+    // Hatalıysa f(hata)'nın sonucu.
+    fn or_else<F>(self, f: fn(E) -> Result<T, F>) -> Result<T, F> {
+        return match self {
+            Ok(v) => Ok(v),
+            Err(e) => f(e),
+        };
+    }
+
+    // Başarılıysa ve pred(değer) doğruysa true.
+    fn is_ok_and(self, pred: fn(T) -> bool) -> bool {
+        return match self {
+            Ok(v) => pred(v),
+            Err(_) => false,
+        };
     }
 }
 

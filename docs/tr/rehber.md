@@ -1105,10 +1105,30 @@ fn main() {
 | `is_some()`, `is_none()` | `is_ok()`, `is_err()` |
 | `unwrap()`: değer yoksa panik | `unwrap()`, `unwrap_err()` |
 | `expect("mesaj")` | `expect("mesaj")` |
-| `unwrap_or(varsayılan)` | `unwrap_or(varsayılan)` |
-| | `ok()`: `Option<T>`'ye çevirir |
+| `unwrap_or(varsayılan)`, `unwrap_or_else(f)` | `unwrap_or(varsayılan)`, `unwrap_or_else(f)` |
+| `map(f)`: değer varsa dönüştürür | `map(f)`: başarı değerini dönüştürür |
+| `and_then(f)`: `f` de Option döndürür | `and_then(f)`: `f` de Result döndürür |
+| `filter(f)`, `or(o)`, `or_else(f)`, `is_some_and(f)` | `map_err(f)`, `or_else(f)`, `is_ok_and(f)` |
+| `ok_or(hata)`: `Result<T, E>`'ye çevirir | `ok()`, `err()`: `Option`'a çevirir |
 
 > `unwrap()` "burada hata olamaz" demektir. Emin değilseniz `match`, `unwrap_or` ya da `?` kullanın.
+
+Birleştiriciler küçük adımları `match` yazmadan zincirlemeyi sağlar:
+
+```alang
+fn yas(s: str) -> Result<int, str> {
+    return parse_int(s.trim())
+        .ok_or("sayı değil: '{s}'")
+        .and_then(fn(n) => if n >= 0 { Ok(n) } else { Err("negatif yaş") });
+}
+
+fn main() {
+    print(yas(" 42 "));                                   // Ok(42)
+    print(yas("-1"));                                     // Err("negatif yaş")
+    print(yas("x").map_err(fn(e) => "geçersiz: {e}"));    // Err("geçersiz: sayı değil: 'x'")
+    print(yas("7").map(fn(n) => n + 1).unwrap_or(0));     // 8
+}
+```
 
 ### let ... else
 

@@ -343,13 +343,13 @@ Kullanıcı tiplerinde `a + b`, `a - b`, `a * b`, `a / b`, `a % b` ve `-a` bu me
 
 `enum Option<T> { Some(T), None }`
 
-`is_some()`, `is_none()`, `unwrap()`, `expect(mesaj)`, `unwrap_or(varsayılan)`
+`is_some()`, `is_none()`, `unwrap()`, `expect(mesaj)`, `unwrap_or(varsayılan)`, `unwrap_or_else(f)`, `map(f)`, `and_then(f)`, `filter(f)`, `or(o)`, `or_else(f)`, `is_some_and(f)`, `ok_or(hata) -> Result<T, E>`
 
 ### Result&lt;T, E&gt;
 
 `enum Result<T, E> { Ok(T), Err(E) }`
 
-`is_ok()`, `is_err()`, `unwrap()`, `unwrap_err()`, `expect(mesaj)`, `unwrap_or(varsayılan)`, `ok() -> Option<T>`
+`is_ok()`, `is_err()`, `unwrap()`, `unwrap_err()`, `expect(mesaj)`, `unwrap_or(varsayılan)`, `unwrap_or_else(f)`, `ok() -> Option<T>`, `err() -> Option<E>`, `map(f)`, `map_err(f)`, `and_then(f)`, `or_else(f)`, `is_ok_and(f)`
 
 ### Map&lt;K, V&gt;
 

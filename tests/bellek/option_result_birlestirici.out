@@ -1,0 +1,19 @@
+Some(9)
+None
+Some(1)
+None
+None
+Some(1)
+Some(2)
+99
+true
+<8>
+Ok(84)
+Err("'kırk' bir sayı değil")
+Err("hata: 'kırk' bir sayı değil")
+Ok(10)
+Ok(7)
+20
+None
+Some("'y' bir sayı değil")
+true

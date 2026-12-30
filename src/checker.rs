@@ -3218,7 +3218,9 @@ impl Checker {
         let mut map = HashMap::new();
         if let Some(Type::Named(en, eargs)) = expected {
             if *en == edef.name && eargs.len() == edef.tparams.len() {
+                // beklenen tip kısmen bilinebilir (`Result<?, str>`): yalnızca somut argümanlar kullanılır
                 map = param_map(&edef.tparams, eargs);
+                map.retain(|_, t| is_concrete(t));
             }
         }
         for (a, ft) in args.iter_mut().zip(&v.fields) {
@@ -3637,7 +3639,12 @@ impl Checker {
             }
             if l.expr_body {
                 let Some(Stmt::Expr(e)) = l.body.first_mut() else { unreachable!() };
-                let want = (ret != Type::Unknown && ret != Type::Void).then(|| ret.clone());
+                // dönüş tipi kısmen biliniyorsa (`Result<U, str>`) ipucu olarak verilir
+                let want = if ret != Type::Unknown && ret != Type::Void {
+                    Some(ret.clone())
+                } else {
+                    exp_r.clone().filter(|r| matches!(r, Type::Named(_, a) if a.iter().any(is_concrete)))
+                };
                 let t = self.expr(e, want.as_ref())?;
                 let rt = if ret == Type::Unknown { t.clone() } else { ret.clone() };
                 if rt != Type::Void {
