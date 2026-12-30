@@ -50,6 +50,15 @@ impl Parser {
         self.trait_args.push((id, args, sp));
         format!("{n}<#{id}>")
     }
+    /// `Ad<#3>` yer tutuculu bir trait adının yazıldığı hali: `Ad<int>`.
+    fn show_trait_ref(&self, b: &str) -> String {
+        let Some((n, rest)) = b.split_once("<#") else { return b.to_string() };
+        let id: usize = rest.trim_end_matches('>').parse().unwrap_or(usize::MAX);
+        match self.trait_args.iter().find(|(i, _, _)| *i == id) {
+            Some((_, args, _)) => format!("{}<{}>", n, args.iter().map(|t| t.to_string()).collect::<Vec<_>>().join(", ")),
+            None => b.to_string(),
+        }
+    }
     fn peek(&self) -> &Tok {
         &self.toks[self.pos].tok
     }
@@ -393,6 +402,10 @@ impl Parser {
     }
 
     fn ty(&mut self) -> Result<Type, Error> {
+        if self.check(&Tok::Impl) {
+            let span = self.advance().span;
+            return Err(Error::new("'impl Trait' yalnızca bir parametrenin tipi olarak yazılabilir; burada bir tip parametresi kullanın (fn f<T: Trait>)", span));
+        }
         if self.check(&Tok::LParen) {
             // tuple tipi: (A, B)
             let span = self.advance().span;
@@ -441,7 +454,7 @@ impl Parser {
     ) -> Result<(FnDef, bool), Error> {
         self.expect(Tok::Fn)?;
         let (name, span) = self.ident("fonksiyon adı")?;
-        let (own_tps, mut own_bounds) = self.tparams_bounded()?;
+        let (mut own_tps, mut own_bounds) = self.tparams_bounded()?;
         self.expect(Tok::LParen)?;
         let mut params: Vec<Param> = vec![];
         while !self.check(&Tok::RParen) {
@@ -457,7 +470,26 @@ impl Parser {
                 params.push(Param { name: pname, ty: st.clone(), inout, span: pspan });
             } else {
                 self.expect(Tok::Colon)?;
-                let ty = self.ty()?;
+                let ty = if self.eat(&Tok::Impl) {
+                    // `x: impl A + B`: adsız bir tip parametresinin kısaltması
+                    let mut bs = vec![self.trait_ref("trait adı")?];
+                    while self.eat(&Tok::Plus) {
+                        bs.push(self.trait_ref("trait adı")?);
+                    }
+                    let shown: Vec<String> = bs.iter().map(|b| self.show_trait_ref(b)).collect();
+                    let base = format!("impl {}", shown.join(" + "));
+                    let mut tp = base.clone();
+                    let mut k = 2;
+                    while own_tps.contains(&tp) {
+                        tp = format!("{} #{}", base, k);
+                        k += 1;
+                    }
+                    own_tps.push(tp.clone());
+                    own_bounds.push((tp.clone(), bs));
+                    Type::Named(tp, vec![])
+                } else {
+                    self.ty()?
+                };
                 params.push(Param { name: pname, ty, inout, span: pspan });
             }
             if !self.eat(&Tok::Comma) {

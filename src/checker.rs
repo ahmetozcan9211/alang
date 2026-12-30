@@ -987,7 +987,7 @@ pub fn fn_summary(f: &FnDef) -> String {
     let tps: Vec<String> = f
         .tparams
         .iter()
-        .filter(|t| *t != "Self")
+        .filter(|t| *t != "Self" && !t.starts_with("impl "))
         .map(|t| match f.bounds.iter().find(|(n, _)| n == t) {
             Some((_, bs)) if !bs.is_empty() => format!("{}: {}", t, bs.join(" + ")),
             _ => t.clone(),
@@ -999,7 +999,12 @@ pub fn fn_summary(f: &FnDef) -> String {
         .iter()
         .map(|p| {
             let io = if p.inout { "inout " } else { "" };
-            if p.name == "self" { format!("{}self", io) } else { format!("{}{}: {}", io, p.name, p.ty) }
+            let ty = match &p.ty {
+                // `impl Trait` parametreleri: gizli tip parametresinin adı yerine yazıldığı gibi
+                Type::Named(n, _) | Type::Param(n) if n.starts_with("impl ") => n.split(" #").next().unwrap_or(n).to_string(),
+                t => t.to_string(),
+            };
+            if p.name == "self" { format!("{}self", io) } else { format!("{}{}: {}", io, p.name, ty) }
         })
         .collect();
     let ret = if f.ret == Type::Void { String::new() } else { format!(" -> {}", f.ret) };

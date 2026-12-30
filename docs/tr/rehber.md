@@ -1425,6 +1425,24 @@ fn main() {
 
 `where` bir anahtar kelime değildir; değişken adı olarak da kullanılabilir.
 
+Bir tip parametresi yalnızca tek bir parametrede kullanılıyorsa adını hiç yazmadan `impl Trait` diyebilirsiniz. `fn f(x: impl Sekil)` ile `fn f<T: Sekil>(x: T)` aynıdır; her `impl` ayrı (adsız) bir tip parametresidir, yani iki `impl Show` parametresi farklı tipler alabilir:
+
+```alang
+fn yan_yana(a: impl Show, b: impl Show) -> str {
+    return a.show() + " " + b.show();
+}
+
+fn topla(it: impl Iterator<int>) -> int {
+    return it.fold(0, fn(t, x) => t + x);
+}
+
+fn main() {
+    print(topla(range(1, 5)));   // 10
+}
+```
+
+`impl Trait` yalnızca parametre tipinin en dışında yazılabilir (`[impl Show]` geçersizdir); dönüş tipinde kullanılamaz.
+
 ### Hazır trait'ler: Ord ve Show
 
 Prelude iki trait tanımlar:

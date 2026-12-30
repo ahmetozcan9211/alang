@@ -1430,6 +1430,24 @@ fn main() {
 
 `where` is not a keyword; it can still be used as a variable name.
 
+If a type parameter is used by a single parameter only, you can skip naming it and write `impl Trait`. `fn f(x: impl Shape)` means the same as `fn f<T: Shape>(x: T)`; each `impl` is a separate (unnamed) type parameter, so two `impl Show` parameters can take different types:
+
+```alang
+fn side_by_side(a: impl Show, b: impl Show) -> str {
+    return a.show() + " " + b.show();
+}
+
+fn sum(it: impl Iterator<int>) -> int {
+    return it.fold(0, fn(t, x) => t + x);
+}
+
+fn main() {
+    print(sum(range(1, 5)));   // 10
+}
+```
+
+`impl Trait` can only be the outermost part of a parameter type (`[impl Show]` is invalid), and it cannot be used as a return type.
+
 ### Built-in traits: Ord and Show
 
 The prelude defines two traits:
