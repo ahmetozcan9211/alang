@@ -263,7 +263,7 @@ fn main() {
 Metinler hakkında bilmeniz gerekenler:
 
 - `len()` ve `substr()` **bayt** tabanlıdır. Türkçe karakterler UTF-8'de 2 bayt yer kaplar. Karakter karakter çalışmak için `chars()` kullanın.
-- `upper()` ve `lower()` yalnızca ASCII harfleri dönüştürür.
+- `upper()` ve `lower()` tüm alfabelerin harflerini dönüştürür (`"ışık".upper()` → `"IŞIK"`, `"İSTANBUL".lower()` → `"istanbul"`). Unicode'un birebir eşlemeleri kullanılır: büyük hâli birden fazla harf olan harf (`ß`) olduğu gibi kalır. Dönüşüm dile bağlı değildir: `i` harfi Türkçedeki gibi `İ` değil, `I` olur.
 - Metinler değiştirilemez. Metotlar yeni bir metin döndürür.
 
 Karşılaştırma için `==`, `!=`, `<`, `>` kullanılabilir; `<` ve `>` sözlük sırasına göre karşılaştırır.

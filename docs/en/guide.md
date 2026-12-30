@@ -265,7 +265,7 @@ fn main() {
 Things to know about strings:
 
 - `len()` and `substr()` work with **byte** positions. Non-ASCII characters take more than one byte in UTF-8. Use `chars()` to work character by character.
-- `upper()` and `lower()` only convert ASCII letters.
+- `upper()` and `lower()` convert letters of every alphabet (`"ışık".upper()` is `"IŞIK"`), using Unicode's one-to-one mappings: a letter whose uppercase is several letters (`ß`) stays as it is. The conversion doesn't depend on the language: `i` becomes `I`, not the Turkish `İ`.
 - Strings are immutable. Methods return new strings.
 
 Strings can be compared with `==`, `!=`, `<` and `>`; `<` and `>` compare in lexicographic order.

@@ -233,7 +233,7 @@ Panik, stderr'e `panik: <mesaj>` yazar ve programı **101** çıkış koduyla so
 
 ### str metotları
 
-Metotlar bayt indeksleriyle çalışır; `chars()` UTF-8 karakterlerine böler. Büyük/küçük harf dönüşümü yalnızca ASCII harflere uygulanır.
+Metotlar bayt indeksleriyle çalışır; `chars()` UTF-8 karakterlerine böler. Büyük/küçük harf dönüşümü Unicode'un basit (birebir) eşlemelerini kullanır, dile bağlı değildir; geçersiz UTF-8 baytları değişmez.
 
 | Metot | Sonuç |
 |---|---|
@@ -432,6 +432,6 @@ Yollar, bulundukları dosyaya göredir; `"std/handles.c"` standart tutamaç tabl
 - Bir trait, aynı tip başı için yalnızca bir kez uygulanabilir (`impl Show for Kutu<int>` ve `impl Show for Kutu<str>` birlikte yazılamaz).
 - Generic fonksiyonlar yalnızca tip parametreleri beklenen tipten çıkarılabiliyorsa değer olarak kullanılabilir (`xs.map(id)` gibi çağrılarda dönüş tipi bilinmediği için tip notu gerekir).
 - Tek tamsayı tipi vardır (`int`, 64 bit) ve tek ondalıklı tip vardır (`float`, 64 bit).
-- Metinler bayt tabanlı indekslenir; `upper`/`lower` yalnızca ASCII harfleri dönüştürür.
+- Metinler bayt tabanlı indekslenir (karakterler için `chars()`); harf dönüşümü dile özgü değildir (Türkçe `i`/`İ` Unicode varsayılanını izler).
 - Görevler yalnızca `spawn` yakalamaları ve `join` sonuçları üzerinden iletişim kurar; kanal ya da paylaşılan durum yoktur. Yorumlayıcıda (ve playground'da) görevler sırayla çalışır.
 - Modüllerin ayrı ad alanları yoktur; paketler programla ortak ad alanını paylaşır (std modülleri iç adlarda `__` öneki kullanır).

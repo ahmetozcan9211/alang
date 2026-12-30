@@ -190,8 +190,6 @@ static AlStr *al_s_trim(AlStr *s) {
     while (j > i && isspace((unsigned char)s->data[j - 1])) j--;
     return al_str_new(s->data + i, j - i);
 }
-static AlStr *al_s_upper(AlStr *s) { AlStr *r = al_str_new(s->data, s->len); for (int64_t i = 0; i < r->len; i++) r->data[i] = (char)toupper((unsigned char)r->data[i]); return r; }
-static AlStr *al_s_lower(AlStr *s) { AlStr *r = al_str_new(s->data, s->len); for (int64_t i = 0; i < r->len; i++) r->data[i] = (char)tolower((unsigned char)r->data[i]); return r; }
 static AlStr *al_s_replace(AlStr *s, AlStr *from, AlStr *to) {
     if (from->len == 0) return al_copy_s(s);
     AlBuf b = {0};

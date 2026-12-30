@@ -167,3 +167,38 @@ pub fn canonical(p: &Path) -> std::io::Result<PathBuf> {
     }
     Ok(c)
 }
+
+/// Büyük/küçük harf dönüşümü: Unicode'un tek karakterlik (basit) eşlemeleri kullanılır
+/// (örn. `ß` değişmez). Derlenen kod da yorumlayıcı da aynı kuralı izler.
+pub fn case_map(c: char, upper: bool) -> char {
+    // Unicode'un basit eşlemesinde İ (U+0130) -> i; tam eşleme ise iki karakterdir ("i̇")
+    if !upper && c == '\u{130}' {
+        return 'i';
+    }
+    let mut it: Box<dyn Iterator<Item = char>> = if upper { Box::new(c.to_uppercase()) } else { Box::new(c.to_lowercase()) };
+    match (it.next(), it.next()) {
+        (Some(m), None) => m,
+        _ => c,
+    }
+}
+
+/// Metnin harflerini dönüştürür; geçersiz UTF-8 baytları olduğu gibi kalır.
+pub fn case_bytes(b: &[u8], upper: bool) -> Vec<u8> {
+    let mut out = Vec::with_capacity(b.len());
+    for ch in b.utf8_chunks() {
+        for c in ch.valid().chars() {
+            let mut buf = [0u8; 4];
+            out.extend_from_slice(case_map(c, upper).encode_utf8(&mut buf).as_bytes());
+        }
+        out.extend_from_slice(ch.invalid());
+    }
+    out
+}
+
+/// C çalışma zamanı için eşleme tablosu: (kod noktası, karşılığı), sıralı.
+pub fn case_table(upper: bool) -> Vec<(u32, u32)> {
+    (0..=0x10FFFFu32).filter_map(char::from_u32).filter_map(|c| {
+        let m = case_map(c, upper);
+        (m != c).then_some((c as u32, m as u32))
+    }).collect()
+}

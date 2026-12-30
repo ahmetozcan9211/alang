@@ -161,6 +161,8 @@ struct Gen<'a> {
     lam_caps: Vec<(usize, Vec<(String, Type)>)>,
     deep_emitted: HashSet<Type>,
     task_emitted: HashSet<Type>,
+    /// upper/lower kullanıldı mı (harf tabloları yalnızca o zaman eklenir)
+    case_used: bool,
 }
 
 /// Üretilen C kodu, ayrıca derlenecek C dosyaları ve bağlanacak kütüphaneler.
@@ -208,6 +210,7 @@ pub fn generate_full(ch: &Checked) -> Output {
         lam_caps: vec![],
         deep_emitted: HashSet::new(),
         task_emitted: HashSet::new(),
+        case_used: false,
     };
     g.ensure(&Type::Array(Box::new(Type::Str)));
     for k in &ch.consts {
@@ -250,6 +253,9 @@ pub fn generate_full(ch: &Checked) -> Output {
     o.push_str(&g.protos);
     o.push('\n');
     o.push_str(RUNTIME_STRARR);
+    if g.case_used {
+        o.push_str(&case_runtime());
+    }
     for n in natives.iter().filter(|n| n.kind == NativeKind::Include) {
         writeln!(o, "\n/* ===== {} ===== */", n.name).unwrap();
         o.push_str(&n.content);
@@ -283,6 +289,65 @@ pub fn generate_full(ch: &Checked) -> Output {
     }
     Output { c: o, objects, libs }
 }
+
+/// Unicode büyük/küçük harf tabloları ve dönüşüm fonksiyonları (derleyicinin Unicode verisinden).
+fn case_runtime() -> String {
+    let mut o = String::from("\n/* ===== büyük/küçük harf (Unicode) ===== */\n");
+    for (name, upper) in [("al_up_tab", true), ("al_lo_tab", false)] {
+        let t = crate::case_table(upper);
+        writeln!(o, "static const uint32_t {}[{}][2] = {{", name, t.len()).unwrap();
+        for ch in t.chunks(8) {
+            let row: Vec<String> = ch.iter().map(|(a, b)| format!("{{0x{:X},0x{:X}}}", a, b)).collect();
+            writeln!(o, "{},", row.join(",")).unwrap();
+        }
+        o.push_str("};\n");
+    }
+    o.push_str(CASE_FNS);
+    o
+}
+
+const CASE_FNS: &str = r#"static uint32_t al_case_find(const uint32_t (*t)[2], size_t n, uint32_t c) {
+    size_t lo = 0, hi = n;
+    while (lo < hi) { size_t m = (lo + hi) / 2; if (t[m][0] < c) lo = m + 1; else hi = m; }
+    return (lo < n && t[lo][0] == c) ? t[lo][1] : c;
+}
+/* geçerli bir UTF-8 karakterinin uzunluğu (geçersizse 0) */
+static int al_utf8_dec(const unsigned char *p, int64_t n, uint32_t *cp) {
+    unsigned char c = p[0];
+    if (c < 0x80) { *cp = c; return 1; }
+    int len; uint32_t v, min;
+    if (c >= 0xC2 && c <= 0xDF) { len = 2; v = c & 0x1F; min = 0x80; }
+    else if (c >= 0xE0 && c <= 0xEF) { len = 3; v = c & 0x0F; min = 0x800; }
+    else if (c >= 0xF0 && c <= 0xF4) { len = 4; v = c & 0x07; min = 0x10000; }
+    else return 0;
+    if (n < len) return 0;
+    for (int k = 1; k < len; k++) { if ((p[k] & 0xC0) != 0x80) return 0; v = (v << 6) | (p[k] & 0x3F); }
+    if (v < min || v > 0x10FFFF || (v >= 0xD800 && v <= 0xDFFF)) return 0;
+    *cp = v;
+    return len;
+}
+static AlStr *al_s_case(AlStr *s, const uint32_t (*t)[2], size_t n) {
+    AlBuf b = {0};
+    const unsigned char *p = (const unsigned char *)s->data;
+    int64_t i = 0;
+    while (i < s->len) {
+        uint32_t cp;
+        int l = al_utf8_dec(p + i, s->len - i, &cp);
+        if (!l) { al_buf_raw(&b, s->data + i, 1); i++; continue; }
+        uint32_t m = al_case_find(t, n, cp);
+        char u[4]; int k;
+        if (m < 0x80) { u[0] = (char)m; k = 1; }
+        else if (m < 0x800) { u[0] = (char)(0xC0 | (m >> 6)); u[1] = (char)(0x80 | (m & 0x3F)); k = 2; }
+        else if (m < 0x10000) { u[0] = (char)(0xE0 | (m >> 12)); u[1] = (char)(0x80 | ((m >> 6) & 0x3F)); u[2] = (char)(0x80 | (m & 0x3F)); k = 3; }
+        else { u[0] = (char)(0xF0 | (m >> 18)); u[1] = (char)(0x80 | ((m >> 12) & 0x3F)); u[2] = (char)(0x80 | ((m >> 6) & 0x3F)); u[3] = (char)(0x80 | (m & 0x3F)); k = 4; }
+        al_buf_raw(&b, u, k);
+        i += l;
+    }
+    return al_buf_finish(&b);
+}
+static AlStr *al_s_upper(AlStr *s) { return al_s_case(s, al_up_tab, sizeof al_up_tab / sizeof al_up_tab[0]); }
+static AlStr *al_s_lower(AlStr *s) { return al_s_case(s, al_lo_tab, sizeof al_lo_tab / sizeof al_lo_tab[0]); }
+"#;
 
 /// Tip tanımlarını, değer olarak içerilen tipler önce gelecek şekilde sıralar.
 fn order_defs(defs: &[(String, String, Vec<String>)]) -> String {
@@ -2147,8 +2212,14 @@ impl<'a> Gen<'a> {
             }
             SSplit => Val::Own(format!("al_s_split({}, {})", a[0], a[1])),
             STrim => Val::Own(format!("al_s_trim({})", a[0])),
-            SUpper => Val::Own(format!("al_s_upper({})", a[0])),
-            SLower => Val::Own(format!("al_s_lower({})", a[0])),
+            SUpper => {
+                self.case_used = true;
+                Val::Own(format!("al_s_upper({})", a[0]))
+            }
+            SLower => {
+                self.case_used = true;
+                Val::Own(format!("al_s_lower({})", a[0]))
+            }
             SReplace => Val::Own(format!("al_s_replace({}, {}, {})", a[0], a[1], a[2])),
             SRepeat => Val::Own(format!("al_s_repeat({}, {})", a[0], a[1])),
             SChars => Val::Own(format!("al_s_chars({})", a[0])),

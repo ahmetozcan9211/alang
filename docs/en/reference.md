@@ -233,7 +233,7 @@ A panic writes `panik: <message>` to stderr and exits with code **101**. Causes:
 
 ### str methods
 
-Methods use byte positions; `chars()` splits into UTF-8 characters. Case conversion applies only to ASCII letters.
+Methods use byte positions; `chars()` splits into UTF-8 characters. Case conversion uses Unicode's simple (one-to-one) mappings, independent of language; invalid UTF-8 bytes are left unchanged.
 
 | Method | Result |
 |---|---|
@@ -432,7 +432,7 @@ Paths are relative to the file that contains them; `"std/handles.c"` is the stan
 - A trait can be implemented only once per type head (`impl Show for Box<int>` and `impl Show for Box<str>` can't both exist).
 - A generic function can be used as a value only when its type parameters can be inferred from the expected type (calls like `xs.map(id)` need an annotation, because the result type is unknown).
 - There is one integer type (`int`, 64-bit) and one floating-point type (`float`, 64-bit).
-- Strings are indexed by byte; `upper`/`lower` only convert ASCII letters.
+- Strings are indexed by byte (`chars()` gives characters); case conversion is not language-specific (Turkish `i`/`İ` follow the Unicode default).
 - Tasks communicate only through `spawn` captures and `join` results; there are no channels or shared state. In the interpreter (and the playground) tasks run one after another.
 - Modules don't have separate namespaces; packages share one namespace with the program (std modules use the `__` prefix for internal names).
 - Compiler messages are in Turkish.

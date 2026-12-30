@@ -1308,8 +1308,8 @@ impl<'a, H: Host> Interp<'a, H> {
                 }
                 s(&t[i..j])
             }
-            SUpper => V::Str(Rc::from(a[0].bytes().to_ascii_uppercase())),
-            SLower => V::Str(Rc::from(a[0].bytes().to_ascii_lowercase())),
+            SUpper => V::Str(Rc::from(crate::case_bytes(a[0].bytes(), true))),
+            SLower => V::Str(Rc::from(crate::case_bytes(a[0].bytes(), false))),
             SReplace => {
                 let (t, from, to) = (a[0].bytes(), a[1].bytes(), a[2].bytes());
                 if from.is_empty() {
