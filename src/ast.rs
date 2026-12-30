@@ -573,6 +573,8 @@ pub enum Builtin {
     ChanRecv,
     ChanTryRecv,
     ChanClose,
+    /// tamsayı metotları: 0..3 wrapping_add/sub/mul, 3..6 checked_add/sub/mul
+    IntArith(u8),
     // str metotları
     SLen,
     SSubstr,

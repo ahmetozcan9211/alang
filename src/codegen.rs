@@ -2427,6 +2427,21 @@ impl<'a> Gen<'a> {
                 self.line(&format!("al_chan_send(({}).f_id, {p}, al_slotfree_{fm});", a[0]));
                 Val::Bor(String::new())
             }
+            IntArith(k) => {
+                let ct = self.ctype(&t0);
+                let op = ["add", "sub", "mul"][(k % 3) as usize];
+                if k < 3 {
+                    let sym = ["+", "-", "*"][k as usize];
+                    Val::Bor(format!("(({ct})((uint64_t)({}) {sym} (uint64_t)({})))", a[0], a[1]))
+                } else {
+                    let r = self.new_tmp();
+                    let o = self.new_tmp();
+                    self.line(&format!("{ct} {r}; bool {o} = __builtin_{op}_overflow({}, {}, &{r});", a[0], a[1]));
+                    let some = self.variant_lit(ty, "Some", &[r.clone()]);
+                    let none = self.variant_lit(ty, "None", &[]);
+                    self.call_result(ty, format!("{o} ? {none} : {some}"))
+                }
+            }
             ChanRecv | ChanTryRecv => {
                 self.threads = true;
                 let Type::Named(_, ta) = &t0 else { unreachable!() };

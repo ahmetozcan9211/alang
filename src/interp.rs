@@ -1341,6 +1341,33 @@ impl<'a, H: Host> Interp<'a, H> {
                 self.repr(&a[0], t0, &mut out)?;
                 V::Str(Rc::from(out))
             }
+            IntArith(k) => {
+                let w = match t0 {
+                    Type::IntN(w) => Some(*w),
+                    _ => None,
+                };
+                let (x, y) = match w {
+                    Some(w) => (wval(w, a[0].int()), wval(w, a[1].int())),
+                    None => (a[0].int() as i128, a[1].int() as i128),
+                };
+                let r = match k % 3 {
+                    0 => x + y,
+                    1 => x - y,
+                    _ => x.wrapping_mul(y),
+                };
+                let (lo, hi) = w.map_or((i64::MIN as i128, i64::MAX as i128), |w| (w.lo(), w.hi()));
+                let back = |v: i128| match w {
+                    Some(w) => wback(w, wtrunc(w, v)),
+                    None => v as i64,
+                };
+                if k < 3 {
+                    V::Int(back(r))
+                } else if r >= lo && r <= hi {
+                    self.some(V::Int(back(r)))
+                } else {
+                    self.none()
+                }
+            }
             ToInt => match &a[0] {
                 V::Int(n) if *t0 == Type::IntN(IntW::U64) && *n < 0 => return panic("değer int aralığına sığmıyor"),
                 V::Int(n) => V::Int(*n),

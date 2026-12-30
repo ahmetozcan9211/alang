@@ -177,6 +177,12 @@ pub fn builtin_fn(name: &str) -> Option<Builtin> {
 fn builtin_method(recv: &Type, name: &str) -> Option<Builtin> {
     use Builtin::*;
     Some(match (recv, name) {
+        (Type::Int | Type::IntN(_), "wrapping_add") => IntArith(0),
+        (Type::Int | Type::IntN(_), "wrapping_sub") => IntArith(1),
+        (Type::Int | Type::IntN(_), "wrapping_mul") => IntArith(2),
+        (Type::Int | Type::IntN(_), "checked_add") => IntArith(3),
+        (Type::Int | Type::IntN(_), "checked_sub") => IntArith(4),
+        (Type::Int | Type::IntN(_), "checked_mul") => IntArith(5),
         (Type::Str, "len") => SLen,
         (Type::Str, "substr") => SSubstr,
         (Type::Str, "contains") => SContains,
@@ -3563,6 +3569,7 @@ impl Checker {
         };
         let arr = |t: Type| Array(Box::new(t));
         let (tys, ret): (Vec<Type>, Type) = match b {
+            IntArith(k) => (vec![recv.clone()], if k < 3 { recv.clone() } else { opt(recv.clone()) }),
             SLen => (vec![], Int),
             SSubstr => (vec![Int, Int], Str),
             SContains | SStartsWith | SEndsWith => (vec![Str], Bool),

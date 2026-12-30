@@ -216,6 +216,19 @@ panik: toplama taşması
 
 Panikle biten bir program 101 çıkış koduyla sonlanır.
 
+Taşmanın beklendiği yerlerde (hash fonksiyonları, sayaçlar) tamsayı metotlarını kullanın: `wrapping_add`, `wrapping_sub` ve `wrapping_mul` sonucu tipin bit genişliğinde sarar; `checked_add`, `checked_sub` ve `checked_mul` taşmada `None` döndürür:
+
+```alang
+fn main() {
+    let m = 9223372036854775807;
+    print(m.wrapping_add(1));       // -9223372036854775808
+    print(m.checked_add(1));        // None
+    print(20.checked_mul(5));       // Some(100)
+    let b: u8 = 250;
+    print(b.wrapping_add(10));      // 4
+}
+```
+
 ### Bit işlemleri
 
 Tamsayılar bit düzeyinde de işlenebilir. Sayılar onaltılık (`0xff`), sekizlik (`0o17`) ve ikilik (`0b1010`) olarak da yazılabilir:

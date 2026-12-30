@@ -210,7 +210,7 @@ Integer overflow, division by zero and `-INT_MIN` panic; going below zero in an 
 
 A panic writes `panik: <message>` to stderr and exits with code **101**. Causes:
 
-- int overflow (`+ - * /`, unary `-`, `abs`), division or modulo by zero
+- int overflow (`+ - * /`, unary `-`, `abs`; use the `wrapping_*` and `checked_*` methods for non-panicking arithmetic), division or modulo by zero
 - array index out of bounds, invalid `slice`/`substr` range, `pop` on an empty array
 - `unwrap`/`expect` on `None` or `Err`
 - a failing `assert`, or a call to `panic(message)`
@@ -257,6 +257,15 @@ A panic writes `panik: <message>` to stderr and exits with code **101**. Causes:
 | `cpu_count() -> int` | number of processors |
 | `par_map<T, U>(xs: [T], f: fn(T) -> U) -> [U]` | prelude; `map` split over `cpu_count()` tasks, order kept |
 | `from_byte(b: int) -> str` | a one-byte string (0–255; may build non-UTF-8 bytes that are joined later) |
+
+### Integer methods
+
+For `int` and every fixed-width integer type (`T` is the receiver's type):
+
+| Method | Result |
+|---|---|
+| `wrapping_add(x: T)`, `wrapping_sub(x: T)`, `wrapping_mul(x: T)` | `T`: the result wraps to the type's bit width (two's complement); never panics |
+| `checked_add(x: T)`, `checked_sub(x: T)`, `checked_mul(x: T)` | `Option<T>`: `None` on overflow |
 
 ### str methods
 

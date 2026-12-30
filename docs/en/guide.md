@@ -218,6 +218,19 @@ panik: toplama taşması        (panic: addition overflow)
 
 A panicking program exits with status code 101.
 
+Where overflow is expected (hash functions, counters), use the integer methods: `wrapping_add`, `wrapping_sub` and `wrapping_mul` wrap the result to the type's bit width; `checked_add`, `checked_sub` and `checked_mul` return `None` on overflow:
+
+```alang
+fn main() {
+    let m = 9223372036854775807;
+    print(m.wrapping_add(1));       // -9223372036854775808
+    print(m.checked_add(1));        // None
+    print(20.checked_mul(5));       // Some(100)
+    let b: u8 = 250;
+    print(b.wrapping_add(10));      // 4
+}
+```
+
 ### Bitwise operations
 
 Integers can also be manipulated bit by bit. Numbers can be written in hex (`0xff`), octal (`0o17`) and binary (`0b1010`) too:

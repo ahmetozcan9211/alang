@@ -210,7 +210,7 @@ Tamsayı işlemlerinde taşma, sıfıra bölme ve `-INT_MIN` panik üretir; işa
 
 Panik, stderr'e `panik: <mesaj>` yazar ve programı **101** çıkış koduyla sonlandırır. Panik nedenleri:
 
-- int taşması (`+ - * /`, tekli `-`, `abs`), sıfıra bölme ya da sıfıra göre mod alma
+- int taşması (`+ - * /`, tekli `-`, `abs`; taşmasız işlemler için `wrapping_*` ve `checked_*` metotları), sıfıra bölme ya da sıfıra göre mod alma
 - dizi indeksi sınır dışı, geçersiz `slice`/`substr` aralığı, boş diziden `pop`
 - `unwrap`/`expect` çağrısının `None` ya da `Err` üzerinde yapılması
 - `assert` başarısızlığı, `panic(mesaj)` çağrısı
@@ -257,6 +257,15 @@ Panik, stderr'e `panik: <mesaj>` yazar ve programı **101** çıkış koduyla so
 | `cpu_count() -> int` | işlemci sayısı |
 | `par_map<T, U>(xs: [T], f: fn(T) -> U) -> [U]` | prelude; `cpu_count()` kadar göreve bölünmüş `map`, sıra korunur |
 | `from_byte(b: int) -> str` | tek baytlık metin (0–255; sonradan birleştirilecek UTF-8 olmayan baytlar kurulabilir) |
+
+### Tamsayı metotları
+
+`int` ve tüm sabit genişlikli tamsayı tipleri için (`T` alıcının tipidir):
+
+| Metot | Sonuç |
+|---|---|
+| `wrapping_add(x: T)`, `wrapping_sub(x: T)`, `wrapping_mul(x: T)` | `T`: sonuç tipin bit genişliğinde sarılır (ikiye tümleyen); panik yok |
+| `checked_add(x: T)`, `checked_sub(x: T)`, `checked_mul(x: T)` | `Option<T>`: taşmada `None` |
 
 ### str metotları
 
