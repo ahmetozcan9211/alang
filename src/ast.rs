@@ -171,6 +171,10 @@ pub struct Program {
     /// Argümanlı trait başvuruları (`Donustur<str>`): metinde `Donustur<#id>` olarak geçer;
     /// kimlik → (argümanlar, konum). Denetimden önce somut trait örneklerine çevrilir.
     pub trait_args: Vec<(usize, Vec<Type>, Span)>,
+    /// `impl<T> Ad<T> for ...` şablonlarının gösterim adları (`Ad<T>`); metotları `tip::m@t<k>` adını alır
+    pub trait_templates: Vec<String>,
+    /// trait'in varsayılan gövdesinden kopyalanan metotlar (görünürlük denetlenmez)
+    pub default_copies: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -220,6 +224,8 @@ pub struct ImplDef {
     pub self_ty: Type,
     pub fns: Vec<FnDef>,
     pub span: Span,
+    /// `impl<T> Ad<T> for ...` şablonundan somut bir örnek için üretildi
+    pub from_template: bool,
 }
 
 #[derive(Debug, Clone)]

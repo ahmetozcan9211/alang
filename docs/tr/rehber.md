@@ -1380,7 +1380,40 @@ fn main() {
 - Hangi uygulamanın çağrılacağı önce argümanların tiplerine, yetmezse beklenen sonuç tipine göre seçilir. İkisi de belirlemiyorsa derleyici "belirsiz" der ve bir tip notu ister.
 - Sınırlarda, `dyn`'da ve üst trait'lerde argümanlar yazılır: `T: Donustur<str>`, `dyn Donustur<str>`, `trait Sayici<T>: Kaynak<T>`.
 - Generic bir trait argümansız kullanılamaz (`T: Donustur` hatadır).
-- Trait argümanları somut tipler olmalıdır: `fn f<U, T: Donustur<U>>` ya da `impl<T> Donustur<T> for Kutu<T>` henüz yazılamaz.
+- `impl` başlığında trait argümanı, impl'in tip parametrelerini içerebilir. Böyle bir uygulama her uyan tip için geçerlidir:
+
+```alang
+trait Kaynak<T> {
+    fn al(self) -> T;
+    fn iki(self) -> [T] {
+        return [self.al(), self.al()];
+    }
+}
+
+struct Kutu<T> {
+    v: T,
+}
+
+impl<T> Kaynak<T> for Kutu<T> {
+    fn al(self) -> T {
+        return self.v;
+    }
+}
+
+fn topla<K: Kaynak<int>>(k: K) -> int {
+    return k.al() + 1;
+}
+
+fn main() {
+    let k = Kutu { v: 5 };
+    print(k.iki());                     // [5, 5]
+    print(topla(k));                    // 6: Kutu<int>, Kaynak<int>'i uygular
+    let d: dyn Kaynak<str> = Kutu { v: "a" };
+    print(d.al());                      // a
+}
+```
+
+- Sınırlarda ve `dyn`'da trait argümanları hâlâ somut tipler olmalıdır: `fn f<U, T: Donustur<U>>` henüz yazılamaz.
 
 **Alıştırma 12.1:** `ses(self) -> str` ve `ad(self) -> str` metotları olan bir `Hayvan` trait'i tanımlayın. `Kedi` ve `Kopek` için uygulayın. Bir dizideki her hayvan için `"<ad> der ki <ses>"` yazdıran generic bir `koro` fonksiyonu yazın.
 

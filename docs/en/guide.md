@@ -1385,7 +1385,40 @@ fn main() {
 - The impl to call is picked by the argument types first and, if that isn't enough, by the expected result type. If neither decides, the compiler reports the call as ambiguous and asks for a type annotation.
 - Arguments are written in bounds, in `dyn` and in supertraits: `T: Convert<str>`, `dyn Convert<str>`, `trait Counter<T>: Source<T>`.
 - A generic trait can't be used without arguments (`T: Convert` is an error).
-- Trait arguments must be concrete types: `fn f<U, T: Convert<U>>` and `impl<T> Convert<T> for Box<T>` can't be written yet.
+- In an `impl` header, the trait arguments may contain the impl's type parameters. Such an impl applies to every type that fits:
+
+```alang
+trait Source<T> {
+    fn get(self) -> T;
+    fn twice(self) -> [T] {
+        return [self.get(), self.get()];
+    }
+}
+
+struct Holder<T> {
+    v: T,
+}
+
+impl<T> Source<T> for Holder<T> {
+    fn get(self) -> T {
+        return self.v;
+    }
+}
+
+fn plus_one<S: Source<int>>(s: S) -> int {
+    return s.get() + 1;
+}
+
+fn main() {
+    let h = Holder { v: 5 };
+    print(h.twice());                   // [5, 5]
+    print(plus_one(h));                 // 6: Holder<int> implements Source<int>
+    let d: dyn Source<str> = Holder { v: "a" };
+    print(d.get());                     // a
+}
+```
+
+- In bounds and in `dyn`, trait arguments must still be concrete types: `fn f<U, T: Convert<U>>` can't be written yet.
 
 **Exercise 12.1:** Define an `Animal` trait with methods `sound(self) -> str` and `name(self) -> str`. Implement it for `Cat` and `Dog`. Write a generic `choir` function that prints `"<name> says <sound>"` for each animal in an array.
 

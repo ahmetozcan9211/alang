@@ -50,8 +50,38 @@ fn mentions(t: &Type, tps: &[String]) -> Option<String> {
     }
 }
 
+/// Tip parametresine bağlı trait argümanlı uygulama: `impl<T> Ad<T> for Kutu<T>`.
+struct Template {
+    imp: ImplDef,
+    base: String,
+    args: Vec<Type>,
+}
+
+/// `kalip` tipini (içinde `tps` tip parametreleri olabilir) somut `t` ile eşleştirir.
+fn unify(kalip: &Type, t: &Type, tps: &[String], map: &mut HashMap<String, Type>) -> bool {
+    match (kalip, t) {
+        (Type::Named(n, a), _) if a.is_empty() && tps.contains(n) => match map.get(n) {
+            Some(old) => old == t,
+            None => {
+                map.insert(n.clone(), t.clone());
+                true
+            }
+        },
+        (Type::Named(n, a), Type::Named(m, b)) => n == m && a.len() == b.len() && a.iter().zip(b).all(|(x, y)| unify(x, y, tps, map)),
+        (Type::Array(x), Type::Array(y)) => unify(x, y, tps, map),
+        (Type::Fn(ps, r), Type::Fn(qs, s)) => {
+            ps.len() == qs.len() && ps.iter().zip(qs).all(|(x, y)| unify(x, y, tps, map)) && unify(r, s, tps, map)
+        }
+        _ => kalip == t,
+    }
+}
+
 struct Expander {
     args: HashMap<usize, (Vec<Type>, Span)>,
+    /// oluşturulan örnekler: (generic trait, argümanlar, örnek adı)
+    insts: Vec<(String, Vec<Type>, String)>,
+    /// trait'in varsayılan gövdesinden kopyalanan şablon metotları
+    defaults: Vec<String>,
     generic: HashMap<String, TraitDef>,
     made: HashSet<String>,
     out: Vec<TraitDef>,
@@ -105,6 +135,7 @@ impl Expander {
         }
         let name = format!("{}<{}>", base, a.iter().map(key).collect::<Vec<_>>().join(", "));
         if self.made.insert(name.clone()) {
+            self.insts.push((base.clone(), a.clone(), name.clone()));
             if self.depth > 16 {
                 self.errors.push(Error::new(format!("'{}' trait örnekleri sonsuz bir zincir oluşturuyor", user_name(&base)), sp));
                 return name;
@@ -114,6 +145,90 @@ impl Expander {
             self.depth -= 1;
         }
         name
+    }
+
+    /// `impl<T> Ad<T> for ...` başlığı: argümanlar impl'in tip parametrelerini içeriyorsa şablon bilgisi.
+    fn template_args(&mut self, s: &str, ctx: &[String]) -> Option<(String, Vec<Type>)> {
+        let i = s.find("<#")?;
+        let base = s[..i].to_string();
+        let id: usize = s[i + 2..s.len() - 1].parse().ok()?;
+        let (a, _) = self.args.get(&id)?.clone();
+        let g = self.generic.get(&base)?;
+        if g.tparams.len() != a.len() || !a.iter().any(|t| mentions(t, ctx).is_some()) {
+            return None;
+        }
+        Some((base, a))
+    }
+
+    /// Şablonun metotları, doğrudan çağrılar için generic metotlar olarak (`k.al()` gibi; örneklerden
+    /// bağımsız). Yalnızca tip için o trait'in başka bir uygulaması yoksa üretilir.
+    fn inherent(&mut self, t: &Template, k: usize) -> Vec<FnDef> {
+        let Some(head) = t.imp.self_ty.head() else { return vec![] };
+        let g = self.generic[&t.base].clone();
+        let tmap: HashMap<String, Type> = g.tparams.iter().cloned().zip(t.args.iter().cloned()).collect();
+        let before = self.errors.len();
+        let mut out = vec![];
+        for (m, has_body) in &g.methods {
+            let name = format!("{}::{}", head, m.name);
+            let mut f = match t.imp.fns.iter().find(|f| f.name == name) {
+                Some(f) => {
+                    let mut f = f.clone();
+                    self.func(&mut f, &[], None);
+                    f
+                }
+                None if *has_body => {
+                    let mut f = m.clone();
+                    f.name = name;
+                    // önce trait'in parametreleri, sonra Self (Self'in içindeki impl parametreleri değişmesin)
+                    self.func(&mut f, &t.imp.tparams, Some(&tmap));
+                    f.tparams = t.imp.tparams.clone();
+                    f.bounds = t.imp.bounds.clone();
+                    replace_self_in_fn(&mut f, &t.imp.self_ty);
+                    self.defaults.push(format!("{}::{}@t{}", head, m.name, k));
+                    f
+                }
+                None => {
+                    self.errors.truncate(before);
+                    self.errors.push(Error::new(
+                        format!("'{}' için '{}' trait'inin '{}' metodu uygulanmamış", user_name(&head), user_name(&t.base), m.name),
+                        t.imp.span,
+                    ));
+                    return vec![];
+                }
+            };
+            f.public = true;
+            f.name = format!("{}::{}@t{}", head, m.name, k);
+            out.push(f);
+        }
+        if self.errors.len() > before {
+            // gövdede tip parametresine bağlı trait başvuruları var: yalnızca örnekler kullanılır
+            self.errors.truncate(before);
+            return vec![];
+        }
+        out
+    }
+
+    /// Şablonu, eşleşen somut bir trait örneği için uygular.
+    fn apply(&mut self, t: &Template, args: &[Type], name: &str) -> Option<ImplDef> {
+        let mut map = HashMap::new();
+        if !t.args.iter().zip(args).all(|(a, c)| unify(a, c, &t.imp.tparams, &mut map)) {
+            return None;
+        }
+        let mut imp = t.imp.clone();
+        imp.from_template = true;
+        imp.trait_name = name.to_string();
+        imp.tparams.retain(|p| !map.contains_key(p));
+        imp.bounds.retain(|(p, _)| !map.contains_key(p));
+        let ctx = imp.tparams.clone();
+        let span = imp.span;
+        self.bounds(&mut imp.bounds, &ctx, span);
+        self.ty(&mut imp.self_ty, &ctx, Some(&map), span);
+        for f in &mut imp.fns {
+            f.tparams.retain(|p| !map.contains_key(p));
+            f.bounds.retain(|(p, _)| !map.contains_key(p));
+            self.func(f, &[], Some(&map));
+        }
+        Some(imp)
     }
 
     fn make(&mut self, g: TraitDef, args: Vec<Type>, name: &str) {
@@ -301,7 +416,7 @@ pub fn expand(p: &mut Program) -> Vec<Error> {
             generic.insert(t.name.clone(), t);
         }
     }
-    let mut ex = Expander { args, generic, made: HashSet::new(), out: vec![], errors: vec![], depth: 0 };
+    let mut ex = Expander { args, insts: vec![], defaults: vec![], generic, made: HashSet::new(), out: vec![], errors: vec![], depth: 0 };
     for t in &mut plain {
         let span = t.span;
         for s in &mut t.supers {
@@ -313,6 +428,13 @@ pub fn expand(p: &mut Program) -> Vec<Error> {
     }
     for f in &mut p.fns {
         ex.func(f, &[], None);
+    }
+    let mut templates = vec![];
+    for i in std::mem::take(&mut p.impls) {
+        match ex.template_args(&i.trait_name, &i.tparams) {
+            Some((base, args)) => templates.push(Template { imp: i, base, args }),
+            None => p.impls.push(i),
+        }
     }
     for i in &mut p.impls {
         let ctx = i.tparams.clone();
@@ -338,6 +460,26 @@ pub fn expand(p: &mut Program) -> Vec<Error> {
     for f in &mut p.externs {
         ex.func(f, &[], None);
     }
+    // şablonlar: doğrudan çağrılar için generic metotlar, sonra her uyan örnek için somut impl
+    // (yeni impl'ler yeni örnekler doğurabilir; yeni örnek kalmayana kadar sürer)
+    for t in &templates {
+        let k = p.trait_templates.len();
+        let shown = format!("{}<{}>", user_name(&t.base), t.args.iter().map(key).collect::<Vec<_>>().join(", "));
+        p.trait_templates.push(shown);
+        let fs = ex.inherent(t, k);
+        p.fns.extend(fs);
+    }
+    let mut done = 0;
+    while done < ex.insts.len() {
+        let (base, args, name) = ex.insts[done].clone();
+        done += 1;
+        for t in templates.iter().filter(|t| t.base == base) {
+            if let Some(imp) = ex.apply(t, &args, &name) {
+                p.impls.push(imp);
+            }
+        }
+    }
+    p.default_copies = std::mem::take(&mut ex.defaults);
     plain.extend(ex.out);
     p.traits = plain;
     ex.errors

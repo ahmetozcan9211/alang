@@ -357,7 +357,7 @@ impl Parser {
             fs.push(f);
         }
         Ok(match trait_name {
-            Some(trait_name) => ImplItem::Trait(ImplDef { trait_name, tparams: tps, bounds, self_ty, fns: fs, span }),
+            Some(trait_name) => ImplItem::Trait(ImplDef { trait_name, tparams: tps, bounds, self_ty, fns: fs, span, from_template: false }),
             None => ImplItem::Inherent(fs),
         })
     }

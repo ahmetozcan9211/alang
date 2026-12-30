@@ -257,6 +257,9 @@ struct Checker {
     externs: Vec<crate::sys::ExternSig>,
     extern_idx: HashMap<String, u16>,
     trait_names: HashSet<String>,
+    /// şablondan üretilmiş impl'lerin metotları (doğrudan çağrılarda şablonun kendi metodu kullanılır)
+    derived: HashSet<String>,
+    trait_templates: Vec<String>,
     vtables: Vec<VTable>,
     vt_index: HashMap<(String, Type), usize>,
     /// `pub` olmayan tanımlar → tanımlandıkları dosya
@@ -335,6 +338,8 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
         externs: vec![],
         extern_idx: HashMap::new(),
         trait_names: HashSet::new(),
+        derived: HashSet::new(),
+        trait_templates: vec![],
         vtables: vec![],
         vt_index: HashMap::new(),
         private: HashMap::new(),
@@ -344,7 +349,9 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
     };
     let mut prog = prog;
     c.errors.extend(crate::traitgen::expand(&mut prog));
-    let Program { structs, enums, mut fns, consts, traits, impls, externs, natives, modules: _, trait_args: _ } = prog;
+    let Program { structs, enums, mut fns, consts, traits, impls, externs, natives, modules: _, trait_args: _, trait_templates, default_copies } = prog;
+    c.trait_templates = trait_templates;
+    c.defaults.extend(default_copies);
     {
         let s = structs.iter().map(|x| (&x.name, x.public, x.span));
         let e = enums.iter().map(|x| (&x.name, x.public, x.span));
@@ -526,6 +533,9 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
                 None => parsed_name.clone(),
             };
             let Some(sig) = c.trait_sigs.get(&format!("{}::{}", imp.trait_name, rm.name)).cloned() else { continue };
+            if imp.from_template {
+                c.derived.insert(full.clone());
+            }
             c.trait_of.insert(base_name(&full), base_name(&imp.trait_name));
             match imp.fns.iter().position(|f| f.name == parsed_name) {
                 Some(i) => {
@@ -2703,7 +2713,11 @@ impl Checker {
     /// Aynı adlı metodu sağlayan generic trait örnekleri arasından, argüman tiplerine ve
     /// (gerekirse) beklenen dönüş tipine göre seçer. `method`: ilk parametre `self`'tir.
     fn select_overload(&mut self, base: &str, args: &[Arg], method: bool, expected: Option<&Type>, span: Span) -> R<String> {
-        let cands = self.overloads[base].clone();
+        let mut cands = self.overloads[base].clone();
+        let template = |c: &String| c.rsplit('@').next().is_some_and(|s| s.starts_with('t'));
+        if cands.iter().any(template) {
+            cands.retain(|c| !self.derived.contains(c));
+        }
         if cands.len() == 1 {
             return Ok(cands[0].clone());
         }
@@ -2739,8 +2753,11 @@ impl Checker {
             }
         }
         let inst = |c: &str| -> String {
-            let n: usize = c.rsplit('@').next().and_then(|x| x.parse().ok()).unwrap_or(0);
-            self.inst_names.get(n).cloned().unwrap_or_default()
+            let suf = c.rsplit('@').next().unwrap_or("");
+            match suf.strip_prefix('t').and_then(|k| k.parse::<usize>().ok()) {
+                Some(k) => self.trait_templates.get(k).cloned().unwrap_or_default(),
+                None => suf.parse::<usize>().ok().and_then(|n| self.inst_names.get(n).cloned()).unwrap_or_default(),
+            }
         };
         let m = base.rsplit("::").next().unwrap_or(base);
         match ok.len() {
