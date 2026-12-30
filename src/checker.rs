@@ -2279,6 +2279,22 @@ impl Checker {
             self.scopes.pop();
             r?;
         }
+        // her değeri yakalayan bir koldan sonraki kollar hiçbir zaman seçilmez
+        let mut catch_all_arm: Option<String> = None;
+        for arm in arms.iter() {
+            if let Some(prev) = &catch_all_arm {
+                return err(format!("bu kol hiçbir zaman seçilmez: önceki '{}' kolu her değeri yakalar", prev), arm.pats[0].span);
+            }
+            if arm.guard.is_none() {
+                for p in &arm.pats {
+                    match &p.kind {
+                        PatKind::Wildcard => catch_all_arm = Some("_".into()),
+                        PatKind::Bind(n) => catch_all_arm = Some(n.clone()),
+                        _ => {}
+                    }
+                }
+            }
+        }
         let _ = (&variants, &covered, catch_all, t_cov, f_cov);
         // kapsayıcılık: eşleşmeyen bir değer örneği aranır (Maranget'in "usefulness" algoritması)
         // korumalı (`if`) kollar kapsayıcılığa sayılmaz
@@ -2444,6 +2460,15 @@ impl Checker {
         if let PatKind::Ident(n) = &pat.kind {
             let n = n.clone();
             let is_variant = variants.as_ref().is_some_and(|vs| vs.iter().any(|(vn, _)| *vn == n));
+            if !is_variant && n.starts_with(|c: char| c.is_uppercase()) {
+                // büyük harfli ad: büyük olasılıkla yanlış yazılmış bir varyant (yoksa her şeyi yakalardı)
+                if let Some(vs) = &variants {
+                    let s = did_you_mean(&n, vs.iter().map(|(vn, _)| vn.as_str()));
+                    if !s.is_empty() {
+                        return err(format!("'{}', '{}' tipinin bir varyantı değil{}", n, st, s), pat.span);
+                    }
+                }
+            }
             pat.kind = if is_variant {
                 PatKind::Variant { enum_name: None, name: n, subs: vec![], idx: 0 }
             } else {
