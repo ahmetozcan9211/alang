@@ -253,6 +253,325 @@ trait Iterator<T> {
         }
         return n;
     }
+
+    // ---- tembel adaptörler: yeni bir yineleyici döndürür, elemanlar istendikçe üretilir ----
+
+    // Her elemana f uygulanmış hali.
+    fn map<V>(self, f: fn(T) -> V) -> MapIter<Self, T, V> {
+        return MapIter { it: self, f };
+    }
+
+    // Yalnızca keep(x) doğru olan elemanlar.
+    fn filter(self, keep: fn(T) -> bool) -> FilterIter<Self, T> {
+        return FilterIter { it: self, keep };
+    }
+
+    // İlk n eleman.
+    fn take(self, n: int) -> TakeIter<Self> {
+        return TakeIter { it: self, n };
+    }
+
+    // İlk n eleman atlanır.
+    fn skip(self, n: int) -> SkipIter<Self> {
+        return SkipIter { it: self, n };
+    }
+
+    // keep(x) doğru olduğu sürece elemanlar; ilk yanlışta durur.
+    fn take_while(self, keep: fn(T) -> bool) -> TakeWhileIter<Self, T> {
+        return TakeWhileIter { it: self, keep, done: false };
+    }
+
+    // (sıra, eleman) çiftleri; sıra 0'dan başlar.
+    fn enumerate(self) -> EnumerateIter<Self> {
+        return EnumerateIter { it: self, i: 0 };
+    }
+
+    // İki yineleyicinin elemanları çift çift; kısa olan bitince durur.
+    fn zip<V, J: Iterator<V>>(self, other: J) -> ZipIter<Self, J> {
+        return ZipIter { a: self, b: other };
+    }
+
+    // Önce bu yineleyicinin, sonra other'ın elemanları.
+    fn chain(self, other: Self) -> ChainIter<Self> {
+        return ChainIter { a: self, b: other, first: true };
+    }
+
+    // ---- tüketiciler ----
+
+    // Soldan sağa biriktirme: fold(0, fn(acc, x) => acc + x)
+    fn fold<A>(self, init: A, f: fn(A, T) -> A) -> A {
+        var it = self;
+        var acc = init;
+        while let Some(x) = it.next() {
+            acc = f(acc, x);
+        }
+        return acc;
+    }
+
+    // Her elemana f uygular.
+    fn each(self, f: fn(T)) {
+        var it = self;
+        while let Some(x) = it.next() {
+            f(x);
+        }
+    }
+
+    // Bir eleman için pred doğru mu? (bulunca durur)
+    fn any(self, pred: fn(T) -> bool) -> bool {
+        var it = self;
+        while let Some(x) = it.next() {
+            if pred(x) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Tüm elemanlar için pred doğru mu? (yanlış bulunca durur)
+    fn all(self, pred: fn(T) -> bool) -> bool {
+        var it = self;
+        while let Some(x) = it.next() {
+            if !pred(x) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // pred'in doğru olduğu ilk eleman.
+    fn find(self, pred: fn(T) -> bool) -> Option<T> {
+        var it = self;
+        while let Some(x) = it.next() {
+            if pred(x) {
+                return Some(x);
+            }
+        }
+        return None;
+    }
+
+    // pred'in doğru olduğu ilk elemanın sırası.
+    fn position(self, pred: fn(T) -> bool) -> Option<int> {
+        var it = self;
+        var i = 0;
+        while let Some(x) = it.next() {
+            if pred(x) {
+                return Some(i);
+            }
+            i += 1;
+        }
+        return None;
+    }
+
+    // n. eleman (0'dan başlar).
+    fn nth(self, n: int) -> Option<T> {
+        var it = self;
+        var i = 0;
+        while let Some(x) = it.next() {
+            if i == n {
+                return Some(x);
+            }
+            i += 1;
+        }
+        return None;
+    }
+
+    // Son eleman.
+    fn last(self) -> Option<T> {
+        var it = self;
+        var son: Option<T> = None;
+        while let Some(x) = it.next() {
+            son = Some(x);
+        }
+        return son;
+    }
+}
+
+struct MapIter<I, T, U> {
+    it: I,
+    f: fn(T) -> U,
+}
+
+impl<T, U, I: Iterator<T>> Iterator<U> for MapIter<I, T, U> {
+    fn next(inout self) -> Option<U> {
+        return match self.it.next() {
+            Some(x) => Some((self.f)(x)),
+            None => None,
+        };
+    }
+}
+
+struct FilterIter<I, T> {
+    it: I,
+    keep: fn(T) -> bool,
+}
+
+impl<T, I: Iterator<T>> Iterator<T> for FilterIter<I, T> {
+    fn next(inout self) -> Option<T> {
+        while let Some(x) = self.it.next() {
+            if (self.keep)(x) {
+                return Some(x);
+            }
+        }
+        return None;
+    }
+}
+
+struct TakeIter<I> {
+    it: I,
+    n: int,
+}
+
+impl<T, I: Iterator<T>> Iterator<T> for TakeIter<I> {
+    fn next(inout self) -> Option<T> {
+        if self.n <= 0 {
+            return None;
+        }
+        self.n -= 1;
+        return self.it.next();
+    }
+}
+
+struct SkipIter<I> {
+    it: I,
+    n: int,
+}
+
+impl<T, I: Iterator<T>> Iterator<T> for SkipIter<I> {
+    fn next(inout self) -> Option<T> {
+        while self.n > 0 {
+            self.n -= 1;
+            if self.it.next().is_none() {
+                return None;
+            }
+        }
+        return self.it.next();
+    }
+}
+
+struct TakeWhileIter<I, T> {
+    it: I,
+    keep: fn(T) -> bool,
+    done: bool,
+}
+
+impl<T, I: Iterator<T>> Iterator<T> for TakeWhileIter<I, T> {
+    fn next(inout self) -> Option<T> {
+        if self.done {
+            return None;
+        }
+        if let Some(x) = self.it.next() {
+            if (self.keep)(x) {
+                return Some(x);
+            }
+        }
+        self.done = true;
+        return None;
+    }
+}
+
+struct EnumerateIter<I> {
+    it: I,
+    i: int,
+}
+
+impl<T, I: Iterator<T>> Iterator<(int, T)> for EnumerateIter<I> {
+    fn next(inout self) -> Option<(int, T)> {
+        return match self.it.next() {
+            Some(x) => {
+                self.i += 1;
+                Some((self.i - 1, x))
+            }
+            None => None,
+        };
+    }
+}
+
+struct ZipIter<I, J> {
+    a: I,
+    b: J,
+}
+
+impl<T, U, I: Iterator<T>, J: Iterator<U>> Iterator<(T, U)> for ZipIter<I, J> {
+    fn next(inout self) -> Option<(T, U)> {
+        let Some(x) = self.a.next() else { return None; };
+        let Some(y) = self.b.next() else { return None; };
+        return Some((x, y));
+    }
+}
+
+struct ChainIter<I> {
+    a: I,
+    b: I,
+    first: bool,
+}
+
+impl<T, I: Iterator<T>> Iterator<T> for ChainIter<I> {
+    fn next(inout self) -> Option<T> {
+        if self.first {
+            if let Some(x) = self.a.next() {
+                return Some(x);
+            }
+            self.first = false;
+        }
+        return self.b.next();
+    }
+}
+
+// ---- yineleyici kaynakları ----
+
+// Dizinin elemanları üzerinde tembel yineleyici: xs.iter().filter(...).map(...)
+struct ArrayIter<T> {
+    xs: [T],
+    i: int,
+}
+
+impl<T> Iterator<T> for ArrayIter<T> {
+    fn next(inout self) -> Option<T> {
+        if self.i >= self.xs.len() {
+            return None;
+        }
+        self.i += 1;
+        return Some(self.xs[self.i - 1]);
+    }
+}
+
+// a, a+1, ..., b-1 tamsayıları.
+struct RangeIter {
+    cur: int,
+    end: int,
+}
+
+impl Iterator<int> for RangeIter {
+    fn next(inout self) -> Option<int> {
+        if self.cur >= self.end {
+            return None;
+        }
+        self.cur += 1;
+        return Some(self.cur - 1);
+    }
+}
+
+// a'dan b'ye (b hariç) tamsayılar üzerinde tembel yineleyici.
+fn range(a: int, b: int) -> RangeIter {
+    return RangeIter { cur: a, end: b };
+}
+
+// seed, f(seed), f(f(seed)), ... sonsuz dizisi (take ya da take_while ile sınırlayın).
+struct IterateIter<T> {
+    cur: T,
+    f: fn(T) -> T,
+}
+
+impl<T> Iterator<T> for IterateIter<T> {
+    fn next(inout self) -> Option<T> {
+        let x = self.cur;
+        self.cur = (self.f)(x);
+        return Some(x);
+    }
+}
+
+fn iterate<T>(seed: T, f: fn(T) -> T) -> IterateIter<T> {
+    return IterateIter { cur: seed, f };
 }
 
 // Operatör trait'leri: bunları uygulayan tipler için a + b => a.add(b), a - b => a.sub(b),
@@ -616,6 +935,11 @@ fn __sort_ord<T: Ord>(inout xs: [T]) {
 // ---- dizi metotları (kapanışlarla) ----
 
 impl<T> [T] {
+    // Elemanlar üzerinde tembel yineleyici (map, filter, take ... zincirleri için).
+    fn iter(self) -> ArrayIter<T> {
+        return ArrayIter { xs: self, i: 0 };
+    }
+
     // Her elemana f uygulanmış yeni bir dizi.
     fn map<U>(self, f: fn(T) -> U) -> [U] {
         var out: [U] = [];

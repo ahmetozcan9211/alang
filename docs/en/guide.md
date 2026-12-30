@@ -1487,6 +1487,28 @@ impl Down {
 
 `for` walks a copy of the iterator (value semantics): the original variable is unchanged after the loop. Infinite iterators are fine too; leave the loop with `break`.
 
+### Lazy iterator chains
+
+Every type that implements `Iterator<T>` also gets **adapters** that return a new iterator without producing any elements: `map`, `filter`, `take`, `skip`, `take_while`, `enumerate`, `zip`, `chain`. Elements are produced only when asked for (`for`, `collect`, `fold`...), so adapters work with infinite iterators too. `xs.iter()` iterates over an array, `range(a, b)` over integers, and `iterate(seed, f)` over the infinite sequence `seed, f(seed), ...`:
+
+```alang
+fn main() {
+    let xs = [5, 3, 8, 1, 9, 2];
+    print(xs.iter().filter(fn(x) => x > 2).map(fn(x) => x * 10).collect());   // [50, 30, 80, 90]
+    print(iterate(1, fn(x) => x * 2).take(6).collect());                       // [1, 2, 4, 8, 16, 32]
+    print(range(1, 100).take_while(fn(x) => x * x < 30).collect());            // [1, 2, 3, 4, 5]
+    for (i, s) in ["a", "b"].iter().enumerate() {
+        print("{i}: {s}");
+    }
+    print(range(1, 11).fold(0, fn(acc, x) => acc + x));                        // 55
+    print(range(0, 1000000).filter(fn(x) => x % 3 == 0).count());              // 333334
+}
+```
+
+Consumers read the iterator to the end (or until the answer is known): `collect`, `count`, `fold`, `each`, `any`, `all`, `find`, `position`, `nth`, `last`. The array methods `map`/`filter`, on the other hand, build a new array right away; they suit single steps, while iterators suit long chains and infinite sources.
+
+Trait methods can take their own type parameters (`fn map<V>(self, f: fn(T) -> V) -> ...`). Such generic methods can't be called through `dyn`, because separate code is generated for each type argument.
+
 ### Self and static methods
 
 Inside a trait, `Self` stands for the type that implements it. Methods that don't take `self` are **static**; in generic code they are called as `T::method()`. You can also implement traits for the built-in types (`int`, `float`, `bool`, `str`, `[T]`):
@@ -2691,7 +2713,7 @@ fn main() {
     let jobs: Chan<int> = Chan::new();
     let results: Chan<str> = Chan::new();
     var workers: [Task<void>] = [];
-    for w in 0..3 {
+    for _w in 0..3 {
         workers.push(spawn(fn() {
             while true {
                 let Some(n) = jobs.recv() else { break };
@@ -2731,7 +2753,7 @@ When tasks need to change a common value, use `Shared<T>` (chapter 13). Every op
 fn main() {
     let total = Shared::new(0);
     var tasks: [Task<void>] = [];
-    for g in 0..8 {
+    for _g in 0..8 {
         tasks.push(spawn(fn() {
             for _i in 0..1000 {
                 total.update(fn(n) => n + 1);

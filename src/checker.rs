@@ -500,7 +500,8 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
             }
             let mut sig = m.clone();
             sig.body.clear();
-            sig.tparams = vec!["Self".into()];
+            // Self ve metodun kendi tip parametreleri: `fn map<U>(self, f: fn(T) -> U) -> ...`
+            sig.tparams = std::iter::once("Self".to_string()).chain(m.tparams.iter().cloned()).collect();
             let tps = sig.tparams.clone();
             for p in &mut sig.params {
                 if let Err(e) = c.resolve_type(&mut p.ty, &tps, p.span) {
@@ -586,7 +587,15 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
                     // imza karşılaştırması
                     let mut pf = f.clone();
                     let tps = pf.tparams.clone();
-                    let mut bad = pf.params.len() != sig.params.len();
+                    // metodun kendi tip parametreleri sırayla eşlenir (adları farklı olabilir)
+                    let own = rm.tparams.len();
+                    let mut smap = smap.clone();
+                    let mut bad = pf.params.len() != sig.params.len() || tps.len() < own;
+                    if !bad {
+                        for (a, b) in rm.tparams.iter().zip(&tps[tps.len() - own..]) {
+                            smap.insert(a.clone(), Type::Param(b.clone()));
+                        }
+                    }
                     for (pp, sp) in pf.params.iter_mut().zip(&sig.params) {
                         if c.resolve_type(&mut pp.ty, &tps, pp.span).is_err() {
                             bad = true;
@@ -615,10 +624,11 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
                 }
                 None if *has_default => {
                     let mut f = rm.clone();
+                    rename_clashing_tparams(&mut f, &imp.tparams);
                     c.defaults.insert(full.clone());
                     f.name = full;
-                    f.tparams = imp.tparams.clone();
-                    f.bounds = imp.bounds.clone();
+                    f.tparams = imp.tparams.iter().chain(&f.tparams).cloned().collect();
+                    f.bounds = imp.bounds.iter().chain(&f.bounds).cloned().collect();
                     replace_self_in_fn(&mut f, &imp.self_ty);
                     out.push(f);
                 }
@@ -1576,7 +1586,14 @@ impl Checker {
             }
             let ok = r.bounds.iter().all(|(tp, bs)| {
                 let t = map.get(tp).cloned().unwrap_or(Type::Void);
-                bs.iter().all(|b| self.implements(&t, b, depth + 1))
+                bs.iter().all(|b| match self.inst_info.get(b).filter(|(_, a)| a.iter().any(has_rigid)) {
+                    // açık sınır (`I: Iterator<T'>`): argümanlar eşleşmeden çıkan tiplerle somutlaşır
+                    Some((base, oargs)) => {
+                        let want: Vec<Type> = oargs.iter().map(|x| subst(&unprime(x), &map)).collect();
+                        want.iter().all(is_concrete) && self.bound_cands(&t, base).contains(&want)
+                    }
+                    None => self.implements(&t, b, depth + 1),
+                })
             });
             if ok && r.tparams.iter().all(|p| map.contains_key(p)) {
                 return true;
@@ -2787,7 +2804,8 @@ impl Checker {
             for (m, _) in &info.raw {
                 let Some(sig) = self.trait_sigs.get(&format!("{}::{}", t, m.name)) else { continue };
                 let Some(first) = sig.params.first() else { continue };
-                if first.name != "self" || first.inout || out.iter().any(|s| s.name == m.name) {
+                // kendi tip parametresi olan (generic) metotlar vtable'a giremez
+                if first.name != "self" || first.inout || !m.tparams.is_empty() || out.iter().any(|s| s.name == m.name) {
                     continue;
                 }
                 let rest: Vec<Type> = sig.params[1..].iter().map(|p| p.ty.clone()).collect();
@@ -3406,7 +3424,7 @@ impl Checker {
                             .any(|t| self.trait_sigs.contains_key(&format!("{}::{}", t, m)));
                         return err(
                             if in_trait {
-                                format!("'{}' metodu 'dyn {}' üzerinden çağrılamaz (statik, 'inout self' alıyor ya da imzasında Self geçiyor)", m, tr)
+                                format!("'{}' metodu 'dyn {}' üzerinden çağrılamaz (statik, generic, 'inout self' alıyor ya da imzasında Self geçiyor)", m, tr)
                             } else {
                                 format!("'dyn {}' tipinin '{}' adında bir metodu yok", tr, m)
                             },
@@ -3752,6 +3770,14 @@ impl Checker {
             };
             if !unify(pty, &t, &mut map) {
                 return Err(mismatch(&subst(pty, &map), &t, a.span));
+            }
+            if i == 0 && recv.is_some() && !bounds.is_empty() {
+                // alıcının tipi bilinince sınırlardan çıkan parametreler (kapanış argümanları için):
+                // `TakeIter<Sayac>` + `I: Iterator<T>` => T = int
+                let mut m2 = map.clone();
+                if self.infer_from_bounds(&bounds, &mut m2, span).is_ok() {
+                    map = m2;
+                }
             }
         }
         if let Some(exp) = expected {

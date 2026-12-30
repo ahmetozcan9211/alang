@@ -335,7 +335,7 @@ Kapanış alan metotlar prelude'da alang ile yazılmıştır (`impl<T> [T]`).
 | `Show` | `fn show(self) -> str` | (`int`, `float`, `bool` ve `str` için uygulanamaz) |
 | `Add`, `Sub`, `Mul`, `Div`, `Rem` | `fn add(self, other: Self) -> Self` (`sub`, `mul`, `div`, `rem`) | sayı tipleri; `Add`: ayrıca `str` |
 | `Neg` | `fn neg(self) -> Self` | `int`, `i8`, `i16`, `i32`, `float` |
-| `Iterator<T>` | `fn next(inout self) -> Option<T>`; hazır: `collect() -> [T]`, `count() -> int` | – |
+| `Iterator<T>` | `fn next(inout self) -> Option<T>`; hazır tüketiciler: `collect() -> [T]`, `count() -> int`, `fold(init, f)`, `each(f)`, `any(f)`, `all(f)`, `find(f) -> Option<T>`, `position(f) -> Option<int>`, `nth(n)`, `last()`; tembel adaptörler: `map(f)`, `filter(f)`, `take(n)`, `skip(n)`, `take_while(f)`, `enumerate()` (`(int, T)`), `zip(it)` (`(T, U)`), `chain(it)`. Kaynaklar: `xs.iter()`, `range(a, b)`, `iterate(seed, f)` | – |
 
 Kullanıcı tiplerinde `a + b`, `a - b`, `a * b`, `a / b`, `a % b` ve `-a` bu metotlara çevrilir; `a += b` gibi bileşik atamalar `a = a + b` olarak işlenir.
 

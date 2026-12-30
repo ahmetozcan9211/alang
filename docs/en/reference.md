@@ -335,7 +335,7 @@ The methods that take closures are written in alang in the prelude (`impl<T> [T]
 | `Show` | `fn show(self) -> str` | (can't be implemented for `int`, `float`, `bool` or `str`) |
 | `Add`, `Sub`, `Mul`, `Div`, `Rem` | `fn add(self, other: Self) -> Self` (`sub`, `mul`, `div`, `rem`) | number types; `Add`: also `str` |
 | `Neg` | `fn neg(self) -> Self` | `int`, `i8`, `i16`, `i32`, `float` |
-| `Iterator<T>` | `fn next(inout self) -> Option<T>`; provided: `collect() -> [T]`, `count() -> int` | – |
+| `Iterator<T>` | `fn next(inout self) -> Option<T>`; provided consumers: `collect() -> [T]`, `count() -> int`, `fold(init, f)`, `each(f)`, `any(f)`, `all(f)`, `find(f) -> Option<T>`, `position(f) -> Option<int>`, `nth(n)`, `last()`; lazy adapters: `map(f)`, `filter(f)`, `take(n)`, `skip(n)`, `take_while(f)`, `enumerate()` (`(int, T)`), `zip(it)` (`(T, U)`), `chain(it)`. Sources: `xs.iter()`, `range(a, b)`, `iterate(seed, f)` | – |
 
 On user types `a + b`, `a - b`, `a * b`, `a / b`, `a % b` and `-a` are rewritten to these methods; compound assignments such as `a += b` are treated as `a = a + b`.
 

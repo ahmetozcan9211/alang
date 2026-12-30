@@ -197,11 +197,16 @@ impl Expander {
                 }
                 None if *has_body => {
                     let mut f = m.clone();
+                    rename_clashing_tparams(&mut f, &t.imp.tparams);
+                    let (own_tps, own_bounds) = (f.tparams.clone(), f.bounds.clone());
                     f.name = name;
                     // önce trait'in parametreleri, sonra Self (Self'in içindeki impl parametreleri değişmesin)
                     self.func(&mut f, &t.imp.tparams, Some(&tmap));
-                    f.tparams = t.imp.tparams.clone();
-                    f.bounds = t.imp.bounds.clone();
+                    f.tparams = t.imp.tparams.iter().chain(&own_tps).cloned().collect();
+                    let mut b: Vec<(String, Vec<String>)> = t.imp.bounds.iter().chain(&own_bounds).cloned().collect();
+                    let ctx: Vec<String> = t.imp.tparams.iter().chain(&own_tps).cloned().collect();
+                    self.bounds(&mut b, &ctx, t.imp.span);
+                    f.bounds = b;
                     replace_self_in_fn(&mut f, &t.imp.self_ty);
                     self.defaults.push(format!("{}::{}@t{}", head, m.name, k));
                     f
@@ -240,7 +245,7 @@ impl Expander {
         imp.bounds.retain(|(p, _)| !map.contains_key(p));
         let ctx = imp.tparams.clone();
         let span = imp.span;
-        self.bounds(&mut imp.bounds, &ctx, span);
+        self.bounds_with(&mut imp.bounds, &ctx, Some(&map), span);
         self.ty(&mut imp.self_ty, &ctx, Some(&map), span);
         for f in &mut imp.fns {
             f.tparams.retain(|p| !map.contains_key(p));
@@ -268,10 +273,14 @@ impl Expander {
     }
 
     fn bounds(&mut self, b: &mut [(String, Vec<String>)], ctx: &[String], span: Span) {
+        self.bounds_with(b, ctx, None, span)
+    }
+
+    fn bounds_with(&mut self, b: &mut [(String, Vec<String>)], ctx: &[String], subst: Subst, span: Span) {
         for (_, trs) in b.iter_mut() {
             for t in trs.iter_mut() {
                 self.open_ok = true;
-                *t = self.resolve(t, ctx, None, span);
+                *t = self.resolve(t, ctx, subst, span);
                 self.open_ok = false;
             }
         }
@@ -306,7 +315,7 @@ impl Expander {
         let span = f.span;
         let ctx: Vec<String> = ctx.iter().chain(&f.tparams).cloned().collect();
         let mut b = std::mem::take(&mut f.bounds);
-        self.bounds(&mut b, &ctx, span);
+        self.bounds_with(&mut b, &ctx, subst, span);
         f.bounds = b;
         for p in &mut f.params {
             self.ty(&mut p.ty, &ctx, subst, span);

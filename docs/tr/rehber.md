@@ -1482,6 +1482,28 @@ impl Geri {
 
 `for` yineleyicinin bir kopyasını gezer (değer semantiği): döngüden sonra özgün değişken değişmemiştir. Sonsuz yineleyiciler de yazılabilir; döngüden `break` ile çıkılır.
 
+### Tembel yineleyici zincirleri
+
+`Iterator<T>` uygulayan her tip, eleman üretmeden yeni bir yineleyici döndüren **adaptörleri** de kazanır: `map`, `filter`, `take`, `skip`, `take_while`, `enumerate`, `zip`, `chain`. Elemanlar yalnızca istendiğinde (`for`, `collect`, `fold`...) üretilir; bu yüzden sonsuz yineleyicilerle de çalışırlar. `xs.iter()` bir dizinin, `range(a, b)` tamsayıların, `iterate(başlangıç, f)` ise `başlangıç, f(başlangıç), ...` sonsuz dizisinin yineleyicisidir:
+
+```alang
+fn main() {
+    let xs = [5, 3, 8, 1, 9, 2];
+    print(xs.iter().filter(fn(x) => x > 2).map(fn(x) => x * 10).collect());   // [50, 30, 80, 90]
+    print(iterate(1, fn(x) => x * 2).take(6).collect());                       // [1, 2, 4, 8, 16, 32]
+    print(range(1, 100).take_while(fn(x) => x * x < 30).collect());            // [1, 2, 3, 4, 5]
+    for (i, s) in ["a", "b"].iter().enumerate() {
+        print("{i}: {s}");
+    }
+    print(range(1, 11).fold(0, fn(acc, x) => acc + x));                        // 55
+    print(range(0, 1000000).filter(fn(x) => x % 3 == 0).count());              // 333334
+}
+```
+
+Tüketiciler yineleyiciyi sonuna kadar (ya da sonuç belli olunca) okur: `collect`, `count`, `fold`, `each`, `any`, `all`, `find`, `position`, `nth`, `last`. Dizilerin `map`/`filter` metotları ise hemen yeni bir dizi üretir; tek adımlık dönüşümlerde onlar, uzun zincirlerde ve sonsuz kaynaklarda yineleyiciler uygundur.
+
+Trait metotları kendi tip parametrelerini alabilir (`fn map<V>(self, f: fn(T) -> V) -> ...`). Böyle generic metotlar `dyn` üzerinden çağrılamaz; çünkü her tip argümanı için ayrı kod üretilir.
+
 ### Self ve statik metotlar
 
 Trait içinde `Self`, trait'i uygulayan tipin yerine geçer. `self` almayan metotlar **statiktir**; generic kodda `T::metot()` biçiminde çağrılır. Trait'leri yerleşik tipler (`int`, `float`, `bool`, `str`, `[T]`) için de uygulayabilirsiniz:
@@ -2682,7 +2704,7 @@ fn main() {
     let isler: Chan<int> = Chan::new();
     let sonuclar: Chan<str> = Chan::new();
     var iscler: [Task<void>] = [];
-    for w in 0..3 {
+    for _w in 0..3 {
         iscler.push(spawn(fn() {
             while true {
                 let Some(n) = isler.recv() else { break };
@@ -2722,7 +2744,7 @@ Görevlerin ortak bir değeri değiştirmesi gerekiyorsa `Shared<T>` kullanılı
 fn main() {
     let toplam = Shared::new(0);
     var gorevler: [Task<void>] = [];
-    for g in 0..8 {
+    for _g in 0..8 {
         gorevler.push(spawn(fn() {
             for _i in 0..1000 {
                 toplam.update(fn(n) => n + 1);

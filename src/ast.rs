@@ -664,6 +664,64 @@ pub fn replace_self_in_fn(f: &mut FnDef, st: &Type) {
     });
 }
 
+fn rename_param_ty(t: &mut Type, from: &str, to: &str) {
+    match t {
+        Type::Named(n, a) if a.is_empty() && n == from => *n = to.to_string(),
+        Type::Named(_, a) => a.iter_mut().for_each(|x| rename_param_ty(x, from, to)),
+        Type::Array(e) => rename_param_ty(e, from, to),
+        Type::Fn(ps, r) => {
+            ps.iter_mut().for_each(|x| rename_param_ty(x, from, to));
+            rename_param_ty(r, from, to)
+        }
+        _ => {}
+    }
+}
+
+/// Metodun kendi tip parametrelerinden `avoid` ile çakışanları yeniden adlandırır
+/// (trait'in varsayılan metodu, aynı adlı parametresi olan bir impl'e kopyalanırken).
+pub fn rename_clashing_tparams(f: &mut FnDef, avoid: &[String]) {
+    for i in 0..f.tparams.len() {
+        let from = f.tparams[i].clone();
+        if !avoid.contains(&from) {
+            continue;
+        }
+        let mut k = 2;
+        let to = loop {
+            let c = format!("{from}{k}");
+            if !avoid.contains(&c) && !f.tparams.contains(&c) {
+                break c;
+            }
+            k += 1;
+        };
+        f.tparams[i] = to.clone();
+        for (n, _) in &mut f.bounds {
+            if *n == from {
+                *n = to.clone();
+            }
+        }
+        for p in &mut f.params {
+            rename_param_ty(&mut p.ty, &from, &to);
+        }
+        rename_param_ty(&mut f.ret, &from, &to);
+        walk_stmts(&mut f.body, &mut |e| {
+            if let ExprKind::Lambda(l) = &mut e.kind {
+                for (_, t, _) in &mut l.params {
+                    if let Some(t) = t {
+                        rename_param_ty(t, &from, &to);
+                    }
+                }
+                if let Some(r) = &mut l.ret {
+                    rename_param_ty(r, &from, &to);
+                }
+            }
+        }, &mut |s| {
+            if let Stmt::Let { ty: Some(t), .. } = s {
+                rename_param_ty(t, &from, &to);
+            }
+        });
+    }
+}
+
 /// Deyimleri ve içlerindeki tüm ifadeleri (kapanış gövdeleri dahil) dolaşır.
 pub fn walk_stmts(stmts: &mut [Stmt], fe: &mut dyn FnMut(&mut Expr), fs: &mut dyn FnMut(&mut Stmt)) {
     for s in stmts {

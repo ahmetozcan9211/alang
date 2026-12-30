@@ -412,11 +412,7 @@ impl Parser {
     ) -> Result<(FnDef, bool), Error> {
         self.expect(Tok::Fn)?;
         let (name, span) = self.ident("fonksiyon adı")?;
-        let tps_span = self.span();
         let (own_tps, own_bounds) = self.tparams_bounded()?;
-        if in_trait && !own_tps.is_empty() {
-            return Err(Error::new("trait metotları kendi tip parametrelerini alamaz", tps_span));
-        }
         self.expect(Tok::LParen)?;
         let mut params: Vec<Param> = vec![];
         while !self.check(&Tok::RParen) {
