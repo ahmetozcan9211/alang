@@ -99,6 +99,7 @@ let Desen(adlar) = ifade else { ... };
 - **for … in dizi:** döngü değişkeni elemanın değiştirilemez kopyasıdır. Döngü boyunca diziyi değiştirmek güvenlidir, çünkü döngü başlangıçtaki diziyi gezer.
 - **Koşullar** `bool` olmalıdır.
 - **match kolları:** `desen => { blok }` ya da `desen => tek_deyim,`. Kollar yukarıdan aşağıya denenir ve eşleşen ilk kol çalışır.
+- **Noktalı virgül:** basit deyimler `;` ile biter; bloğun son deyiminden sonra yazılmayabilir (`if tamam { print(1) }`).
 - **let-else:** `let Some(x) = ifade else { ... };` değer varyant desenine uyarsa desenin adlarını bloğun geri kalanı için bağlar; uymazsa `else` bloğu çalışır. Bu blok `return`, `break`, `continue`, `panic(...)` ya da `exit(...)` ile bitmelidir.
 
 ## 5. Desenler
@@ -149,6 +150,7 @@ int işlemlerinde taşma, sıfıra bölme ve `-INT_MIN` panik üretir. float iş
 - Dizi: `[a, b, c]`. Boş dizi `[]` için tip, bağlamdan (tip notu, parametre tipi vb.) çıkarılabilmelidir.
 - Varyant: `E::V`, `E::V(x)` ya da ad tek bir enum'a aitse kısaca `V`, `V(x)`.
 
+- `if` / `match` / blok ifadeleri: `if k { a } else { b }`, `match x { d => a, ... }`, `{ deyimler; değer }`. Her dalın son deyimi, sonunda `;` olmayan bir ifade, dalın değeridir. Değer üreten dalların tipi aynı olmalıdır; bir dal bunun yerine `return`, `break`, `continue`, `panic(...)` ya da `exit(...)` ile çıkabilir. Değer olarak kullanılan `if`'in `else` dalı olmalıdır. Deyim başında `if` ve `match` deyimdir.
 - Kapanış: `fn(x: int, y) -> tip { ... }` ya da `fn(x) => ifade`. Parametre tipleri beklenen fonksiyon tipinden çıkarılabiliyorsa yazılmayabilir. Dönüş tipi yazılmazsa ilk `return`'den ya da `=>` ifadesinden çıkarılır. Çevredeki değişkenler **kopyalanarak** yakalanır ve kapanış içinde değiştirilemez.
 - Fonksiyon değeri: adlı fonksiyonlar (`f`) ve metotlar (`Tip::m`) parantezsiz yazılınca değer olur. Generic bir fonksiyon, beklenen fonksiyon tipi tam biliniyorsa değer olarak kullanılabilir (`let f: fn(int) -> int = id;`).
 
@@ -413,7 +415,6 @@ Yollar, bulundukları dosyaya göredir; `"std/handles.c"` standart tutamaç tabl
 - Trait'ler generic parametre almaz; üst trait (supertrait) ve dinamik dağıtım (`dyn`) yoktur. Farklı tipleri tek dizide tutmak için enum kullanılır.
 - Bir trait, aynı tip başı için yalnızca bir kez uygulanabilir (`impl Show for Kutu<int>` ve `impl Show for Kutu<str>` birlikte yazılamaz).
 - Generic fonksiyonlar yalnızca tip parametreleri beklenen tipten çıkarılabiliyorsa değer olarak kullanılabilir (`xs.map(id)` gibi çağrılarda dönüş tipi bilinmediği için tip notu gerekir).
-- `match` ve `if` deyimdir, ifade değildir (değer döndürmez).
 - Tek tamsayı tipi vardır (`int`, 64 bit) ve tek ondalıklı tip vardır (`float`, 64 bit).
 - Metinler bayt tabanlı indekslenir; `upper`/`lower` yalnızca ASCII harfleri dönüştürür.
 - Eşzamanlılık (thread) desteği yoktur.

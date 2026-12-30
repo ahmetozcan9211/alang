@@ -373,12 +373,101 @@ impl Parser {
                 return self.err("'}'");
             }
             if self.is_let_else() {
-                stmts.push(self.let_else()?);
+                stmts.push(self.let_else(false)?);
                 return Ok(stmts);
             }
             stmts.push(self.stmt()?);
         }
         Ok(stmts)
+    }
+
+    /// Değer üreten blok: `{ deyimler... son_ifade }`. Son ifade, bloğun son `Expr` deyimi olarak saklanır.
+    fn value_block(&mut self) -> Result<Vec<Stmt>, Error> {
+        self.expect(Tok::LBrace)?;
+        self.with_struct(true, |p| {
+            let stmts = p.value_stmts()?;
+            p.advance();
+            Ok(stmts)
+        })
+    }
+
+    /// `}` görülene kadar değer bloğunun deyimleri (`}` tüketilmez). Son ifadeden sonra `;` gerekmez.
+    fn value_stmts(&mut self) -> Result<Vec<Stmt>, Error> {
+        let mut stmts = vec![];
+        while !self.check(&Tok::RBrace) {
+            if self.check(&Tok::Eof) {
+                return self.err("'}'");
+            }
+            if self.is_let_else() {
+                stmts.push(self.let_else(true)?);
+                return Ok(stmts);
+            }
+            match self.peek() {
+                Tok::Let | Tok::Var | Tok::While | Tok::For => stmts.push(self.stmt()?),
+                Tok::If | Tok::Match => {
+                    let e = self.primary()?;
+                    if self.check(&Tok::RBrace) {
+                        stmts.push(Stmt::Expr(e));
+                    } else {
+                        self.eat(&Tok::Semi);
+                        stmts.push(expr_stmt(e));
+                    }
+                }
+                _ => {
+                    let s = self.simple_stmt()?;
+                    if !self.eat(&Tok::Semi) && !self.check(&Tok::RBrace) {
+                        return self.err("';'");
+                    }
+                    stmts.push(s);
+                }
+            }
+        }
+        Ok(stmts)
+    }
+
+    /// `if koşul { ... } else { ... }` ifadesi.
+    fn if_expr(&mut self) -> Result<Expr, Error> {
+        let span = self.expect(Tok::If)?;
+        let cond = self.cond()?;
+        let then = self.value_block()?;
+        let els = if self.eat(&Tok::Else) {
+            if self.check(&Tok::If) {
+                Some(vec![Stmt::Expr(self.if_expr()?)])
+            } else {
+                Some(self.value_block()?)
+            }
+        } else {
+            None
+        };
+        Ok(Expr::new(ExprKind::If(Box::new(cond), then, els), span))
+    }
+
+    /// `match x { desen => ifade, ... }` ifadesi.
+    fn match_expr(&mut self) -> Result<Expr, Error> {
+        let span = self.expect(Tok::Match)?;
+        let scrutinee = self.cond()?;
+        self.expect(Tok::LBrace)?;
+        let mut arms = vec![];
+        while !self.eat(&Tok::RBrace) {
+            let mut pats = vec![self.pattern()?];
+            while self.eat(&Tok::Pipe) {
+                pats.push(self.pattern()?);
+            }
+            self.expect(Tok::FatArrow)?;
+            let block = self.check(&Tok::LBrace);
+            let body = if block {
+                self.value_block()?
+            } else {
+                let s = self.with_struct(true, |p| p.simple_stmt())?;
+                self.eat(&Tok::Semi);
+                vec![s]
+            };
+            if !self.eat(&Tok::Comma) && !block && !self.check(&Tok::RBrace) {
+                return self.err("',' ya da '}'");
+            }
+            arms.push(Arm { pats, body });
+        }
+        Ok(Expr::new(ExprKind::Match(Box::new(scrutinee), arms), span))
     }
 
     /// `let Some(x) = ...` biçiminde desenli bir let mi?
@@ -391,11 +480,11 @@ impl Parser {
 
     /// `let DESEN = ifade else { ... };` ve bloğun geri kalanı:
     /// `match ifade { DESEN => { geri kalan }, _ => { else bloğu } }` olarak çevrilir.
-    fn let_else(&mut self) -> Result<Stmt, Error> {
+    fn let_else(&mut self, value: bool) -> Result<Stmt, Error> {
         let span = self.expect(Tok::Let)?;
         let pat = self.pattern()?;
         self.expect(Tok::Eq)?;
-        let value = self.with_struct(false, |p| p.expr())?;
+        let value_expr = self.with_struct(false, |p| p.expr())?;
         if !self.eat(&Tok::Else) {
             return Err(Error::new(
                 "desenli 'let' bir 'else' bloğu ister: let Some(x) = ifade else { return ...; };",
@@ -413,12 +502,13 @@ impl Parser {
         if !diverges {
             return Err(Error::new("'let ... else' bloğu return, break, continue, panic ya da exit ile bitmeli", els_span));
         }
-        let rest = self.stmts_until_brace()?;
-        Ok(Stmt::Match {
-            scrutinee: value,
-            arms: vec![Arm { pats: vec![pat], body: rest }, Arm { pats: vec![Pattern { kind: PatKind::Wildcard, span: els_span }], body: els }],
-            span,
-        })
+        let rest = if value { self.value_stmts()? } else { self.stmts_until_brace()? };
+        let arms = vec![Arm { pats: vec![pat], body: rest }, Arm { pats: vec![Pattern { kind: PatKind::Wildcard, span: els_span }], body: els }];
+        if value {
+            // değer bloğunda: geri kalanın değeri match ifadesinin değeri olur
+            return Ok(Stmt::Expr(Expr::new(ExprKind::Match(Box::new(value_expr), arms), span)));
+        }
+        Ok(Stmt::Match { scrutinee: value_expr, arms, span })
     }
 
     fn stmt(&mut self) -> Result<Stmt, Error> {
@@ -443,7 +533,10 @@ impl Parser {
             Tok::Match => self.match_stmt(),
             _ => {
                 let s = self.simple_stmt()?;
-                self.expect(Tok::Semi)?;
+                // bloğun son deyiminden sonra ';' isteğe bağlıdır: `if a { print(1) }`
+                if !self.check(&Tok::RBrace) {
+                    self.expect(Tok::Semi)?;
+                }
                 Ok(s)
             }
         }
@@ -751,6 +844,14 @@ impl Parser {
             }
             Tok::True | Tok::False => ExprKind::Bool(self.advance().tok == Tok::True),
             Tok::Fn => return self.lambda(),
+            Tok::If => return self.if_expr(),
+            Tok::Match => return self.match_expr(),
+            Tok::LBrace => {
+                // blok ifadesi `{ deyimler...; değer }`: tek, her şeyi kapsayan kollu bir match olarak temsil edilir
+                let body = self.value_block()?;
+                let arm = Arm { pats: vec![Pattern { kind: PatKind::Wildcard, span }], body };
+                ExprKind::Match(Box::new(Expr::new(ExprKind::Bool(true), span)), vec![arm])
+            }
             Tok::LParen => {
                 self.advance();
                 let e = self.with_struct(true, |p| p.expr())?;
@@ -793,6 +894,16 @@ impl Parser {
             _ => return self.err("ifade"),
         };
         Ok(Expr::new(kind, span))
+    }
+}
+
+/// Deyim yerinde kullanılan bir `if`/`match` ifadesini deyime çevirir.
+fn expr_stmt(e: Expr) -> Stmt {
+    let span = e.span;
+    match e.kind {
+        ExprKind::If(c, then, els) => Stmt::If { cond: *c, then, els },
+        ExprKind::Match(x, arms) => Stmt::Match { scrutinee: *x, arms, span },
+        kind => Stmt::Expr(Expr::new(kind, span)),
     }
 }
 

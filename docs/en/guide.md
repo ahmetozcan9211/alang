@@ -301,6 +301,40 @@ fn main() {
 
 No parentheses are needed around the condition, but braces are required. The condition must be a `bool`; `if 1 { }` is invalid.
 
+`if` can also produce a **value**. The last line of each branch is an expression written without a semicolon, and it is that branch's value:
+
+```alang
+fn main() {
+    let score = 75;
+    let grade = if score >= 90 { "AA" } else if score >= 70 { "BB" } else { "CC" };
+    print(grade);                       // BB
+    let magnitude = if score < 0 { -score } else { score };
+    print("{magnitude} {if magnitude > 50 { "passed" } else { "failed" }}");
+}
+```
+
+An `if` used as a value must have an `else` branch, and the branches must have the same type. Instead of producing a value, a branch may leave with `return`, `break`, `continue` or `panic(...)`:
+
+```alang
+fn first_negative(xs: [int]) -> int {
+    for x in xs {
+        let n = if x < 0 { x } else { continue };
+        return n;
+    }
+    return 0;
+}
+
+fn main() {
+    print(first_negative([3, -2, -5])); // -2
+    let total = {
+        let a = 2;
+        let b = 3;
+        a * b                           // a block expression: the last line is the block's value
+    };
+    print(total);                       // 6
+}
+```
+
 ### while
 
 ```alang
@@ -606,6 +640,30 @@ fn main() {
 - Variants are written `Shape::Circle(1.0)`, or simply `Circle(1.0)`. If several enums have a variant with that name, the short form picks the expected type's enum when it is known (a return type, a type annotation, a parameter); otherwise you are asked to write the full name.
 - `match` compares a value against patterns. The first matching arm runs.
 - An arm body can be a single statement (`=> return x,`) or a braced block (`=> { ... }`).
+- `match` can also produce a value; each arm's value is its (last) expression:
+
+```alang
+enum Dir {
+    North,
+    South,
+    East,
+    West,
+}
+
+fn main() {
+    let d = East;
+    let degrees = match d {
+        North => 0,
+        East => 90,
+        South => 180,
+        West => {
+            let full = 360;
+            full - 90
+        }
+    };
+    print(degrees);                     // 90
+}
+```
 
 ### Exhaustiveness
 

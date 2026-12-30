@@ -213,6 +213,9 @@ pub enum Stop<'a> {
     Ret(V<'a>),
     /// Adım sınırı aşıldı (playground'da sonsuz döngüye karşı).
     Limit,
+    /// İfade olarak if/match içindeki `break` / `continue` (en yakın blokta akışa çevrilir).
+    Brk,
+    Cont,
 }
 
 pub enum Outcome {
@@ -227,6 +230,16 @@ type R<'a, T> = Result<T, Stop<'a>>;
 
 fn panic<'a, T>(msg: impl Into<Vec<u8>>) -> R<'a, T> {
     Err(Stop::Panic(msg.into()))
+}
+
+/// Dal içindeki akışı (return/break/continue) ifade düzeyinde yukarı taşır.
+fn flow_stop<'a>(f: Flow<'a>) -> R<'a, ()> {
+    match f {
+        Flow::Normal => Ok(()),
+        Flow::Return(v) => Err(Stop::Ret(v)),
+        Flow::Break => Err(Stop::Brk),
+        Flow::Continue => Err(Stop::Cont),
+    }
 }
 
 enum Flow<'a> {
@@ -309,7 +322,7 @@ pub fn run<H: Host>(ch: &Checked, host: &mut H, max_steps: u64, max_depth: usize
         Err(Stop::Exit(n)) => Outcome::Exit(n),
         Err(Stop::Panic(m)) => Outcome::Panic(String::from_utf8_lossy(&m).into_owned()),
         Err(Stop::Limit) => Outcome::Limit,
-        Err(Stop::Ret(_)) => Outcome::Exit(0),
+        Err(Stop::Ret(_) | Stop::Brk | Stop::Cont) => Outcome::Exit(0),
     }
 }
 
@@ -408,6 +421,14 @@ impl<'a, H: Host> Interp<'a, H> {
             let f = self.stmt(env, st);
             match f {
                 Ok(Flow::Normal) => {}
+                Err(Stop::Brk) => {
+                    env.vars.truncate(mark);
+                    return Ok(Flow::Break);
+                }
+                Err(Stop::Cont) => {
+                    env.vars.truncate(mark);
+                    return Ok(Flow::Continue);
+                }
                 other => {
                     env.vars.truncate(mark);
                     return other;
@@ -526,6 +547,46 @@ impl<'a, H: Host> Interp<'a, H> {
     }
 
     #[inline(never)]
+    /// İfade olarak if/match dalı: son ifadenin değerini döndürür; dal içindeki return/break/continue
+    /// `Stop` olarak yukarı taşınır.
+    fn value_branch(&mut self, env: &mut Env<'a>, body: &'a [Stmt], ty: &Type) -> R<'a, V<'a>> {
+        let mark = env.vars.len();
+        let r = self.value_branch_inner(env, body, ty);
+        env.vars.truncate(mark);
+        r
+    }
+
+    fn value_branch_inner(&mut self, env: &mut Env<'a>, body: &'a [Stmt], ty: &Type) -> R<'a, V<'a>> {
+        let Some((last, init)) = body.split_last() else { return Ok(V::Void) };
+        for st in init {
+            flow_stop(self.stmt(env, st)?)?;
+        }
+        match last {
+            Stmt::Expr(e) if e.ty == *ty && *ty != Type::Void => self.eval(env, e),
+            s => {
+                flow_stop(self.stmt(env, s)?)?;
+                Ok(V::Void)
+            }
+        }
+    }
+
+    #[inline(never)]
+    fn match_expr(&mut self, env: &mut Env<'a>, scrutinee: &'a Expr, arms: &'a [Arm], ty: &Type) -> R<'a, V<'a>> {
+        let v = self.eval(env, scrutinee)?;
+        for arm in arms {
+            if arm.pats.iter().any(|p| pat_match(p, &v)) {
+                let mark = env.vars.len();
+                if arm.pats.len() == 1 {
+                    pat_bind(&arm.pats[0], &v, env);
+                }
+                let r = self.value_branch(env, &arm.body, ty);
+                env.vars.truncate(mark);
+                return r;
+            }
+        }
+        Ok(V::Void)
+    }
+
     fn match_stmt(&mut self, env: &mut Env<'a>, scrutinee: &'a Expr, arms: &'a [Arm]) -> R<'a, Flow<'a>> {
         let v = self.eval(env, scrutinee)?;
         for arm in arms {
@@ -713,6 +774,16 @@ impl<'a, H: Host> Interp<'a, H> {
                 }
                 payload[0].clone()
             }
+            ExprKind::If(c, then, els) => {
+                if self.eval(env, c)?.bool() {
+                    self.value_branch(env, then, &e.ty)?
+                } else if let Some(b) = els {
+                    self.value_branch(env, b, &e.ty)?
+                } else {
+                    V::Void
+                }
+            }
+            ExprKind::Match(x, arms) => self.match_expr(env, x, arms, &e.ty)?,
             ExprKind::Lambda(l) => {
                 let caps = l.captures.iter().map(|(n, _)| env.get(n).clone()).collect();
                 V::Fn(Rc::new(FnV::Lam(l, caps)))

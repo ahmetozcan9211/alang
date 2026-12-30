@@ -790,13 +790,46 @@ fn stmt_returns(s: &Stmt) -> bool {
     }
 }
 
+/// Blok her yolda çıkıyor mu (return, panic, exit, break ya da continue)?
+fn diverges(b: &[Stmt]) -> bool {
+    b.iter().any(|s| match s {
+        Stmt::Break(_) | Stmt::Continue(_) => true,
+        Stmt::If { then, els: Some(e), .. } => diverges(then) && diverges(e),
+        Stmt::Match { arms, .. } => !arms.is_empty() && arms.iter().all(|a| diverges(&a.body)),
+        s => stmt_returns(s),
+    })
+}
+
+/// İki dalın tiplerini birleştirir (`None`: dal çıkıyor, değer üretmiyor).
+fn unify_branches(a: Option<Type>, b: Option<Type>, span: Span) -> R<Option<Type>> {
+    match (a, b) {
+        (Some(x), Some(y)) if x != y => Err(mismatch(&x, &y, span)),
+        (Some(x), _) | (None, Some(x)) => Ok(Some(x)),
+        (None, None) => Ok(None),
+    }
+}
+
+/// Dalın değerinin konumu (hata mesajları için).
+fn els_span(b: &[Stmt], def: Span) -> Span {
+    match b.last() {
+        Some(Stmt::Expr(e)) => e.span,
+        _ => def,
+    }
+}
+
 /// Bu döngüye ait (iç döngülerde olmayan) bir `break` var mı?
 fn has_break(b: &[Stmt]) -> bool {
     b.iter().any(|s| match s {
         Stmt::Break(_) => true,
         Stmt::If { then, els, .. } => has_break(then) || els.as_deref().is_some_and(has_break),
         Stmt::Match { arms, .. } => arms.iter().any(|a| has_break(&a.body)),
-        _ => false,
+        Stmt::While { .. } | Stmt::ForRange { .. } | Stmt::ForEach { .. } => false,
+        // ifade olarak if/match dallarında break olabilir
+        s => {
+            let mut found = false;
+            walk_stmts(&mut [s.clone()], &mut |_| {}, &mut |s| found |= matches!(s, Stmt::Break(_)));
+            found
+        }
     })
 }
 
@@ -1391,9 +1424,69 @@ impl Checker {
                     return err("'break' ve 'continue' yalnızca döngü içinde kullanılabilir", *span);
                 }
             }
-            Stmt::Match { scrutinee, arms, span } => self.check_match(scrutinee, arms, *span)?,
+            Stmt::Match { scrutinee, arms, span } => {
+                self.check_match(scrutinee, arms, *span, None)?;
+            }
         }
         Ok(())
+    }
+
+    /// Bir `if`/`match` ifadesinin dalı: son `Expr` deyimi dalın değeridir.
+    /// Dal her yolda çıkıyorsa (return, break, continue, panic, exit) `None` döner.
+    fn value_block(&mut self, stmts: &mut [Stmt], expected: Option<&Type>, span: Span) -> R<Option<Type>> {
+        self.scopes.push(HashMap::new());
+        let r = (|| -> R<Option<Type>> {
+            let Some((last, init)) = stmts.split_last_mut() else {
+                return err("bu dal bir değer üretmeli", span);
+            };
+            for s in init.iter_mut() {
+                self.stmt(s)?;
+            }
+            let t = match &mut *last {
+                Stmt::Expr(e) => {
+                    let t = self.expr(e, expected)?;
+                    (t != Type::Void).then_some(t)
+                }
+                s => {
+                    self.stmt(s)?;
+                    None
+                }
+            };
+            if t.is_none() && !diverges(&[last.clone()]) && !diverges(init) {
+                let sp = match last {
+                    Stmt::Expr(e) => e.span,
+                    _ => span,
+                };
+                return err("bu dal bir değer üretmiyor; dalın son satırı noktalı virgülsüz bir ifade olmalı", sp);
+            }
+            Ok(t)
+        })();
+        self.scopes.pop();
+        r
+    }
+
+    /// İfade olarak `if`.
+    fn if_expr(&mut self, cond: &mut Expr, then: &mut [Stmt], els: Option<&mut Vec<Stmt>>, expected: Option<&Type>, span: Span) -> R<Type> {
+        self.expect_ty(cond, &Type::Bool)?;
+        let Some(els) = els else {
+            self.block(then)?;
+            if let Some(Stmt::Expr(e)) = then.last() {
+                if e.ty != Type::Void && expected != Some(&Type::Void) {
+                    return err("'else' dalı olmayan bir 'if' değer üretemez; bir 'else' dalı ekleyin", span);
+                }
+            }
+            return Ok(Type::Void);
+        };
+        if expected == Some(&Type::Void) {
+            self.block(then)?;
+            self.block(els)?;
+            return Ok(Type::Void);
+        }
+        let a = self.value_block(then, expected, span)?;
+        let want = a.clone().or_else(|| expected.cloned());
+        let b = self.value_block(els, want.as_ref(), span)?;
+        let unified = unify_branches(a, b, els_span(els, span))?;
+        Ok(unified.or_else(|| expected.cloned()).unwrap_or(Type::Void))
     }
 
     fn loop_body(&mut self, body: &mut [Stmt]) -> R<()> {
@@ -1403,7 +1496,8 @@ impl Checker {
         r
     }
 
-    fn check_match(&mut self, scrutinee: &mut Expr, arms: &mut [Arm], span: Span) -> R<()> {
+/// `value`: ifade olarak match için (beklenen tip); dönüş, kolların ortak tipidir.
+    fn check_match(&mut self, scrutinee: &mut Expr, arms: &mut [Arm], span: Span, value: Option<Option<&Type>>) -> R<Type> {
         let st = self.expr(scrutinee, None)?;
         if st == Type::Void {
             return err("değeri olmayan bir ifade eşleştirilemez", scrutinee.span);
@@ -1412,6 +1506,7 @@ impl Checker {
         let mut covered: HashSet<usize> = HashSet::new();
         let mut catch_all = false;
         let (mut t_cov, mut f_cov) = (false, false);
+        let mut result: Option<Type> = None;
         for arm in arms.iter_mut() {
             self.scopes.push(HashMap::new());
             let multi = arm.pats.len() > 1;
@@ -1426,7 +1521,20 @@ impl Checker {
                     Cov::Partial => {}
                 }
             }
-            let r = self.block(&mut arm.body);
+            let r = match value {
+                None => self.block(&mut arm.body),
+                Some(exp) => {
+                    let want = result.clone().or_else(|| exp.cloned());
+                    let aspan = arm.pats[0].span;
+                    match self.value_block(&mut arm.body, want.as_ref(), aspan) {
+                        Ok(t) => {
+                            let sp = els_span(&arm.body, aspan);
+                            unify_branches(result.clone(), t, sp).map(|u| result = u)
+                        }
+                        Err(e) => Err(e),
+                    }
+                }
+            };
             self.scopes.pop();
             r?;
         }
@@ -1450,7 +1558,10 @@ impl Checker {
             };
             return err(format!("match tüm durumları kapsamıyor{}; eksikleri ekleyin ya da '_' kolu kullanın", missing), span);
         }
-        Ok(())
+        Ok(match value {
+            None => Type::Void,
+            Some(exp) => result.or_else(|| exp.cloned()).unwrap_or(Type::Void),
+        })
     }
 
     /// Deseni `st` tipine karşı denetler, bağlanan değişkenleri tanımlar ve neyi kapsadığını döndürür.
@@ -1698,6 +1809,8 @@ impl Checker {
                 Type::Str
             }
             ExprKind::Var(n) => self.lookup_var(n).map(|v| v.0).unwrap(),
+            ExprKind::If(c, then, els) => self.if_expr(c, then, els.as_mut(), expected, span)?,
+            ExprKind::Match(x, arms) => self.check_match(x, arms, span, Some(expected))?,
             ExprKind::FnRef(_) => return err("iç hata: fonksiyon değeri iki kez denetlendi", span),
             ExprKind::Lambda(l) => self.lambda(l, expected, span)?,
             ExprKind::Const(n) => self.consts[n.as_str()].clone(),

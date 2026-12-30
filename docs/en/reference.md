@@ -99,6 +99,7 @@ let Pattern(names) = expr else { ... };
 - **for … in array:** the loop variable is an immutable copy of the element. Modifying the array during the loop is safe, because the loop iterates over the array as it was at the start.
 - **Conditions** must be `bool`.
 - **match arms:** `pattern => { block }` or `pattern => single_statement,`. Arms are tried from top to bottom, and the first match runs.
+- **Semicolons:** simple statements end with `;`; after the last statement of a block it may be left out (`if ok { print(1) }`).
 - **let-else:** `let Some(x) = expr else { ... };` binds the pattern's names for the rest of the block if the value matches the variant pattern; otherwise the `else` block runs, which must end with `return`, `break`, `continue`, `panic(...)` or `exit(...)`.
 
 ## 5. Patterns
@@ -149,6 +150,7 @@ int overflow, division by zero and `-INT_MIN` panic. float arithmetic follows IE
 - Array: `[a, b, c]`. The type of an empty `[]` must be inferable from context (an annotation, a parameter type and so on).
 - Variant: `E::V`, `E::V(x)`, or simply `V`, `V(x)` when the name belongs to a single enum.
 
+- `if` / `match` / block expressions: `if c { a } else { b }`, `match x { p => a, ... }`, `{ stmts; value }`. The last statement of each branch, an expression without a trailing `;`, is the branch's value. All value-producing branches must have the same type; a branch may instead leave with `return`, `break`, `continue`, `panic(...)` or `exit(...)`. An `if` used as a value needs an `else`. At the start of a statement, `if` and `match` are statements.
 - Closure: `fn(x: int, y) -> type { ... }` or `fn(x) => expr`. Parameter types may be left out when they can be inferred from the expected function type. If the return type is left out, it's inferred from the first `return` or from the `=>` expression. Variables from the surrounding scope are captured **by copy** and can't be changed inside the closure.
 - Function values: named functions (`f`) and methods (`Type::m`) written without parentheses are values. A generic function can be used as a value when the expected function type is fully known (`let f: fn(int) -> int = id;`).
 
@@ -413,7 +415,6 @@ Paths are relative to the file that contains them; `"std/handles.c"` is the stan
 - Traits take no generic parameters; there are no supertraits and no dynamic dispatch (`dyn`). Use an enum to keep different types in one array.
 - A trait can be implemented only once per type head (`impl Show for Box<int>` and `impl Show for Box<str>` can't both exist).
 - A generic function can be used as a value only when its type parameters can be inferred from the expected type (calls like `xs.map(id)` need an annotation, because the result type is unknown).
-- `match` and `if` are statements, not expressions (they don't produce a value).
 - There is one integer type (`int`, 64-bit) and one floating-point type (`float`, 64-bit).
 - Strings are indexed by byte; `upper`/`lower` only convert ASCII letters.
 - There is no concurrency (thread) support.

@@ -299,6 +299,40 @@ fn main() {
 
 Koşulun etrafına parantez gerekmez, ama süslü parantezler zorunludur. Koşul mutlaka `bool` olmalıdır; `if 1 { }` geçersizdir.
 
+`if` bir **değer** de üretebilir. Her dalın son satırı, noktalı virgül olmadan yazılmış bir ifadedir ve o dalın değeridir:
+
+```alang
+fn main() {
+    let not = 75;
+    let harf = if not >= 90 { "AA" } else if not >= 70 { "BB" } else { "CC" };
+    print(harf);                        // BB
+    let mutlak = if not < 0 { -not } else { not };
+    print("{mutlak} {if mutlak > 50 { "geçti" } else { "kaldı" }}");
+}
+```
+
+Değer olarak kullanılan `if`'in `else` dalı olmalıdır ve dalların tipi aynı olmalıdır. Bir dal değer üretmek yerine `return`, `break`, `continue` ya da `panic(...)` ile çıkabilir:
+
+```alang
+fn ilk_negatif(xs: [int]) -> int {
+    for x in xs {
+        let n = if x < 0 { x } else { continue };
+        return n;
+    }
+    return 0;
+}
+
+fn main() {
+    print(ilk_negatif([3, -2, -5]));    // -2
+    let toplam = {
+        let a = 2;
+        let b = 3;
+        a * b                           // blok ifadesi: son satır bloğun değeridir
+    };
+    print(toplam);                      // 6
+}
+```
+
 ### while
 
 ```alang
@@ -604,6 +638,30 @@ fn main() {
 - Varyantlara `Sekil::Daire(1.0)` biçiminde ya da kısaca `Daire(1.0)` biçiminde erişilir. Aynı ad birden fazla enum'da varsa kısa yazım, beklenen tip belliyse (dönüş tipi, tip notu, parametre) o enum'u seçer; belli değilse tam adı yazmanız istenir.
 - `match` bir değeri desenlerle karşılaştırır. Eşleşen ilk kol çalışır.
 - Kol gövdesi tek bir deyim (`=> return x,`) ya da süslü parantezli bir blok (`=> { ... }`) olabilir.
+- `match` da bir değer üretebilir; her kolun değeri, kolun (son) ifadesidir:
+
+```alang
+enum Yon {
+    Kuzey,
+    Guney,
+    Dogu,
+    Bati,
+}
+
+fn main() {
+    let y = Dogu;
+    let derece = match y {
+        Kuzey => 0,
+        Dogu => 90,
+        Guney => 180,
+        Bati => {
+            let tam = 360;
+            tam - 90
+        }
+    };
+    print(derece);                      // 90
+}
+```
 
 ### Kapsayıcılık
 

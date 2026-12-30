@@ -303,6 +303,11 @@ pub enum ExprKind {
     Lambda(Box<Lambda>),
     /// Değer olarak kullanılan fonksiyon (denetleyici çözer; örnek anahtarı).
     FnRef(String),
+    /// İfade olarak `if`: her dalın son deyimi (bir `Expr` deyimi) dalın değeridir.
+    /// `else` yoksa değeri yoktur (void).
+    If(Box<Expr>, Vec<Stmt>, Option<Vec<Stmt>>),
+    /// İfade olarak `match`: her kolun son deyimi kolun değeridir.
+    Match(Box<Expr>, Vec<Arm>),
 }
 
 #[derive(Debug, Clone)]
@@ -533,6 +538,19 @@ pub fn walk_expr(e: &mut Expr, fe: &mut dyn FnMut(&mut Expr), fs: &mut dyn FnMut
             }
         }
         ExprKind::Lambda(l) => walk_stmts(&mut l.body, fe, fs),
+        ExprKind::If(c, t, e) => {
+            walk_expr(c, fe, fs);
+            walk_stmts(t, fe, fs);
+            if let Some(e) = e {
+                walk_stmts(e, fe, fs);
+            }
+        }
+        ExprKind::Match(x, arms) => {
+            walk_expr(x, fe, fs);
+            for a in arms {
+                walk_stmts(&mut a.body, fe, fs);
+            }
+        }
         _ => {}
     }
 }

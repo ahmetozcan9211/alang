@@ -94,7 +94,7 @@ fn fmt_float(f: f64) -> String {
 fn has_call(e: &Expr) -> bool {
     match &e.kind {
         ExprKind::Call { callee: Callee::Variant(_), args, .. } => args.iter().any(|a| has_call(&a.expr)),
-        ExprKind::Call { .. } | ExprKind::Try(_) => true,
+        ExprKind::Call { .. } | ExprKind::Try(_) | ExprKind::If(..) | ExprKind::Match(..) => true,
         ExprKind::Lambda(_) | ExprKind::FnRef(_) => false,
         ExprKind::Interp(ps) => ps.iter().any(|p| matches!(p, Part::Expr(x) if has_call(x))),
         ExprKind::Unary(_, x) | ExprKind::Field(x, _) => has_call(x),
@@ -1239,11 +1239,87 @@ impl<'a> Gen<'a> {
                 self.emit_exit_drops(true);
                 self.line("continue;");
             }
-            Stmt::Match { scrutinee, arms, .. } => self.gen_match(scrutinee, arms),
+            Stmt::Match { scrutinee, arms, .. } => self.gen_match(scrutinee, arms, None),
         }
     }
 
-    fn gen_match(&mut self, scr: &Expr, arms: &[Arm]) {
+    /// İfade olarak if/match dalı: son ifadenin değeri `r` değişkenine yazılır (kapsamı çağıran açar).
+    fn branch_into(&mut self, body: &[Stmt], sink: Option<(&str, &Type)>) {
+        let Some((r, ty)) = sink else {
+            self.stmts(body);
+            return;
+        };
+        let Some((last, init)) = body.split_last() else { return };
+        self.stmts(init);
+        match last {
+            Stmt::Expr(e) if e.ty == *ty => {
+                let v = self.gen(e);
+                let o = self.owned(v, ty);
+                self.line(&format!("{} = {};", r, o));
+                self.flush_temps();
+            }
+            s => self.stmt(s),
+        }
+    }
+
+    /// İfade sonucu için değişken; değer dallarda atanır.
+    fn result_var(&mut self, ty: &Type) -> Option<String> {
+        if *ty == Type::Void {
+            return None;
+        }
+        let r = self.new_tmp();
+        let ct = self.ctype(ty);
+        self.line(&format!("{} {} = {{0}};", ct, r));
+        Some(r)
+    }
+
+    fn result_val(&mut self, r: Option<String>, ty: &Type) -> Val {
+        match r {
+            None => Val::Bor(String::new()),
+            Some(r) if self.needs_drop(ty) => {
+                self.scopes.last_mut().unwrap().temps.push((r.clone(), ty.clone()));
+                Val::Tmp(r)
+            }
+            Some(r) => Val::Bor(r),
+        }
+    }
+
+    fn gen_if_expr(&mut self, ty: &Type, cond: &Expr, then: &[Stmt], els: Option<&[Stmt]>) -> Val {
+        let r = self.result_var(ty);
+        let sink = r.as_deref().map(|r| (r, ty));
+        self.push_scope(false);
+        let c = self.gen(cond);
+        let c = self.borrowed(c, &Type::Bool);
+        let cn = self.temp_nodrop(&Type::Bool, &c);
+        self.pop_scope();
+        self.line(&format!("if ({}) {{", cn));
+        self.indent += 1;
+        self.push_scope(false);
+        self.branch_into(then, sink);
+        self.pop_scope();
+        self.indent -= 1;
+        if let Some(e) = els {
+            self.line("} else {");
+            self.indent += 1;
+            self.push_scope(false);
+            self.branch_into(e, sink);
+            self.pop_scope();
+            self.indent -= 1;
+        }
+        self.line("}");
+        self.result_val(r, ty)
+    }
+
+    fn gen_match_expr(&mut self, ty: &Type, scr: &Expr, arms: &[Arm]) -> Val {
+        let r = self.result_var(ty);
+        let sink = r.as_deref().map(|r| (r, ty));
+        self.push_scope(false);
+        self.gen_match(scr, arms, sink);
+        self.pop_scope();
+        self.result_val(r, ty)
+    }
+
+    fn gen_match(&mut self, scr: &Expr, arms: &[Arm], sink: Option<(&str, &Type)>) {
         let st = scr.ty.clone();
         let ct = self.ctype(&st);
         let v = self.gen(scr);
@@ -1269,7 +1345,7 @@ impl<'a> Gen<'a> {
             if arm.pats.len() == 1 {
                 self.pat_bind(&arm.pats[0], &mexpr, &st);
             }
-            self.stmts(&arm.body);
+            self.branch_into(&arm.body, sink);
             self.pop_scope();
             self.indent -= 1;
         }
@@ -1499,6 +1575,8 @@ impl<'a> Gen<'a> {
                 Val::Own(format!("al_{}_lit({}, ({}[]){{{}}})", m(&e.ty), os.len(), ce, os.join(", ")))
             }
             ExprKind::Try(inner) => self.gen_try(inner),
+            ExprKind::If(c, then, els) => self.gen_if_expr(&e.ty, c, then, els.as_deref()),
+            ExprKind::Match(x, arms) => self.gen_match_expr(&e.ty, x, arms),
             ExprKind::Lambda(l) => self.gen_lambda(l, &e.ty),
             ExprKind::FnRef(key) => {
                 let w = self.fn_wrapper(key);
