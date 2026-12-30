@@ -42,6 +42,7 @@ Metin kaçış dizileri: `\n` `\t` `\r` `\0` `\\` `\"`, `\xHH` (en fazla `7F` ol
 | `bool` | `true` / `false` | `bool` |
 | `str` | değiştirilemez UTF-8 metin (referans sayımlı) | |
 | `[T]` | dinamik dizi (referans sayımlı, copy-on-write) | |
+| `(A, B, ...)` | tuple (2–8 eleman); elemanlar `t.0`, `t.1`, ... | |
 | `Ad`, `Ad<T, ...>` | kullanıcı tanımlı struct ya da enum | |
 | `fn(A, B) -> R`, `fn(A)` | fonksiyon değeri (kapanış ya da adlı fonksiyon; ortam referans sayımlı) | |
 | `dyn Trait` | trait nesnesi: `Trait`'i uygulayan herhangi bir tipin değeri (kutulanmış, referans sayımlı; metotlar sanal tablodan çağrılır) | |
@@ -121,6 +122,7 @@ let Desen(adlar) = ifade else { ... };
 | `true`, `false` | eşit bool | – |
 | `V`, `E::V` | değer taşımayan varyant | – |
 | `V(d1, ..., dn)` | varyant ve tüm alt desenler | alt desenlerdekiler |
+| `(d1, ..., dn)` | tuple ve tüm alt desenler | alt desenlerdekiler |
 | `d1 \| d2 \| ...` | herhangi biri | (bağlayamaz) |
 
 **Kapsayıcılık:** bir `match` ifadesi ya her şeyi yakalayan bir kol (`_` ya da `ad`) içermeli ya da (enum için) her varyantı, (bool için) iki değeri de kapsamalıdır. Alt deseni her şeyi yakalamayan bir kol (`Some(0)` gibi) o varyantı tam kapsamış sayılmaz.
@@ -297,6 +299,8 @@ Metotlar bayt indeksleriyle çalışır; `chars()` UTF-8 karakterlerine böler. 
 | `count(f)` | `int` |
 | `find(f)` | `Option<T>` |
 | `position(f)` | `Option<int>` |
+| `enumerate()` | `[(int, T)]` |
+| `zip(d)` | `[(T, U)]` (kısa olanın uzunluğu) |
 
 Kapanış alan metotlar prelude'da alang ile yazılmıştır (`impl<T> [T]`).
 
@@ -335,6 +339,7 @@ Açık adreslemeli hash tablosu. Anahtar herhangi bir tip olabilir (hash `hash()
 | `clear()`* | tümünü siler |
 | `keys()` | `[K]` |
 | `values()` | `[V]` |
+| `items()` | `[(K, V)]` (ekleme sırasıyla) |
 
 Yazdırıldığında `{"a": 1, "b": 2}` biçiminde gösterilir.
 

@@ -867,7 +867,19 @@ impl<'a> Gen<'a> {
         let conj = if conj.is_empty() { "true".to_string() } else { conj.join(" && ") };
         writeln!(body, "static bool al_eq_{mm}({sn} a, {sn} b) {{ (void)a; (void)b; return {conj}; }}").unwrap();
         let mut s = format!("static AlStr *al_str_{mm}({sn} v) {{\n    (void)v;\n    AlBuf b = {{0}};\n");
-        if cfields.is_empty() {
+        let Type::Named(raw, _) = t else { unreachable!() };
+        if tuple_arity(raw).is_some() {
+            // tuple: (1, "a")
+            s.push_str("    al_buf_cstr(&b, \"(\");\n");
+            for (i, (n, _, ft)) in cfields.iter().enumerate() {
+                if i > 0 {
+                    s.push_str("    al_buf_cstr(&b, \", \");\n");
+                }
+                let r = self.repr_fn(ft);
+                writeln!(s, "    al_buf_own(&b, {}(v.{}));", r, n).unwrap();
+            }
+            s.push_str("    al_buf_cstr(&b, \")\");\n");
+        } else if cfields.is_empty() {
             writeln!(s, "    al_buf_cstr(&b, {});", c_string(&format!("{} {{}}", dn))).unwrap();
         } else {
             writeln!(s, "    al_buf_cstr(&b, {});", c_string(&format!("{} {{ ", dn))).unwrap();
@@ -1561,6 +1573,21 @@ impl<'a> Gen<'a> {
                 }
                 format!("({})", cs.join(" && "))
             }
+            PatKind::Tuple(subs) => {
+                let fs = self.env.struct_fields(ty).unwrap();
+                let mut cs = vec![];
+                for (k, (sp, (_, t))) in subs.iter().zip(&fs).enumerate() {
+                    let c = self.pat_cond(sp, &format!("{}.f__{}", x, k), t);
+                    if c != "1" {
+                        cs.push(c);
+                    }
+                }
+                if cs.is_empty() {
+                    "1".to_string()
+                } else {
+                    format!("({})", cs.join(" && "))
+                }
+            }
             PatKind::Ident(_) => unreachable!(),
         }
     }
@@ -1581,6 +1608,12 @@ impl<'a> Gen<'a> {
                 let payload = self.env.enum_variants(ty).unwrap()[*idx].1.clone();
                 for (k, (sp, t)) in subs.iter().zip(&payload).enumerate() {
                     self.pat_bind(sp, &format!("{}.u.v_{}._{}", x, mangle_ident(name), k), t);
+                }
+            }
+            PatKind::Tuple(subs) => {
+                let fs = self.env.struct_fields(ty).unwrap();
+                for (k, (sp, (_, t))) in subs.iter().zip(&fs).enumerate() {
+                    self.pat_bind(sp, &format!("{}.f__{}", x, k), t);
                 }
             }
             _ => {}

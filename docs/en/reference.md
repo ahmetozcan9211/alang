@@ -42,6 +42,7 @@ String escapes: `\n` `\t` `\r` `\0` `\\` `\"`, `\xHH` (a byte up to `7F`) and `\
 | `bool` | `true` / `false` | `bool` |
 | `str` | immutable UTF-8 text (reference counted) | |
 | `[T]` | growable array (reference counted, copy-on-write) | |
+| `(A, B, ...)` | tuple (2–8 elements); elements `t.0`, `t.1`, ... | |
 | `Name`, `Name<T, ...>` | user-defined struct or enum | |
 | `fn(A, B) -> R`, `fn(A)` | function value (a closure or a named function; the environment is reference counted) | |
 | `dyn Trait` | trait object: a value of any type that implements `Trait` (boxed, reference counted; methods are called through a virtual table) | |
@@ -121,6 +122,7 @@ let Pattern(names) = expr else { ... };
 | `true`, `false` | an equal bool | – |
 | `V`, `E::V` | a variant without data | – |
 | `V(p1, ..., pn)` | the variant and all sub-patterns | whatever the sub-patterns bind |
+| `(p1, ..., pn)` | the tuple and all sub-patterns | whatever the sub-patterns bind |
 | `p1 \| p2 \| ...` | any of them | (may not bind) |
 
 **Exhaustiveness:** a `match` must either have a catch-all arm (`_` or `name`) or cover every variant (for enums) or both values (for bool). An arm whose sub-patterns aren't catch-alls (such as `Some(0)`) does not count as covering that variant completely.
@@ -297,6 +299,8 @@ Methods marked `*` modify the array, so the receiver must be a variable declared
 | `count(f)` | `int` |
 | `find(f)` | `Option<T>` |
 | `position(f)` | `Option<int>` |
+| `enumerate()` | `[(int, T)]` |
+| `zip(a)` | `[(T, U)]` (length of the shorter) |
 
 The methods that take closures are written in alang in the prelude (`impl<T> [T]`).
 
@@ -335,6 +339,7 @@ An open-addressing hash table. Keys can be of any type (hashed structurally with
 | `clear()`* | removes everything |
 | `keys()` | `[K]` |
 | `values()` | `[V]` |
+| `items()` | `[(K, V)]` (insertion order) |
 
 Printed as `{"a": 1, "b": 2}`.
 

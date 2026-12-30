@@ -677,6 +677,38 @@ fn main() {
 - An `inout self` parameter modifies the value in place. Such methods can only be called on variables declared with `var`. You don't write `&` here; the method call takes care of it.
 - Functions without `self` are called as `Type::function(...)`.
 
+### Tuples
+
+Tuples group a few values that aren't worth naming. Their type is written like `(int, str)`; elements are reached with `.0`, `.1`, ...:
+
+```alang
+fn divide(a: int, b: int) -> (int, int) {
+    return (a / b, a % b);
+}
+
+fn main() {
+    let t = (1, "one", true);
+    print(t);                      // (1, "one", true)
+    print(t.1);                    // one
+    let (q, r) = divide(17, 5);    // destructuring
+    print("{q} rem {r}");          // 3 rem 2
+    match divide(9, 3) {
+        (n, 0) => print("exact: {n}"),
+        (n, k) => print("{n} rem {k}"),
+    }
+    for (i, x) in ["a", "b"].enumerate() {
+        print("{i}={x}");          // 0=a, 1=b
+    }
+    var pairs = [(2, "b"), (1, "z"), (1, "a")];
+    pairs.sort();                  // compared element by element
+    print(pairs);                  // [(1, "a"), (1, "z"), (2, "b")]
+}
+```
+
+- Tuples have 2 to 8 elements and, like other values, are copied, compared (`==`, `<`) and hashed; they can be `Map` keys.
+- `let (a, b) = ...;`, `var (a, b) = ...;` and `for (a, b) in ...` destructure; nested tuples and `_` are allowed. Tuple patterns (`(n, 0)`) work in `match`, `if let` and `let ... else`.
+- Arrays' `enumerate()` and `zip(other)` methods and `Map`'s `items()` method return arrays of tuples.
+
 ---
 
 ## 9. Enums and match
@@ -1589,6 +1621,8 @@ fn main() {
 | `find(f)` | The first element that satisfies `f` (`Option<T>`) |
 | `position(f)` | The index of the first element that satisfies `f` (`Option<int>`) |
 | `sort_by(cmp)` | Stable sort; `a` comes first when `cmp(a, b)` is negative (needs `var`) |
+| `enumerate()` | `(index, element)` pairs (`[(int, T)]`) |
+| `zip(other)` | Pairs up the elements of two arrays (`[(T, U)]`); stops at the shorter one |
 
 All of these methods are written in alang itself, in the prelude (`impl<T> [T] { ... }`). You can add your own methods to built-in types the same way: `impl int { fn squared(self) -> int { return self * self; } }`.
 

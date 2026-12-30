@@ -337,6 +337,24 @@ impl<T> [T] {
         return None;
     }
 
+    // (indeks, eleman) çiftleri: for (i, x) in xs.enumerate() { ... }
+    fn enumerate(self) -> [(int, T)] {
+        var out: [(int, T)] = [];
+        for i in 0..self.len() {
+            out.push((i, self[i]));
+        }
+        return out;
+    }
+
+    // İki diziyi eşleştirir; kısa olanın uzunluğunda biter.
+    fn zip<U>(self, other: [U]) -> [(T, U)] {
+        var out: [(T, U)] = [];
+        for i in 0..min(self.len(), other.len()) {
+            out.push((self[i], other[i]));
+        }
+        return out;
+    }
+
     // Kararlı birleştirmeli sıralama (merge sort). cmp(a, b) < 0 ise a önce gelir.
     fn sort_by(inout self, cmp: fn(T, T) -> int) {
         let n = self.len();
@@ -525,6 +543,11 @@ impl<K, V> Map<K, V> {
     fn values(self) -> [V] {
         return self.values;
     }
+
+    // (anahtar, değer) çiftleri, ekleme sırasıyla: for (k, v) in m.items() { ... }
+    fn items(self) -> [(K, V)] {
+        return self.keys.zip(self.values);
+    }
 }
 
 impl<K, V> Show for Map<K, V> {
@@ -627,4 +650,216 @@ fn par_map<T, U>(xs: [T], f: fn(T) -> U) -> [U] {
         }
     }
     return out;
+}
+
+// ---- tuple'lar: (A, B) yazımı derleyicide __T2<A, B> olur; alanları _0, _1, ... ----
+
+struct __T2<A, B> {
+    _0: A,
+    _1: B,
+}
+
+impl<A: Ord, B: Ord> Ord for __T2<A, B> {
+    fn cmp(self, other: Self) -> int {
+        let c0 = self._0.cmp(other._0);
+        if c0 != 0 {
+            return c0;
+        }
+        return self._1.cmp(other._1);
+    }
+}
+
+struct __T3<A, B, C> {
+    _0: A,
+    _1: B,
+    _2: C,
+}
+
+impl<A: Ord, B: Ord, C: Ord> Ord for __T3<A, B, C> {
+    fn cmp(self, other: Self) -> int {
+        let c0 = self._0.cmp(other._0);
+        if c0 != 0 {
+            return c0;
+        }
+        let c1 = self._1.cmp(other._1);
+        if c1 != 0 {
+            return c1;
+        }
+        return self._2.cmp(other._2);
+    }
+}
+
+struct __T4<A, B, C, D> {
+    _0: A,
+    _1: B,
+    _2: C,
+    _3: D,
+}
+
+impl<A: Ord, B: Ord, C: Ord, D: Ord> Ord for __T4<A, B, C, D> {
+    fn cmp(self, other: Self) -> int {
+        let c0 = self._0.cmp(other._0);
+        if c0 != 0 {
+            return c0;
+        }
+        let c1 = self._1.cmp(other._1);
+        if c1 != 0 {
+            return c1;
+        }
+        let c2 = self._2.cmp(other._2);
+        if c2 != 0 {
+            return c2;
+        }
+        return self._3.cmp(other._3);
+    }
+}
+
+struct __T5<A, B, C, D, E> {
+    _0: A,
+    _1: B,
+    _2: C,
+    _3: D,
+    _4: E,
+}
+
+impl<A: Ord, B: Ord, C: Ord, D: Ord, E: Ord> Ord for __T5<A, B, C, D, E> {
+    fn cmp(self, other: Self) -> int {
+        let c0 = self._0.cmp(other._0);
+        if c0 != 0 {
+            return c0;
+        }
+        let c1 = self._1.cmp(other._1);
+        if c1 != 0 {
+            return c1;
+        }
+        let c2 = self._2.cmp(other._2);
+        if c2 != 0 {
+            return c2;
+        }
+        let c3 = self._3.cmp(other._3);
+        if c3 != 0 {
+            return c3;
+        }
+        return self._4.cmp(other._4);
+    }
+}
+
+struct __T6<A, B, C, D, E, F> {
+    _0: A,
+    _1: B,
+    _2: C,
+    _3: D,
+    _4: E,
+    _5: F,
+}
+
+impl<A: Ord, B: Ord, C: Ord, D: Ord, E: Ord, F: Ord> Ord for __T6<A, B, C, D, E, F> {
+    fn cmp(self, other: Self) -> int {
+        let c0 = self._0.cmp(other._0);
+        if c0 != 0 {
+            return c0;
+        }
+        let c1 = self._1.cmp(other._1);
+        if c1 != 0 {
+            return c1;
+        }
+        let c2 = self._2.cmp(other._2);
+        if c2 != 0 {
+            return c2;
+        }
+        let c3 = self._3.cmp(other._3);
+        if c3 != 0 {
+            return c3;
+        }
+        let c4 = self._4.cmp(other._4);
+        if c4 != 0 {
+            return c4;
+        }
+        return self._5.cmp(other._5);
+    }
+}
+
+struct __T7<A, B, C, D, E, F, G> {
+    _0: A,
+    _1: B,
+    _2: C,
+    _3: D,
+    _4: E,
+    _5: F,
+    _6: G,
+}
+
+impl<A: Ord, B: Ord, C: Ord, D: Ord, E: Ord, F: Ord, G: Ord> Ord for __T7<A, B, C, D, E, F, G> {
+    fn cmp(self, other: Self) -> int {
+        let c0 = self._0.cmp(other._0);
+        if c0 != 0 {
+            return c0;
+        }
+        let c1 = self._1.cmp(other._1);
+        if c1 != 0 {
+            return c1;
+        }
+        let c2 = self._2.cmp(other._2);
+        if c2 != 0 {
+            return c2;
+        }
+        let c3 = self._3.cmp(other._3);
+        if c3 != 0 {
+            return c3;
+        }
+        let c4 = self._4.cmp(other._4);
+        if c4 != 0 {
+            return c4;
+        }
+        let c5 = self._5.cmp(other._5);
+        if c5 != 0 {
+            return c5;
+        }
+        return self._6.cmp(other._6);
+    }
+}
+
+struct __T8<A, B, C, D, E, F, G, H> {
+    _0: A,
+    _1: B,
+    _2: C,
+    _3: D,
+    _4: E,
+    _5: F,
+    _6: G,
+    _7: H,
+}
+
+impl<A: Ord, B: Ord, C: Ord, D: Ord, E: Ord, F: Ord, G: Ord, H: Ord> Ord for __T8<A, B, C, D, E, F, G, H> {
+    fn cmp(self, other: Self) -> int {
+        let c0 = self._0.cmp(other._0);
+        if c0 != 0 {
+            return c0;
+        }
+        let c1 = self._1.cmp(other._1);
+        if c1 != 0 {
+            return c1;
+        }
+        let c2 = self._2.cmp(other._2);
+        if c2 != 0 {
+            return c2;
+        }
+        let c3 = self._3.cmp(other._3);
+        if c3 != 0 {
+            return c3;
+        }
+        let c4 = self._4.cmp(other._4);
+        if c4 != 0 {
+            return c4;
+        }
+        let c5 = self._5.cmp(other._5);
+        if c5 != 0 {
+            return c5;
+        }
+        let c6 = self._6.cmp(other._6);
+        if c6 != 0 {
+            return c6;
+        }
+        return self._7.cmp(other._7);
+    }
 }

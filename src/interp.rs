@@ -1102,7 +1102,16 @@ impl<'a, H: Host> Interp<'a, H> {
             }
             (Type::Named(n, _), V::Rec(r)) => {
                 let fs = self.ch.env.struct_fields(t).unwrap();
-                if fs.is_empty() {
+                if tuple_arity(n).is_some() {
+                    out.push(b'(');
+                    for (i, ((_, ft), x)) in fs.iter().zip(r.iter()).enumerate() {
+                        if i > 0 {
+                            out.extend_from_slice(b", ");
+                        }
+                        self.repr(x, ft, out)?;
+                    }
+                    out.push(b')');
+                } else if fs.is_empty() {
                     out.extend_from_slice(format!("{} {{}}", print_name(n)).as_bytes());
                 } else {
                     out.extend_from_slice(format!("{} {{ ", print_name(n)).as_bytes());
@@ -1627,6 +1636,7 @@ fn pat_match(p: &Pattern, v: &V) -> bool {
         (PatKind::Variant { subs, idx, .. }, V::Enum(tag, payload)) => {
             *idx as u32 == *tag && subs.iter().zip(payload.iter()).all(|(sp, x)| pat_match(sp, x))
         }
+        (PatKind::Tuple(subs), V::Rec(fs)) => subs.iter().zip(fs.iter()).all(|(sp, x)| pat_match(sp, x)),
         _ => false,
     }
 }
@@ -1636,6 +1646,11 @@ fn pat_bind<'a>(p: &'a Pattern, v: &V<'a>, env: &mut Env<'a>) {
         (PatKind::Bind(n), _) => env.set(n, v.clone()),
         (PatKind::Variant { subs, .. }, V::Enum(_, payload)) => {
             for (sp, x) in subs.iter().zip(payload.iter()) {
+                pat_bind(sp, x, env);
+            }
+        }
+        (PatKind::Tuple(subs), V::Rec(fs)) => {
+            for (sp, x) in subs.iter().zip(fs.iter()) {
                 pat_bind(sp, x, env);
             }
         }

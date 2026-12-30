@@ -120,6 +120,14 @@ pub fn user_name(n: &str) -> std::borrow::Cow<'_, str> {
 }
 
 /// Değer yazdırılırken kullanılan ad: modül öneki atılır (`geo.Nokta` → `Nokta`).
+/// Tuple tipi mi (`(A, B)` → `__T2<A, B>`)? Eleman sayısını döndürür.
+pub fn tuple_arity(n: &str) -> Option<usize> {
+    n.strip_prefix("__T").and_then(|k| k.parse().ok())
+}
+
+/// En büyük tuple (prelude'da `__T2` … `__T8` tanımlıdır).
+pub const MAX_TUPLE: usize = 8;
+
 pub fn print_name(n: &str) -> &str {
     n.rsplit('.').next().unwrap_or(n)
 }
@@ -134,6 +142,10 @@ impl fmt::Display for Type {
             Type::Str => write!(f, "str"),
             Type::Void => write!(f, "void"),
             Type::Array(t) => write!(f, "[{}]", t),
+            Type::Named(n, args) if tuple_arity(n).is_some() => {
+                let a: Vec<String> = args.iter().map(|t| t.to_string()).collect();
+                write!(f, "({})", a.join(", "))
+            }
             Type::Named(n, args) if args.is_empty() => write!(f, "{}", user_name(n)),
             Type::Named(n, args) => {
                 let a: Vec<String> = args.iter().map(|t| t.to_string()).collect();
@@ -339,6 +351,8 @@ pub enum PatKind {
     Bool(bool),
     /// `Some(x)`, `Option::None`, `Some(Sayi(n))`: alt desenler iç içe olabilir.
     Variant { enum_name: Option<String>, name: String, subs: Vec<Pattern>, idx: usize },
+    /// `(a, _, Some(x))`
+    Tuple(Vec<Pattern>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

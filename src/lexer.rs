@@ -256,7 +256,15 @@ pub fn lex_from(src: &str, start: Span) -> Result<Vec<Token>, Error> {
             return Ok(toks);
         };
 
-        let tok = if c.is_ascii_digit() {
+        let tok = if c.is_ascii_digit() && matches!(toks.last(), Some(Token { tok: Tok::Dot, .. })) {
+            // tuple alanı: `t.0.1` (ondalık sayı olarak okunmaz)
+            let mut s = String::new();
+            while let Some(d) = lx.peek().filter(|d| d.is_ascii_digit()) {
+                s.push(d);
+                lx.bump();
+            }
+            Tok::Int(s.parse().map_err(|_| Error::new("geçersiz tuple alanı", span))?)
+        } else if c.is_ascii_digit() {
             lex_number(&mut lx, span)?
         } else if c.is_alphabetic() || c == '_' {
             let mut s = String::new();

@@ -376,6 +376,11 @@ impl<'a> Ctx<'a> {
                 let n = n.clone();
                 self.bind(&n);
             }
+            PatKind::Tuple(subs) => {
+                for s in subs {
+                    self.pattern(s);
+                }
+            }
             PatKind::Variant { enum_name, name, subs, .. } => {
                 match enum_name.clone() {
                     Some(e) if self.aliases.contains_key(&e) => {

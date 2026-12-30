@@ -364,6 +364,17 @@ impl Parser {
     }
 
     fn ty(&mut self) -> Result<Type, Error> {
+        if self.check(&Tok::LParen) {
+            // tuple tipi: (A, B)
+            let span = self.advance().span;
+            let ts = self.list(Tok::RParen, |p| p.ty())?;
+            return match ts.len() {
+                0 => Err(Error::new("boş tuple '()' tipi yok; değer döndürmeyen fonksiyonlarda dönüş tipini yazmayın", span)),
+                1 => Ok(ts.into_iter().next().unwrap()),
+                n if n > MAX_TUPLE => Err(Error::new(format!("tuple en fazla {} eleman alabilir", MAX_TUPLE), span)),
+                n => Ok(Type::Named(format!("__T{n}"), ts)),
+            };
+        }
         if self.eat(&Tok::Fn) {
             self.expect(Tok::LParen)?;
             let ps = self.list(Tok::RParen, |p| p.ty())?;
@@ -454,12 +465,98 @@ impl Parser {
         })
     }
 
+    /// `let (a, b) = ifade;` (ya da `var`): tuple açma. Geçici bir değişkene ve alanlarına çevrilir:
+    /// `let __tup = ifade; let a = __tup._0; let b = __tup._1;`
+    fn is_let_tuple(&self) -> bool {
+        matches!(self.peek(), Tok::Let | Tok::Var) && matches!(self.toks.get(self.pos + 1).map(|t| &t.tok), Some(Tok::LParen))
+    }
+
+    fn let_tuple(&mut self) -> Result<Vec<Stmt>, Error> {
+        let mutable = self.advance().tok == Tok::Var;
+        let pat = self.pattern()?;
+        let ty = if self.eat(&Tok::Colon) { Some(self.ty()?) } else { None };
+        self.expect(Tok::Eq)?;
+        let value = self.expr()?;
+        self.expect(Tok::Semi)?;
+        let span = pat.span;
+        let tmp = format!("__tup{}", TRAIT_ARG_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+        let mut out = vec![Stmt::Let { name: tmp.clone(), mutable: false, ty, value, span }];
+        out.extend(tuple_leaves(&pat, &tmp, mutable)?);
+        Ok(out)
+    }
+
+    fn for_stmt(&mut self) -> Result<Stmt, Error> {
+        self.expect(Tok::For)?;
+        // `for (i, x) in ...`: geçici değişken ve gövdenin başında açma
+        let (var, span, unpack) = if self.check(&Tok::LParen) {
+            let pat = self.pattern()?;
+            let tmp = format!("__tup{}", TRAIT_ARG_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+            let lets = tuple_leaves(&pat, &tmp, false)?;
+            (tmp, pat.span, lets)
+        } else {
+            let (v, s) = self.ident("döngü değişkeni")?;
+            (v, s, vec![])
+        };
+        self.expect(Tok::In)?;
+        let first = self.cond()?;
+        let with_unpack = |mut body: Vec<Stmt>| {
+            let mut b = unpack.clone();
+            b.append(&mut body);
+            b
+        };
+        if self.eat(&Tok::DotDot) {
+            let end = self.cond()?;
+            let body = with_unpack(self.block()?);
+            Ok(Stmt::ForRange { var, start: first, end, body, span })
+        } else {
+            let body = with_unpack(self.block()?);
+            Ok(Stmt::ForEach { var, iter: first, body, span })
+        }
+    }
+
+}
+
+/// Tuple desenini, `tmp` değişkeninin alanlarına bağlanan `let` deyimlerine çevirir.
+fn tuple_leaves(pat: &Pattern, tmp: &str, mutable: bool) -> Result<Vec<Stmt>, Error> {
+    let span = pat.span;
+    let mut out = vec![];
+    {
+        fn leaves(p: &Pattern, base: Expr, mutable: bool, out: &mut Vec<Stmt>) -> Result<(), Error> {
+            match &p.kind {
+                PatKind::Ident(n) | PatKind::Bind(n) => {
+                    out.push(Stmt::Let { name: n.clone(), mutable, ty: None, value: base, span: p.span });
+                    Ok(())
+                }
+                PatKind::Wildcard => Ok(()),
+                PatKind::Tuple(subs) => {
+                    for (i, s) in subs.iter().enumerate() {
+                        let f = Expr::new(ExprKind::Field(Box::new(base.clone()), format!("_{i}")), s.span);
+                        leaves(s, f, mutable, out)?;
+                    }
+                    Ok(())
+                }
+                _ => Err(Error::new("tuple açarken yalnızca adlar, '_' ve iç içe tuple'lar yazılabilir; diğer desenler için 'match' ya da 'let ... else' kullanın", p.span)),
+            }
+        }
+        if !matches!(pat.kind, PatKind::Tuple(_)) {
+            return Err(Error::new("burada bir tuple deseni bekleniyordu: (a, b)", span));
+        }
+        leaves(pat, Expr::new(ExprKind::Var(tmp.to_string()), span), mutable, &mut out)?;
+    }
+    Ok(out)
+}
+
+impl Parser {
     /// `}` görülene kadar deyimler (`}` tüketilmez).
     fn stmts_until_brace(&mut self) -> Result<Vec<Stmt>, Error> {
         let mut stmts = vec![];
         while !self.check(&Tok::RBrace) {
             if self.check(&Tok::Eof) {
                 return self.err("'}'");
+            }
+            if self.is_let_tuple() {
+                stmts.extend(self.let_tuple()?);
+                continue;
             }
             if self.is_let_else() {
                 stmts.push(self.let_else(false)?);
@@ -490,6 +587,10 @@ impl Parser {
             if self.is_let_else() {
                 stmts.push(self.let_else(true)?);
                 return Ok(stmts);
+            }
+            if self.is_let_tuple() {
+                stmts.extend(self.let_tuple()?);
+                continue;
             }
             match self.peek() {
                 Tok::Let | Tok::Var | Tok::While | Tok::Loop | Tok::For => stmts.push(self.stmt()?),
@@ -747,21 +848,6 @@ impl Parser {
         Ok(Stmt::If { cond, then, els })
     }
 
-    fn for_stmt(&mut self) -> Result<Stmt, Error> {
-        self.expect(Tok::For)?;
-        let (var, span) = self.ident("döngü değişkeni")?;
-        self.expect(Tok::In)?;
-        let first = self.cond()?;
-        if self.eat(&Tok::DotDot) {
-            let end = self.cond()?;
-            let body = self.block()?;
-            Ok(Stmt::ForRange { var, start: first, end, body, span })
-        } else {
-            let body = self.block()?;
-            Ok(Stmt::ForEach { var, iter: first, body, span })
-        }
-    }
-
     fn match_stmt(&mut self) -> Result<Stmt, Error> {
         let span = self.expect(Tok::Match)?;
         let scrutinee = self.cond()?;
@@ -789,6 +875,16 @@ impl Parser {
     fn pattern(&mut self) -> Result<Pattern, Error> {
         let span = self.span();
         let kind = match self.peek().clone() {
+            Tok::LParen => {
+                self.advance();
+                let subs = self.list(Tok::RParen, |p| p.pattern())?;
+                match subs.len() {
+                    0 => return Err(Error::new("boş tuple deseni '()' yok", span)),
+                    1 => return Ok(subs.into_iter().next().unwrap()),
+                    n if n > MAX_TUPLE => return Err(Error::new(format!("tuple en fazla {} eleman alabilir", MAX_TUPLE), span)),
+                    _ => PatKind::Tuple(subs),
+                }
+            }
             Tok::Int(n) => {
                 self.advance();
                 PatKind::Int(n)
@@ -931,6 +1027,12 @@ impl Parser {
         let mut e = self.primary()?;
         loop {
             if self.eat(&Tok::Dot) {
+                if let Tok::Int(k) = self.peek().clone() {
+                    // tuple alanı: t.0
+                    let span = self.advance().span;
+                    e = Expr::new(ExprKind::Field(Box::new(e), format!("_{k}")), span);
+                    continue;
+                }
                 let (name, span) = self.ident("alan ya da metot adı")?;
                 if self.check(&Tok::LParen) {
                     let args = self.call_args()?;
@@ -1036,8 +1138,20 @@ impl Parser {
             Tok::LParen => {
                 self.advance();
                 let e = self.with_struct(true, |p| p.expr())?;
-                self.expect(Tok::RParen)?;
-                return Ok(e);
+                if !self.eat(&Tok::Comma) {
+                    self.expect(Tok::RParen)?;
+                    return Ok(e);
+                }
+                // tuple: (a, b, ...)
+                let mut items = vec![e];
+                let rest = self.with_struct(true, |p| p.list(Tok::RParen, |p| p.expr()))?;
+                items.extend(rest);
+                if items.len() > MAX_TUPLE {
+                    return Err(Error::new(format!("tuple en fazla {} eleman alabilir", MAX_TUPLE), span));
+                }
+                let n = items.len();
+                let fields = items.into_iter().enumerate().map(|(i, x)| (format!("_{i}"), x, span)).collect();
+                ExprKind::StructLit(format!("__T{n}"), fields)
             }
             Tok::LBracket => {
                 self.advance();

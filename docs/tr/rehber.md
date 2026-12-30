@@ -675,6 +675,38 @@ fn main() {
 - `inout self` parametresi değeri yerinde değiştirir. Bu tür metotlar yalnızca `var` ile tanımlanmış değişkenler üzerinde çağrılabilir. Burada `&` yazmanız gerekmez; metot çağrısı bunu kendisi yapar.
 - `self` almayan fonksiyonlar `Tip::fonksiyon(...)` biçiminde çağrılır.
 
+### Tuple'lar
+
+Ad vermeye değmeyecek küçük değer grupları için tuple kullanılır. Tipi `(int, str)` gibi yazılır; elemanlara `.0`, `.1`, ... ile ulaşılır:
+
+```alang
+fn bol(a: int, b: int) -> (int, int) {
+    return (a / b, a % b);
+}
+
+fn main() {
+    let t = (1, "bir", true);
+    print(t);                      // (1, "bir", true)
+    print(t.1);                    // bir
+    let (q, r) = bol(17, 5);       // açma
+    print("{q} kalan {r}");        // 3 kalan 2
+    match bol(9, 3) {
+        (n, 0) => print("tam: {n}"),
+        (n, k) => print("{n} kalan {k}"),
+    }
+    for (i, x) in ["a", "b"].enumerate() {
+        print("{i}={x}");          // 0=a, 1=b
+    }
+    var ciftler = [(2, "b"), (1, "z"), (1, "a")];
+    ciftler.sort();                // elemanlara göre sırayla karşılaştırılır
+    print(ciftler);                // [(1, "a"), (1, "z"), (2, "b")]
+}
+```
+
+- Tuple'lar 2 ile 8 eleman arasıdır ve diğer değerler gibi kopyalanır, karşılaştırılır (`==`, `<`), hash'lenir; `Map` anahtarı olabilir.
+- `let (a, b) = ...;`, `var (a, b) = ...;` ve `for (a, b) in ...` açar; iç içe tuple'lar ve `_` yazılabilir. `match`, `if let` ve `let ... else` içinde tuple desenleri (`(n, 0)`) kullanılabilir.
+- Dizilerin `enumerate()` ve `zip(diger)` metotları, `Map`'in `items()` metodu tuple dizisi döndürür.
+
 ---
 
 ## 9. Enum'lar ve match
@@ -1583,6 +1615,8 @@ fn main() {
 | `find(f)` | `f`'yi sağlayan ilk eleman (`Option<T>`) |
 | `position(f)` | `f`'yi sağlayan ilk elemanın indeksi (`Option<int>`) |
 | `sort_by(cmp)` | Kararlı sıralama; `cmp(a, b)` negatifse `a` önce gelir (`var` gerekir) |
+| `enumerate()` | `(indeks, eleman)` çiftleri (`[(int, T)]`) |
+| `zip(diger)` | İki dizinin elemanlarını eşleştirir (`[(T, U)]`); kısa olanın uzunluğunda biter |
 
 Bu metotların hepsi prelude'da alang ile yazılmıştır (`impl<T> [T] { ... }`). Siz de yerleşik tiplere kendi metotlarınızı ekleyebilirsiniz: `impl int { fn kare(self) -> int { return self * self; } }`.
 

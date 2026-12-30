@@ -2076,6 +2076,21 @@ impl Checker {
                 }
                 Ok(if full { Cov::Variant(i) } else { Cov::Partial })
             }
+            PatKind::Tuple(subs) => {
+                let Some(fs) = self.env.struct_fields(st).filter(|_| matches!(st, Type::Named(n, _) if tuple_arity(n).is_some())) else {
+                    return err(format!("'{}' tipi bir tuple değil; tuple deseni kullanılamaz", st), pspan);
+                };
+                if fs.len() != subs.len() {
+                    return err(format!("'{}' tuple'ı {} eleman taşır, desende {} verildi", st, fs.len(), subs.len()), pspan);
+                }
+                let mut full = true;
+                for (sp, (_, t)) in subs.iter_mut().zip(&fs) {
+                    if !matches!(self.check_pattern(sp, t, multi)?, Cov::All) {
+                        full = false;
+                    }
+                }
+                Ok(if full { Cov::All } else { Cov::Partial })
+            }
             PatKind::Ident(_) => unreachable!(),
         }
     }
@@ -2120,6 +2135,20 @@ impl Checker {
     }
 
     fn field_ty(&self, bt: &Type, field: &str, span: Span) -> R<Type> {
+        let tuple_field = field.strip_prefix('_').filter(|k| !k.is_empty() && k.chars().all(|c| c.is_ascii_digit()));
+        if let Some(k) = tuple_field {
+            match bt {
+                Type::Named(n, _) if tuple_arity(n).is_some() => {
+                    let fs = self.env.struct_fields(bt).unwrap_or_default();
+                    if let Some((_, t)) = fs.iter().find(|(f, _)| f == field) {
+                        return Ok(t.clone());
+                    }
+                    return err(format!("'{}' tuple'ında {}. eleman yok (elemanlar: 0..{})", bt, k, fs.len() - 1), span);
+                }
+                Type::Named(n, _) if self.env.structs.contains_key(n) => {}
+                _ => return err(format!("'{}' tipi bir tuple değil; '.{}' yalnızca tuple'larda kullanılır", bt, k), span),
+            }
+        }
         if let Some(fs) = self.env.struct_fields(bt) {
             if let Type::Named(sn, _) = bt {
                 self.visible_field(sn, field, span)?;

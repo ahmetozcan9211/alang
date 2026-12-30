@@ -142,6 +142,10 @@ fn load_module(
     if path == "<prelude>" {
         // prelude'un her tanımı her yerde görünür
         own.structs.iter_mut().for_each(|x| x.public = true);
+        // tuple alanları (t.0) her yerden kullanılır
+        for s in own.structs.iter_mut().filter(|s| ast::tuple_arity(&s.name).is_some()) {
+            s.fields.iter_mut().for_each(|f| f.public = true);
+        }
         own.enums.iter_mut().for_each(|x| x.public = true);
         own.fns.iter_mut().for_each(|x| x.public = true);
         own.consts.iter_mut().for_each(|x| x.public = true);
