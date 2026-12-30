@@ -1011,7 +1011,7 @@ impl<'a> Gen<'a> {
 
     fn const_val(&mut self, e: &Expr) -> String {
         match &e.kind {
-            ExprKind::Int(n) => format!("INT64_C({})", n),
+            ExprKind::Int(n) => int_lit(*n),
             ExprKind::Float(f) => fmt_float(*f),
             ExprKind::Bool(b) => b.to_string(),
             ExprKind::Str(s) => self.lit(s),
@@ -1650,7 +1650,8 @@ impl<'a> Gen<'a> {
 
     fn gen(&mut self, e: &Expr) -> Val {
         match &e.kind {
-            ExprKind::Int(n) => Val::Bor(format!("INT64_C({})", n)),
+            ExprKind::Int(n) => Val::Bor(int_lit(*n)),
+            ExprKind::UInt(n) => Val::Bor(format!("UINT64_C({})", n)),
             ExprKind::Float(f) => Val::Bor(fmt_float(*f)),
             ExprKind::Bool(b) => Val::Bor(b.to_string()),
             ExprKind::Str(s) => Val::Bor(self.lit(s)),
@@ -2454,5 +2455,14 @@ impl<'a> Gen<'a> {
             }
             AJoin => Val::Own(format!("al_{}_join({}, {})", am, a[0], a[1])),
         }
+    }
+}
+
+/// Tamsayı sabiti (`INT64_MIN` C'de sabit olarak yazılamaz).
+fn int_lit(n: i64) -> String {
+    if n == i64::MIN {
+        "INT64_MIN".into()
+    } else {
+        format!("INT64_C({})", n)
     }
 }

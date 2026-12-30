@@ -1,6 +1,6 @@
 // aynı adları taşıyan başka bir modül
 pub struct Nokta {
-    piksel: int,
+    pub piksel: int,
 }
 
 pub fn kare(a: float) -> float {

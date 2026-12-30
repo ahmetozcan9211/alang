@@ -7,7 +7,7 @@ struct Ic {
 }
 
 pub struct Sayac {
-    deger: int,
+    pub deger: int,
 }
 
 pub trait Adli {
@@ -54,4 +54,18 @@ pub fn adlar<T: Adli>(xs: [T]) -> [str] {
 
 fn etiket(s: str) -> str {
     return "<" + s + ">";
+}
+
+pub struct Hesap {
+    pub ad: str,
+    bakiye: int,
+}
+
+impl Hesap {
+    pub fn yeni(ad: str) -> Hesap {
+        return Hesap { ad: ad, bakiye: 100 };
+    }
+    pub fn bakiye(self) -> int {
+        return self.bakiye;
+    }
 }

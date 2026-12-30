@@ -298,10 +298,11 @@ impl Parser {
         let tparams = self.tparams()?;
         self.expect(Tok::LBrace)?;
         let fields = self.list(Tok::RBrace, |p| {
+            let public = p.eat(&Tok::Pub);
             let (fname, fspan) = p.ident("alan adı")?;
             p.expect(Tok::Colon)?;
             let ty = p.ty()?;
-            Ok(Field { name: fname, ty, span: fspan })
+            Ok(Field { name: fname, ty, span: fspan, public })
         })?;
         Ok(StructDef { name, tparams, fields, span, public: false })
     }
@@ -960,6 +961,10 @@ impl Parser {
             Tok::Int(n) => {
                 self.advance();
                 ExprKind::Int(n)
+            }
+            Tok::UInt(n) => {
+                self.advance();
+                ExprKind::UInt(n)
             }
             Tok::Float(f) => {
                 self.advance();

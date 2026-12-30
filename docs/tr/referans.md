@@ -57,7 +57,7 @@ Tüm tipler **değer semantiğine** sahiptir: atama, parametre geçirme ve değe
 ```text
 import "yol/dosya.al";   import "std/net";   import "paket";   import "paket/dosya.al";   import "yol" as ad;
 [pub] const AD: tip = sabit_değer;     (fn, struct, enum, trait ve impl metotlarının başına da pub yazılabilir)
-struct Ad<T, ...> { alan: tip, ... }
+struct Ad<T, ...> { [pub] alan: tip, ... }
 enum Ad<T, ...> { Varyant, Varyant(tip, ...), ... }
 impl<T, ...> Ad<T, ...> { fn ... }
 trait Ad<T, ...>: ÜstTrait + ... { fn metot(self, ...) -> tip; fn varsayilan(self) { ... } ... }
@@ -68,7 +68,7 @@ extern include "dosya.c";   extern object "dosya.c" "bayraklar";   extern lib "a
 ```
 
 - **import:** `.al` ile biten yol, içeren dosyanın klasörüne göredir. `std/ad` bir standart kütüphane modülünü yükler (bölüm 11). Yalın bir ad projenin bir bağımlılığının `lib.al` dosyasını, `paket/dosya.al` ise paketin başka bir dosyasını yükler (bölüm 13). Her dosya bir kez yüklenir. `as` olmadan içe aktarılan dosyaların adları ortak bir alanı paylaşır. `import "..." as ad;` ise modülü kendi ad alanında tutar: adlarına `ad::f()`, `ad::Tip`, `ad::Tip::metot()`, `ad::Varyant`, `ad::Enum::Varyant`, `ad::Trait`, `ad::SABIT` ile (tiplerde, ifadelerde ve desenlerde) ulaşılır ve öneksiz görünmezler. Modül adı küçük harfle başlar ve bir dosyada bir kez kullanılabilir. Yazdırılan değerlerde modül öneki gösterilmez.
-- **pub:** `fn`, `struct`, `enum`, `trait`, `const` ve inherent `impl` metotları varsayılan olarak özeldir; yalnızca tanımlandıkları dosyada kullanılabilirler. Başına `pub` yazılanlar her dosyadan kullanılabilir. `pub` enum'ların varyantları ve `pub` struct'ların alanları da görünürdür. `impl Trait for Tip` metotlarına ve `impl` bloklarının kendisine `pub` yazılmaz; trait metotları trait kadar görünürdür. Prelude'un tanımları her yerde görünür. `extern fn` bildirimleri her yerden çağrılabilir.
+- **pub:** `fn`, `struct`, `enum`, `trait`, `const` ve inherent `impl` metotları varsayılan olarak özeldir; yalnızca tanımlandıkları dosyada kullanılabilirler. Başına `pub` yazılanlar her dosyadan kullanılabilir. `pub` enum'ların varyantları da görünürdür; struct alanları ayrıca `pub` ister (`pub struct A { pub x: int, y: int }`). Özel alanlar başka dosyada okunamaz, atanamaz ve struct orada değişmez biçimiyle (`A { ... }`) kurulamaz. Prelude tiplerinin (`Map`, `Set`, `Task`, `Chan`) alanları iç alanlardır. `impl Trait for Tip` metotlarına ve `impl` bloklarının kendisine `pub` yazılmaz; trait metotları trait kadar görünürdür. Prelude'un tanımları her yerde görünür. `extern fn` bildirimleri her yerden çağrılabilir.
 - **extern:** bir C fonksiyonunu ve geldiği C kodunu bildirir (bölüm 14).
 - **const:** tip bir tamsayı tipi, `float`, `bool` ya da `str` olmalıdır. Değer doğrudan yazılmış bir sabit olmalıdır (eksi işaretine izin verilir).
 - **struct:** alanlar virgülle ayrılır; sondaki virgül isteğe bağlıdır. Bir struct kendini doğrudan ya da dolaylı olarak değer olarak içeremez (sonsuz boyut); bunun yerine `[T]` kullanılır.
@@ -463,7 +463,7 @@ Yollar, bulundukları dosyaya göredir; `"std/handles.c"` standart tutamaç tabl
 - Generic trait argümanları somut tipler olmalıdır: `fn f<U, T: Donustur<U>>` ve `impl<T> Donustur<T> for Kutu<T>` yazılamaz.
 - Bir trait (ya da generic bir trait'in bir örneği), aynı tip başı için yalnızca bir kez uygulanabilir (`impl Show for Kutu<int>` ve `impl Show for Kutu<str>` birlikte yazılamaz).
 - Generic fonksiyonlar yalnızca tip parametreleri beklenen tipten çıkarılabiliyorsa değer olarak kullanılabilir (`xs.map(id)` gibi çağrılarda dönüş tipi bilinmediği için tip notu gerekir).
-- Tek ondalıklı tip vardır (`float`, 64 bit). `i64` aralığını aşan `u64` değerleri sabit olarak yazılamaz (`!0`, `u64(x) << 63` gibi ifadelerle kurulur).
+- Tek ondalıklı tip vardır (`float`, 64 bit).
 - Metinler bayt tabanlı indekslenir (karakterler için `chars()`); harf dönüşümü dile özgü değildir (Türkçe `i`/`İ` Unicode varsayılanını izler).
 - Görevler arasında paylaşılan değişebilir durum yoktur; iletişim kanallar, `spawn` yakalamaları ve `join` sonuçları üzerindendir. Yorumlayıcıda (ve playground'da) görevler tek thread'de sırayla çalışır.
 - `as` olmadan içe aktarılan modüller ortak ad alanını paylaşır; adları gizlemenin (`pub`/özel) ayrı bir yolu yoktur, `as` ile içe aktarılan modülün bütün üst düzey adlarına önekle ulaşılabilir.

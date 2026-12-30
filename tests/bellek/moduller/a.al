@@ -1,5 +1,5 @@
 import "b.al" as b;
-pub struct A { n: int }
+pub struct A { pub n: int }
 pub fn yap(n: int) -> A {
     if n > 0 {
         return b::sar(n - 1).a;

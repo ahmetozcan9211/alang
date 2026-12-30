@@ -740,6 +740,7 @@ impl<'a, H: Host> Interp<'a, H> {
     fn eval_rest(&mut self, env: &mut Env<'a>, e: &'a Expr) -> R<'a, V<'a>> {
         Ok(match &e.kind {
             ExprKind::Int(n) => V::Int(*n),
+            ExprKind::UInt(n) => V::Int(*n as i64),
             ExprKind::Float(f) => V::Float(*f),
             ExprKind::Bool(b) => V::Bool(*b),
             ExprKind::Str(t) => s(t.as_bytes()),

@@ -268,6 +268,8 @@ struct Checker {
     vt_index: HashMap<(String, Type), usize>,
     /// `pub` olmayan tanımlar → tanımlandıkları dosya
     private: HashMap<String, usize>,
+    /// `pub` olmayan alanlar: (struct, alan) → struct'ın dosyası
+    private_fields: HashMap<(String, String), usize>,
     /// Trait'in varsayılan gövdesinden kopyalanan metotlar (gövdeleri trait'in dosyasından gelir;
     /// `Self` başka dosyanın özel tipi olabilir, bu yüzden görünürlük denetlenmez)
     defaults: HashSet<String>,
@@ -349,6 +351,7 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
         vtables: vec![],
         vt_index: HashMap::new(),
         private: HashMap::new(),
+        private_fields: HashMap::new(),
         defaults: HashSet::new(),
         vis_off: false,
         trait_of: HashMap::new(),
@@ -364,6 +367,11 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
         let f = fns.iter().map(|x| (&x.name, x.public, x.span));
         let k = consts.iter().map(|x| (&x.name, x.public, x.span));
         let t = traits.iter().map(|x| (&x.name, x.public, x.span));
+        for st in &structs {
+            for fd in st.fields.iter().filter(|fd| !fd.public) {
+                c.private_fields.insert((st.name.clone(), fd.name.clone()), st.span.file);
+            }
+        }
         for (n, public, span) in s.chain(e).chain(f).chain(k).chain(t) {
             if !public {
                 c.private.insert(base_name(n), span.file);
@@ -648,7 +656,13 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
 
     // 3. sabitler
     let mut kept_consts = vec![];
-    for k in consts {
+    for mut k in consts {
+        if let (ExprKind::UInt(n), Type::IntN(IntW::U64)) = (&k.value.kind, &k.ty) {
+            k.value.kind = ExprKind::Int(*n as i64);
+            c.consts.insert(k.name.clone(), k.ty.clone());
+            kept_consts.push(k);
+            continue;
+        }
         if c.consts.contains_key(&k.name) {
             c.errors.push(Error::new(format!("'{}' sabiti zaten tanımlı", k.name), k.span));
             continue;
@@ -1125,6 +1139,25 @@ impl Checker {
         }
     }
 
+    /// `pub` olmayan bir alan, struct'ın tanımlandığı dosyanın dışında kullanılamaz.
+    fn visible_field(&self, st: &str, field: &str, span: Span) -> R<()> {
+        let st = base_name(st);
+        match self.private_fields.get(&(st.clone(), field.to_string())) {
+            // prelude (dosya 0) tiplerinin iç alanları
+            Some(&0) if span.file != 0 && span != Span::default() => {
+                err(format!("'{}' tipinin '{}' alanı iç bir alandır; tipin metotlarını kullanın", st, field), span)
+            }
+            Some(&file) if file != span.file && span != Span::default() && !self.vis_off => err(
+                format!(
+                    "'{}' tipinin '{}' alanı özel; yalnızca tanımlandığı dosyada kullanılabilir (dışarıya açmak için alanın başına 'pub' yazın)",
+                    st, field
+                ),
+                span,
+            ),
+            _ => Ok(()),
+        }
+    }
+
     /// Denetlenmiş bir ifadenin başvurduğu tanımın görünürlüğü.
     fn visible_expr(&self, e: &Expr) -> R<()> {
         match &e.kind {
@@ -1141,7 +1174,13 @@ impl Checker {
                 Type::Named(en, _) => self.visible(en, "enum", e.span),
                 _ => Ok(()),
             },
-            ExprKind::StructLit(name, _) => self.visible(name, "struct", e.span),
+            ExprKind::StructLit(name, fields) => {
+                self.visible(name, "struct", e.span)?;
+                for (f, _, fspan) in fields {
+                    self.visible_field(name, f, *fspan)?;
+                }
+                Ok(())
+            }
             _ => Ok(()),
         }
     }
@@ -2082,6 +2121,9 @@ impl Checker {
 
     fn field_ty(&self, bt: &Type, field: &str, span: Span) -> R<Type> {
         if let Some(fs) = self.env.struct_fields(bt) {
+            if let Type::Named(sn, _) = bt {
+                self.visible_field(sn, field, span)?;
+            }
             return fs
                 .into_iter()
                 .find(|(n, _)| n == field)
@@ -2334,6 +2376,14 @@ impl Checker {
                 }
                 _ => Type::Int,
             },
+            ExprKind::UInt(n) => {
+                let n = *n;
+                if expected != Some(&Type::IntN(IntW::U64)) {
+                    return err(format!("{} sayısı int'e sığmıyor (int 64 bit işaretlidir); u64 tipinde kullanın: let x: u64 = {};", n, n), span);
+                }
+                e.kind = ExprKind::Int(n as i64);
+                Type::IntN(IntW::U64)
+            }
             ExprKind::Float(_) => Type::Float,
             ExprKind::Bool(_) => Type::Bool,
             ExprKind::Str(_) => Type::Str,
@@ -2387,7 +2437,7 @@ impl Checker {
                 let op = *op;
                 use BinOp::*;
                 let int_lit = |x: &Expr| {
-                    matches!(x.kind, ExprKind::Int(_)) || matches!(&x.kind, ExprKind::Unary(UnOp::Neg, y) if matches!(y.kind, ExprKind::Int(_)))
+                    matches!(x.kind, ExprKind::Int(_) | ExprKind::UInt(_)) || matches!(&x.kind, ExprKind::Unary(UnOp::Neg, y) if matches!(y.kind, ExprKind::Int(_)))
                 };
                 let arith = matches!(op, Add | Sub | Mul | Div | Mod | BitAnd | BitOr | BitXor | Shl | Shr);
                 let lexp = if arith { expected.filter(|t| matches!(t, Type::IntN(_))).cloned() } else { None };

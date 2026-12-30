@@ -1,5 +1,5 @@
 pub struct Yigin<T> {
-    xs: [T],
+    pub xs: [T],
 }
 
 impl<T> Yigin<T> {

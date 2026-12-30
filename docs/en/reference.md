@@ -57,7 +57,7 @@ All types have **value semantics**: assignment, parameter passing and returning 
 ```text
 import "path/file.al";   import "std/net";   import "package";   import "package/file.al";   import "path" as name;
 [pub] const NAME: type = literal;     (pub can also go before fn, struct, enum, trait and impl methods)
-struct Name<T, ...> { field: type, ... }
+struct Name<T, ...> { [pub] field: type, ... }
 enum Name<T, ...> { Variant, Variant(type, ...), ... }
 impl<T, ...> Name<T, ...> { fn ... }
 trait Name<T, ...>: SuperTrait + ... { fn method(self, ...) -> type; fn default_method(self) { ... } ... }
@@ -68,7 +68,7 @@ extern include "file.c";   extern object "file.c" "flags";   extern lib "name";
 ```
 
 - **import:** a path ending in `.al` is relative to the importing file's folder. `std/name` loads a standard library module (section 11). A bare name loads the `lib.al` of a project dependency, and `package/file.al` another file of it (section 13). Each file is loaded once. The names of files imported without `as` share one namespace. `import "..." as name;` keeps the module in its own namespace: its names are reached as `name::f()`, `name::Type`, `name::Type::method()`, `name::Variant`, `name::Enum::Variant`, `name::Trait` and `name::CONST` (in types, expressions and patterns) and aren't visible without the prefix. A module name starts with a lowercase letter and can be used once per file. Printed values don't show the module prefix.
-- **pub:** `fn`, `struct`, `enum`, `trait`, `const` and inherent `impl` methods are private by default: they can only be used in the file that defines them. Those marked `pub` can be used from every file. The variants of a `pub` enum and the fields of a `pub` struct are visible too. `pub` isn't written on `impl Trait for Type` methods or on `impl` blocks themselves; trait methods are as visible as their trait. The prelude's definitions are visible everywhere. `extern fn` declarations can be called from anywhere.
+- **pub:** `fn`, `struct`, `enum`, `trait`, `const` and inherent `impl` methods are private by default: they can only be used in the file that defines them. Those marked `pub` can be used from every file. The variants of a `pub` enum are visible too; struct fields need their own `pub` (`pub struct A { pub x: int, y: int }`). Private fields can't be read or assigned in another file, and the struct can't be built there with a literal (`A { ... }`). The fields of prelude types (`Map`, `Set`, `Task`, `Chan`) are internal. `pub` isn't written on `impl Trait for Type` methods or on `impl` blocks themselves; trait methods are as visible as their trait. The prelude's definitions are visible everywhere. `extern fn` declarations can be called from anywhere.
 - **extern:** declares a C function and the C code it comes from (section 14).
 - **const:** the type must be an integer type, `float`, `bool` or `str`. The value must be a literal (a leading minus sign is allowed).
 - **struct:** fields are comma-separated; a trailing comma is optional. A struct may not contain itself by value, directly or indirectly (infinite size); use `[T]` instead.
@@ -463,7 +463,7 @@ Paths are relative to the file that contains them; `"std/handles.c"` is the stan
 - Generic trait arguments must be concrete types: you can't write `fn f<U, T: Convert<U>>` or `impl<T> Convert<T> for Box<T>`.
 - A trait (or one instance of a generic trait) can be implemented only once per type head (`impl Show for Box<int>` and `impl Show for Box<str>` can't both exist).
 - A generic function can be used as a value only when its type parameters can be inferred from the expected type (calls like `xs.map(id)` need an annotation, because the result type is unknown).
-- There is one floating-point type (`float`, 64-bit). `u64` values above the `i64` range can't be written as literals (build them with expressions like `!0` or `u64(x) << 63`).
+- There is one floating-point type (`float`, 64-bit).
 - Strings are indexed by byte (`chars()` gives characters); case conversion is not language-specific (Turkish `i`/`İ` follow the Unicode default).
 - Tasks have no shared mutable state; they communicate through channels, `spawn` captures and `join` results. In the interpreter (and the playground) tasks run one after another on a single thread.
 - Modules imported without `as` share one namespace. There is no separate way to hide names (`pub`/private): every top-level name of a module imported with `as` can be reached with the prefix.

@@ -15,9 +15,9 @@ extern fn al_sys_sleep_ms(ms: int);
 
 pub struct ProcessOutput {
     // çıkış kodu (sinyalle sonlandıysa 128 + sinyal)
-    code: int,
-    stdout: str,
-    stderr: str,
+    pub code: int,
+    pub stdout: str,
+    pub stderr: str,
 }
 
 impl ProcessOutput {

@@ -21,4 +21,11 @@ fn main() {
     print(g::SINIR);
     print(g::adlar([Kedi { isim: "tekir" }, Kedi { isim: "pamuk" }]));
     print(yardim(2));
+    hesap();
+}
+
+fn hesap() {
+    let h = g::Hesap::yeni("ada");
+    print(h.ad);
+    print(h.bakiye());
 }

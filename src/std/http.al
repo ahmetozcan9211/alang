@@ -14,11 +14,11 @@ import "std/process";
 // ---- yardımcılar ----
 
 pub struct Url {
-    scheme: str,
-    host: str,
-    port: int,
+    pub scheme: str,
+    pub host: str,
+    pub port: int,
     // sorgu dahil: "/ara?q=1"
-    path: str,
+    pub path: str,
 }
 
 pub fn parse_url(url: str) -> Result<Url, str> {
@@ -232,11 +232,11 @@ fn __dechunk(body: str) -> Result<str, str> {
 // ---- istemci ----
 
 pub struct HttpResponse {
-    status: int,
-    reason: str,
+    pub status: int,
+    pub reason: str,
     // anahtarlar küçük harflidir: "content-type"
-    headers: Map<str, str>,
-    body: str,
+    pub headers: Map<str, str>,
+    pub body: str,
 }
 
 impl HttpResponse {
@@ -436,16 +436,16 @@ pub fn http_post(url: str, content_type: str, body: str) -> Result<HttpResponse,
 // ---- sunucu ----
 
 pub struct HttpRequest {
-    method: str,
+    pub method: str,
     // sorgu hariç: "/ara"
-    path: str,
+    pub path: str,
     // "q=alang&s=2"
-    query: str,
+    pub query: str,
     // anahtarlar küçük harflidir
-    headers: Map<str, str>,
-    body: str,
+    pub headers: Map<str, str>,
+    pub body: str,
     // istemcinin adresi
-    peer: str,
+    pub peer: str,
 }
 
 impl HttpRequest {

@@ -1,7 +1,7 @@
 import "yigin.al" as yg;
 
 pub struct Urun {
-    ad: str,
+    pub ad: str,
 }
 
 impl Show for Urun {

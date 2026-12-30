@@ -1,8 +1,8 @@
 pub const PI: float = 3.0;
 
 pub struct Nokta {
-    x: float,
-    y: float,
+    pub x: float,
+    pub y: float,
 }
 
 pub enum Sekil {

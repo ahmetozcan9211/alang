@@ -5,6 +5,8 @@ use crate::error::{Error, Span};
 #[derive(Debug, Clone, PartialEq)]
 pub enum Tok {
     Int(i64),
+    /// i64'e sığmayan, u64'e sığan tamsayı sabiti
+    UInt(u64),
     Float(f64),
     Str(String),
     Ident(String),
@@ -82,6 +84,7 @@ impl Tok {
     pub fn describe(&self) -> String {
         let s = match self {
             Tok::Int(n) => return n.to_string(),
+            Tok::UInt(n) => return n.to_string(),
             Tok::Float(f) => return format!("{:?}", f),
             Tok::Str(s) => return format!("\"{}\"", s),
             Tok::Ident(s) => return s.clone(),
@@ -400,8 +403,11 @@ fn lex_number(lx: &mut Lexer, span: Span) -> Result<Tok, Error> {
             if let Some(bad) = s.chars().find(|c| !c.is_digit(radix)) {
                 return Err(Error::new(format!("'{}' {} tabanında geçerli bir rakam değil", bad, radix), span));
             }
-            let n = i64::from_str_radix(&s, radix).map_err(|_| Error::new(format!("'0{}{}' sayısı çok büyük (int 64 bittir)", p, s), span))?;
-            return Ok(Tok::Int(n));
+            if let Ok(n) = i64::from_str_radix(&s, radix) {
+                return Ok(Tok::Int(n));
+            }
+            let n = u64::from_str_radix(&s, radix).map_err(|_| Error::new(format!("'0{}{}' sayısı çok büyük (en büyük tamsayı tipi 64 bittir)", p, s), span))?;
+            return Ok(Tok::UInt(n));
         }
     }
     let mut s = String::new();
@@ -447,10 +453,13 @@ fn lex_number(lx: &mut Lexer, span: Span) -> Result<Tok, Error> {
         let f: f64 = s.parse().map_err(|_| Error::new(format!("geçersiz ondalıklı sayı '{}'", s), span))?;
         Ok(Tok::Float(f))
     } else {
-        let n: i64 = s
+        if let Ok(n) = s.parse::<i64>() {
+            return Ok(Tok::Int(n));
+        }
+        let n: u64 = s
             .parse()
-            .map_err(|_| Error::new(format!("'{}' sayısı çok büyük (int 64 bittir)", s), span))?;
-        Ok(Tok::Int(n))
+            .map_err(|_| Error::new(format!("'{}' sayısı çok büyük (en büyük tamsayı tipi 64 bittir)", s), span))?;
+        Ok(Tok::UInt(n))
     }
 }
 

@@ -169,9 +169,9 @@ impl TcpListener {
 // ---- UDP ----
 
 pub struct UdpPacket {
-    data: str,
+    pub data: str,
     // gönderen ("adres:port")
-    from: str,
+    pub from: str,
 }
 
 pub struct UdpSocket {

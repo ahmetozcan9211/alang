@@ -6,7 +6,7 @@ pub trait Kaynak<T> {
 }
 
 pub struct Kutu<T> {
-    v: T,
+    pub v: T,
 }
 
 impl<T> Kaynak<T> for Kutu<T> {

@@ -272,7 +272,7 @@ fn main() {
 
 - Farklı tamsayı tipleri karışmaz: `u8 + int` hatadır. Dönüşümü siz yaparsınız: `u8(x)`, `i32(x)`, ... ve `to_int(x)`. Dönüşüm değer sığmıyorsa panik verir.
 - Taşma (`255 + 1` bir `u8` için) ve işaretsiz tiplerde sıfırın altına inmek panik verir. İşaretsiz tiplere `-` uygulanamaz.
-- Sabitler beklenen tipe uyar: `let b: u8 = 200;`, `x + 1` (x bir `u8` ise 1 de `u8`'dir). Sığmayan sabit derleme hatasıdır.
+- Sabitler beklenen tipe uyar: `let b: u8 = 200;`, `x + 1` (x bir `u8` ise 1 de `u8`'dir). Sığmayan sabit derleme hatasıdır. `i64` aralığını aşan sayılar yalnızca `u64` beklenen yerde yazılabilir: `let m: u64 = 18446744073709551615;`.
 - Hepsi `Ord` uygular; `min`, `max`, `sort()`, `Map` anahtarı ve C fonksiyonlarıyla (`extern fn`) kullanılabilir.
 
 ## 4. Metinler
@@ -1660,7 +1660,7 @@ Programınızı birden fazla dosyaya bölebilirsiniz. `import`, belirtilen dosya
 // geometri.al
 pub const PI: float = 3.141592653589793;
 
-pub struct Daire { r: float }
+pub struct Daire { pub r: float }
 
 impl Daire {
     pub fn alan(self) -> float { return PI * self.r * self.r; }
@@ -1736,7 +1736,7 @@ fn main() {
 ```
 
 - `pub` şunlara yazılabilir: `fn`, `struct`, `enum`, `trait`, `const` ve `impl` bloklarındaki metotlar (`pub fn`).
-- Bir `pub` enum'un varyantları ve bir `pub` struct'ın alanları da görünürdür.
+- Bir `pub` enum'un varyantları da görünürdür. Struct alanları ise ayrıca `pub` ister: `pub struct Hesap { pub ad: str, bakiye: int }`. Özel bir alan başka dosyadan okunamaz, değiştirilemez ve struct o dosyada `Hesap { ... }` biçiminde kurulamaz; değer, modülün `pub` bir fonksiyonuyla (`Hesap::yeni(...)`) oluşturulur. Böylece modül, tipinin iç kurallarını koruyabilir.
 - `impl Trait for Tip` bloklarındaki metotlara `pub` yazılmaz: trait'in kendisi kadar görünürler. Özel bir trait'in metotları başka dosyadan çağrılamaz.
 - Kural `as` ile ya da onsuz içe aktarılan dosyaların hepsinde geçerlidir. Tek dosyalık programlarda `pub` gerekmez.
 - Modülün `pub` bir generic fonksiyonu, içinde özel yardımcılarını kullanabilir; çağıran dosyanın kendi özel tipleriyle de çalışır.

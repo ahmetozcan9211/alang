@@ -274,7 +274,7 @@ fn main() {
 
 - Different integer types don't mix: `u8 + int` is an error. You convert explicitly: `u8(x)`, `i32(x)`, ... and `to_int(x)`. A conversion panics if the value doesn't fit.
 - Overflow (`255 + 1` for a `u8`) and going below zero in an unsigned type panic. `-` can't be applied to unsigned types.
-- Literals adapt to the expected type: `let b: u8 = 200;`, `x + 1` (if x is a `u8`, so is 1). A literal that doesn't fit is a compile error.
+- Literals adapt to the expected type: `let b: u8 = 200;`, `x + 1` (if x is a `u8`, so is 1). A literal that doesn't fit is a compile error. Numbers above the `i64` range can only be written where a `u64` is expected: `let m: u64 = 18446744073709551615;`.
 - They all implement `Ord`, and work with `min`, `max`, `sort()`, as `Map` keys and with C functions (`extern fn`).
 
 ## 4. Strings
@@ -1666,7 +1666,7 @@ You can split a program across several files. `import` makes the definitions mar
 // geometry.al
 pub const PI: float = 3.141592653589793;
 
-pub struct Circle { r: float }
+pub struct Circle { pub r: float }
 
 impl Circle {
     pub fn area(self) -> float { return PI * self.r * self.r; }
@@ -1742,7 +1742,7 @@ fn main() {
 ```
 
 - `pub` can be written on `fn`, `struct`, `enum`, `trait`, `const` and on methods in `impl` blocks (`pub fn`).
-- The variants of a `pub` enum and the fields of a `pub` struct are visible too.
+- The variants of a `pub` enum are visible too. Struct fields need their own `pub`: `pub struct Account { pub name: str, balance: int }`. A private field can't be read or changed from another file, and the struct can't be built there with `Account { ... }`; values are created through a `pub` function of the module (`Account::new(...)`). This lets a module protect its type's invariants.
 - Methods in `impl Trait for Type` blocks don't take `pub`: they are as visible as the trait. Methods of a private trait can't be called from another file.
 - The rule applies to every imported file, with or without `as`. Single-file programs don't need `pub`.
 - A module's `pub` generic function may use its private helpers inside, and it works with the calling file's own private types.

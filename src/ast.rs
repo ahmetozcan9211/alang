@@ -247,6 +247,8 @@ pub struct Field {
     pub name: String,
     pub ty: Type,
     pub span: Span,
+    /// `pub` alan (değilse yalnızca struct'ın tanımlandığı dosyada kullanılabilir)
+    pub public: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -409,6 +411,8 @@ impl Expr {
 #[derive(Debug, Clone)]
 pub enum ExprKind {
     Int(i64),
+    /// i64'e sığmayan sabit; yalnızca u64 beklenen yerde geçerlidir (denetleyici `Int`'e çevirir)
+    UInt(u64),
     Float(f64),
     Bool(bool),
     Str(String),

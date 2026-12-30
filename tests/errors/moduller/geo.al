@@ -1,5 +1,5 @@
 pub struct Nokta {
-    x: int,
+    pub x: int,
 }
 
 pub fn yardim() -> int {

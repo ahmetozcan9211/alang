@@ -9,7 +9,7 @@ pub trait Sayici<T>: Kaynak<T> {
 }
 
 pub struct Liste {
-    xs: [int],
+    pub xs: [int],
 }
 
 impl Kaynak<int> for Liste {

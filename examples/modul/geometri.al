@@ -2,7 +2,7 @@
 pub const PI: float = 3.141592653589793;
 
 pub struct Daire {
-    r: float,
+    pub r: float,
 }
 
 impl Daire {

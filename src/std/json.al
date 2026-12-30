@@ -17,8 +17,8 @@ pub enum Json {
 }
 
 pub struct JsonField {
-    key: str,
-    value: Json,
+    pub key: str,
+    pub value: Json,
 }
 
 pub fn json_object() -> Json {
