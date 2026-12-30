@@ -1,0 +1,7 @@
+[package]
+name = "sqlite_deneme"
+version = "0.1.0"
+main = "main.al"
+
+[dependencies]
+sqlite = { path = "../../packages/sqlite" }

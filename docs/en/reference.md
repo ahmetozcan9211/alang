@@ -17,7 +17,7 @@ Start with a letter or `_`, followed by letters, digits or `_`. Unicode letters 
 ### Keywords
 ```text
 fn let var const struct enum impl import return if else while for in
-break continue match true false inout trait
+break continue match true false inout trait extern
 ```
 `self` and `Self` are not keywords, but they have a special meaning in methods and traits.
 
@@ -29,7 +29,7 @@ break continue match true false inout trait
 | Boolean | `true`, `false` |
 | String | `"hello"`, `"line\n"`, `"value: {x}"` |
 
-String escapes: `\n` `\t` `\r` `\0` `\\` `\"`. Inside a string, `{expr}` interpolates the value of the expression; write `{{` and `}}` for literal braces. An interpolated expression may not contain quotation marks.
+String escapes: `\n` `\t` `\r` `\0` `\\` `\"`, `\xHH` (a byte up to `7F`) and `\u{H...}` (a Unicode code point, written as UTF-8). Inside a string, `{expr}` interpolates the value of the expression; write `{{` and `}}` for literal braces. The interpolated expression may contain string literals: `"{name.replace("a", "b")}"`.
 
 ## 2. Types
 
@@ -52,7 +52,7 @@ All types have **value semantics**: assignment, parameter passing and returning 
 ## 3. Items (top level)
 
 ```text
-import "path/file.al";
+import "path/file.al";   import "std/net";   import "package";   import "package/file.al";
 const NAME: type = literal;
 struct Name<T, ...> { field: type, ... }
 enum Name<T, ...> { Variant, Variant(type, ...), ... }
@@ -60,9 +60,12 @@ impl<T, ...> Name<T, ...> { fn ... }
 trait Name { fn method(self, ...) -> type; fn default_method(self) { ... } ... }
 impl<T: Bound, ...> Trait for Type { fn ... }
 fn name<T: Bound + Bound, ...>(param: type, inout param: type, ...) -> return_type { ... }
+extern fn name(param: type, ...) -> return_type;
+extern include "file.c";   extern object "file.c" "flags";   extern lib "name";
 ```
 
-- **import:** the path is relative to the importing file's folder. Each file is loaded once; all names share one namespace.
+- **import:** a path ending in `.al` is relative to the importing file's folder. `std/name` loads a standard library module (section 11). A bare name loads the `lib.al` of a project dependency, and `package/file.al` another file of it (section 13). Each file is loaded once; all names share one namespace.
+- **extern:** declares a C function and the C code it comes from (section 14).
 - **const:** the type must be `int`, `float`, `bool` or `str`. The value must be a literal (a leading minus sign is allowed).
 - **struct:** fields are comma-separated; a trailing comma is optional. A struct may not contain itself by value, directly or indirectly (infinite size); use `[T]` instead.
 - **enum:** variants may carry values. Recursive enums go through arrays: `enum Tree { Leaf(int), Node([Tree]) }`.
@@ -88,6 +91,7 @@ for name in start..end { ... }          (end excluded)
 for name in array { ... }
 break;                         continue;
 match expr { pattern => body, ... }
+let Pattern(names) = expr else { ... };
 ```
 
 - **No shadowing:** a new variable cannot have the same name as a visible one (sibling blocks may reuse names).
@@ -95,6 +99,7 @@ match expr { pattern => body, ... }
 - **for … in array:** the loop variable is an immutable copy of the element. Modifying the array during the loop is safe, because the loop iterates over the array as it was at the start.
 - **Conditions** must be `bool`.
 - **match arms:** `pattern => { block }` or `pattern => single_statement,`. Arms are tried from top to bottom, and the first match runs.
+- **let-else:** `let Some(x) = expr else { ... };` binds the pattern's names for the rest of the block if the value matches the variant pattern; otherwise the `else` block runs, which must end with `return`, `break`, `continue`, `panic(...)` or `exit(...)`.
 
 ## 5. Patterns
 
@@ -186,6 +191,7 @@ A panic writes `panik: <message>` to stderr and exits with code **101**. Causes:
 - a failing `assert`, or a call to `panic(message)`
 - `to_int` on a float that doesn't fit in an int
 - `split` with an empty separator (`s.split("")`; use `chars()` for characters)
+- `byte(i)` out of bounds, `chr` with an invalid code point, `from_byte` outside 0–255
 - out of memory
 
 ## 11. Standard library
@@ -216,6 +222,8 @@ A panic writes `panik: <message>` to stderr and exits with code **101**. Causes:
 | `min<T: Ord>(a: T, b: T) -> T`, `max<T: Ord>(a: T, b: T) -> T` | prelude |
 | `hash(x: any) -> int` | structural hash; equal values have equal hashes |
 | `repr(x: any) -> str` | debug representation (strings are quoted) |
+| `chr(cp: int) -> str` | the character with Unicode code point `cp` (UTF-8) |
+| `from_byte(b: int) -> str` | a one-byte string (0–255; may build non-UTF-8 bytes that are joined later) |
 
 ### str methods
 
@@ -233,6 +241,7 @@ Methods use byte positions; `chars()` splits into UTF-8 characters. Case convers
 | `upper()`, `lower()` | `str` |
 | `replace(old, new)` | `str`: every occurrence replaced |
 | `repeat(n)` | `str` |
+| `byte(i)` | `int`: the byte at position i (0–255) |
 
 ### [T] methods
 
@@ -316,23 +325,89 @@ A collection of unique elements (built on `Map<T, bool>`). Printed as `{1, 2}`.
 | `remove(x)`* | `bool`: whether the element was there |
 | `items()` | `[T]` |
 
+### Standard modules
+
+Loaded with `import "std/name";`. Functions that can fail return `Result<_, str>`; the error text is in Turkish. In the interpreter they are implemented natively; in the playground only `std/json` works.
+
+| Module | API |
+|---|---|
+| `std/net` | `TcpStream::connect(host, port)`, `connect_timeout(host, port, ms)`; methods `write(data) -> Result<int, str>`, `read(max)`*, `read_line()`* `-> Option<str>`, `read_exact(n)`*, `read_all()`*, `set_timeout(ms)`, `peer() -> str`, `local_port() -> int`, `close()`. `TcpListener::bind(host, port)`, `accept() -> Result<TcpStream, str>`, `port()`, `close()`. `UdpSocket::bind(host, port)`, `send_to(host, port, data)`, `recv_from(max) -> Result<UdpPacket, str>` (`UdpPacket { data, from }`), `set_timeout(ms)`, `port()`, `close()`. `resolve(host) -> Result<[str], str>` |
+| `std/http` | `http_get(url)` (follows up to 5 redirects), `http_post(url, content_type, body)`, `http_request(method, url, headers: Map<str, str>, body)`, all `-> Result<HttpResponse, str>`. `HttpResponse { status, reason, headers, body }` with `HttpResponse::new/text/html/json(status, body)`, `with_header(name, value)`, `header(name) -> Option<str>`, `ok() -> bool`. `HttpServer::bind(host, port)`, `port()`, `handle_one(handler)`, `serve(handler)`, `close()`, where `handler: fn(HttpRequest) -> HttpResponse`. `HttpRequest { method, path, query, headers, body, peer }` with `header(name)`, `param(name)`, `form(name)`. Lower level: `read_request(&conn)`, `write_response(conn, resp)`. URLs: `parse_url(url) -> Result<Url, str>` (`Url { scheme, host, port, path }`), `url_encode(s)`, `url_decode(s)`, `http_reason(code)`. `https://` uses the system `curl` |
+| `std/json` | `json_parse(text) -> Result<Json, str>`; `enum Json { Null, Bool(bool), Num(float), Str(str), Arr([Json]), Obj([JsonField]) }`, `JsonField { key, value }`; `json_object()`, `json_array()`, `json_quote(s)`; methods `get(key)`, `at(i)` `-> Option<Json>`, `len()`, `keys()`, `items()`, `is_null()`, `as_str()`, `as_float()`, `as_int()`, `as_bool()` (Options), `with(key, value)`, `push(value)` (return a new value), `to_json()`, `pretty()`. Printing a `Json` prints compact JSON |
+| `std/process` | `run_process(program, args: [str])`, `run_process_input(program, args, input)` `-> Result<ProcessOutput, str>` (`ProcessOutput { code, stdout, stderr }`, `success() -> bool`); `env_var(name) -> Option<str>`; `sleep_ms(ms)` |
+| `std/fs` | `path_exists(path)`, `is_dir(path)` `-> bool`; `create_dir(path)` (with parents), `remove_path(path)` (a file or an empty directory), `append_file(path, content)` `-> Result<int, str>`; `list_dir(path) -> Result<[str], str>` (sorted names); `join_path(a, b) -> str` |
+
+Methods marked `*` need a `var` receiver (they keep a read buffer).
+
 ## 12. Command line
 
 ```text
-alang run <file.al> [args...]    compile and run
-alang build <file.al> [-o out]   produce an executable (on Windows, .exe is added to an output without extension)
-alang check <file.al>            check only
+alang run [file.al] [args...]    compile and run
+alang build [file.al] [-o out]   produce an executable (on Windows, .exe is added to an output without extension)
+alang check [file.al]            check only
 alang emit-c <file.al>           print the generated C code
-alang interp <file.al> [args...] run with the interpreter, no C compiler (same output as `run`)
+alang interp [file.al] [args...] run with the interpreter, no C compiler (same output as `run`)
+alang test [file.al]             run the test_* functions, each in its own process
+alang new <name>                 create a project directory
+alang init                       turn the current directory into a project
+alang add <name> --git <url> [--tag t | --branch b | --rev r] [--dir d]
+alang add <name> --path <dir>    add a dependency
+alang remove <name>              remove a dependency
+alang fetch                      download the versions in alang.lock
+alang update [name...]           update dependencies
 alang lsp                        language server (LSP over stdin/stdout): diagnostics, hover, go to definition, symbols, completion
 alang version
 ```
 
-Environment variables: `CC` (the C compiler, e.g. `clang` or `zig cc`; if unset, `cc`, `gcc` and `clang` are tried in order) and `ALANG_CFLAGS` (extra C compiler flags).
+Inside a project (a directory with `alang.toml`, or below one) the file argument can be left out; the project's `main` file is used.
+
+Environment variables: `CC` (the C compiler, e.g. `clang` or `zig cc`; if unset, `cc`, `gcc` and `clang` are tried in order), `ALANG_CFLAGS` (extra C compiler flags) and `ALANG_CACHE` (the cache directory for packages and compiled C objects).
 
 Compiler exit codes: `0` success, `1` compile error, `2` usage error. `run` returns the program's own exit code.
 
-## 13. Known limitations (1.0)
+## 13. Packages
+
+A project's `alang.toml`:
+
+```toml
+[package]
+name = "app"          # letters, digits, _ and -
+version = "0.1.0"
+main = "main.al"      # optional, default main.al
+
+[dependencies]
+sqlite = { git = "https://github.com/ahmetozcan9211/alang", tag = "v1.0.0", dir = "packages/sqlite" }
+helpers = { path = "../helpers" }
+```
+
+- A git dependency takes `git` and at most one of `tag`, `branch` and `rev` (none means the default branch); `dir` is the package's directory inside the repository. A path dependency is relative to `alang.toml`.
+- `alang.lock` records the exact commit of every git dependency; `alang fetch` reproduces it and `alang update` moves it forward. `run`, `build`, `check`, `test` and `interp` download missing packages first.
+- A package is a directory with a `lib.al`; its own `alang.toml` dependencies are resolved too. The dependency graph is flat: one name means one package, and two different sources for the same name are an error.
+- Packages are cached in `ALANG_CACHE`, or `~/Library/Caches/alang` (macOS), `$XDG_CACHE_HOME/alang` / `~/.cache/alang` (Linux), `%LOCALAPPDATA%\alang` (Windows).
+
+## 14. C interface (FFI)
+
+```text
+extern include "glue.c";            // pasted into the generated C after the runtime
+extern object "big.c" "-DFLAG=1";   // compiled separately, cached; flags optional
+extern lib "z";                     // -lz; prefixes windows:, unix:, linux:, macos:
+extern fn name(a: int, s: str) -> Result<int, str>;
+```
+
+Paths are relative to the file that contains them; `"std/handles.c"` is the standard handle table (`al_h_new`, `al_h`, ...). Allowed types and their C ABI:
+
+| alang | C |
+|---|---|
+| `int`, `float`, `bool` | `int64_t`, `double`, `bool` |
+| `str` parameter | `AlStr *`, borrowed (`data` is NUL-terminated, `len` bytes) |
+| `[str]` parameter | `T_As *`, borrowed, may be `NULL` when empty |
+| `str` return | `AlStr *`, owned by the caller (create with `al_str_new`, `al_str_c` or `al_buf_finish`) |
+| no return type | `void` |
+| `Result<T, str>` with `T` = `int`, `float`, `bool`, `str` | `bool name(..., T *out, AlStr **err)` |
+
+`inout` parameters and other types are rejected. The interpreter and playground cannot call user C functions.
+
+## 15. Known limitations (1.0)
 
 - Closures capture values by copy; captured values can't be changed inside the closure.
 - Traits take no generic parameters; there are no supertraits and no dynamic dispatch (`dyn`). Use an enum to keep different types in one array.
@@ -342,5 +417,5 @@ Compiler exit codes: `0` success, `1` compile error, `2` usage error. `run` retu
 - There is one integer type (`int`, 64-bit) and one floating-point type (`float`, 64-bit).
 - Strings are indexed by byte; `upper`/`lower` only convert ASCII letters.
 - There is no concurrency (thread) support.
-- Modules don't have separate namespaces.
+- Modules don't have separate namespaces; packages share one namespace with the program (std modules use the `__` prefix for internal names).
 - Compiler messages are in Turkish.

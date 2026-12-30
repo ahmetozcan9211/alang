@@ -17,7 +17,7 @@ Bir harf ya da `_` ile başlar; harf, rakam ve `_` içerir. Unicode harfleri (`�
 ### Anahtar kelimeler
 ```text
 fn let var const struct enum impl import return if else while for in
-break continue match true false inout trait
+break continue match true false inout trait extern
 ```
 `self` ve `Self` anahtar kelime değildir, ancak metotlarda ve trait'lerde özel anlam taşır.
 
@@ -29,7 +29,7 @@ break continue match true false inout trait
 | Mantıksal | `true`, `false` |
 | Metin | `"merhaba"`, `"satır\n"`, `"değer: {x}"` |
 
-Metin kaçış dizileri: `\n` `\t` `\r` `\0` `\\` `\"`. Metin içindeki `{ifade}` değeri metne yerleştirir; düz `{` ve `}` için `{{` ve `}}` yazılır. Yerleştirilen ifade tırnak işareti içeremez.
+Metin kaçış dizileri: `\n` `\t` `\r` `\0` `\\` `\"`, `\xHH` (en fazla `7F` olan bir bayt) ve `\u{H...}` (UTF-8 olarak yazılan bir Unicode kod noktası). Metin içindeki `{ifade}` değeri metne yerleştirir; düz `{` ve `}` için `{{` ve `}}` yazılır. Yerleştirilen ifade metin sabitleri içerebilir: `"{ad.replace("a", "b")}"`.
 
 ## 2. Tipler
 
@@ -52,7 +52,7 @@ Tüm tipler **değer semantiğine** sahiptir: atama, parametre geçirme ve değe
 ## 3. Bildirimler (üst düzey)
 
 ```text
-import "yol/dosya.al";
+import "yol/dosya.al";   import "std/net";   import "paket";   import "paket/dosya.al";
 const AD: tip = sabit_değer;
 struct Ad<T, ...> { alan: tip, ... }
 enum Ad<T, ...> { Varyant, Varyant(tip, ...), ... }
@@ -60,9 +60,12 @@ impl<T, ...> Ad<T, ...> { fn ... }
 trait Ad { fn metot(self, ...) -> tip; fn varsayilan(self) { ... } ... }
 impl<T: Sınır, ...> Trait for Tip { fn ... }
 fn ad<T: Sınır + Sınır, ...>(param: tip, inout param: tip, ...) -> dönüş_tipi { ... }
+extern fn ad(param: tip, ...) -> dönüş_tipi;
+extern include "dosya.c";   extern object "dosya.c" "bayraklar";   extern lib "ad";
 ```
 
-- **import:** yol, içeren dosyanın klasörüne göredir. Her dosya bir kez yüklenir; tüm adlar ortak bir alanı paylaşır.
+- **import:** `.al` ile biten yol, içeren dosyanın klasörüne göredir. `std/ad` bir standart kütüphane modülünü yükler (bölüm 11). Yalın bir ad projenin bir bağımlılığının `lib.al` dosyasını, `paket/dosya.al` ise paketin başka bir dosyasını yükler (bölüm 13). Her dosya bir kez yüklenir; tüm adlar ortak bir alanı paylaşır.
+- **extern:** bir C fonksiyonunu ve geldiği C kodunu bildirir (bölüm 14).
 - **const:** tip `int`, `float`, `bool` ya da `str` olmalıdır. Değer doğrudan yazılmış bir sabit olmalıdır (eksi işaretine izin verilir).
 - **struct:** alanlar virgülle ayrılır; sondaki virgül isteğe bağlıdır. Bir struct kendini doğrudan ya da dolaylı olarak değer olarak içeremez (sonsuz boyut); bunun yerine `[T]` kullanılır.
 - **enum:** varyantlar değer taşıyabilir. Özyinelemeli enum'lar dizi üzerinden kurulur: `enum Agac { Yaprak(int), Dal([Agac]) }`.
@@ -88,6 +91,7 @@ for ad in başlangıç..bitiş { ... }      (bitiş hariç)
 for ad in dizi { ... }
 break;                        continue;
 match ifade { desen => gövde, ... }
+let Desen(adlar) = ifade else { ... };
 ```
 
 - **Gölgeleme yoktur:** görünür bir adla aynı adda yeni bir değişken tanımlanamaz (kardeş bloklarda aynı ad kullanılabilir).
@@ -95,6 +99,7 @@ match ifade { desen => gövde, ... }
 - **for … in dizi:** döngü değişkeni elemanın değiştirilemez kopyasıdır. Döngü boyunca diziyi değiştirmek güvenlidir, çünkü döngü başlangıçtaki diziyi gezer.
 - **Koşullar** `bool` olmalıdır.
 - **match kolları:** `desen => { blok }` ya da `desen => tek_deyim,`. Kollar yukarıdan aşağıya denenir ve eşleşen ilk kol çalışır.
+- **let-else:** `let Some(x) = ifade else { ... };` değer varyant desenine uyarsa desenin adlarını bloğun geri kalanı için bağlar; uymazsa `else` bloğu çalışır. Bu blok `return`, `break`, `continue`, `panic(...)` ya da `exit(...)` ile bitmelidir.
 
 ## 5. Desenler
 
@@ -186,6 +191,7 @@ Panik, stderr'e `panik: <mesaj>` yazar ve programı **101** çıkış koduyla so
 - `assert` başarısızlığı, `panic(mesaj)` çağrısı
 - `to_int` ile int'e sığmayan bir float'ın dönüştürülmesi
 - `split` metoduna boş ayraç verilmesi (`s.split("")`; karakterler için `chars()` kullanın)
+- sınır dışı `byte(i)`, geçersiz kod noktasıyla `chr`, 0–255 dışında `from_byte`
 - bellek yetersizliği
 
 ## 11. Standart kütüphane
@@ -216,6 +222,8 @@ Panik, stderr'e `panik: <mesaj>` yazar ve programı **101** çıkış koduyla so
 | `min<T: Ord>(a: T, b: T) -> T`, `max<T: Ord>(a: T, b: T) -> T` | prelude |
 | `hash(x: herhangi) -> int` | yapısal hash; eşit değerlerin hash'i eşittir |
 | `repr(x: herhangi) -> str` | hata ayıklama gösterimi (metinler tırnaklı) |
+| `chr(kn: int) -> str` | Unicode kod noktası `kn` olan karakter (UTF-8) |
+| `from_byte(b: int) -> str` | tek baytlık metin (0–255; sonradan birleştirilecek UTF-8 olmayan baytlar kurulabilir) |
 
 ### str metotları
 
@@ -233,6 +241,7 @@ Metotlar bayt indeksleriyle çalışır; `chars()` UTF-8 karakterlerine böler. 
 | `upper()`, `lower()` | `str` |
 | `replace(eski, yeni)` | `str`: tüm geçişler değiştirilir |
 | `repeat(n)` | `str` |
+| `byte(i)` | `int`: i konumundaki bayt (0–255) |
 
 ### [T] metotları
 
@@ -316,23 +325,89 @@ Tekrarsız elemanlar kümesi (`Map<T, bool>` üzerine kuruludur). Yazdırıldı�
 | `remove(x)`* | `bool`: eleman var mıydı |
 | `items()` | `[T]` |
 
+### Standart modüller
+
+`import "std/ad";` ile yüklenir. Başarısız olabilen fonksiyonlar `Result<_, str>` döndürür. Yorumlayıcıda doğrudan Rust ile gerçeklenmişlerdir; playground'da yalnızca `std/json` çalışır.
+
+| Modül | API |
+|---|---|
+| `std/net` | `TcpStream::connect(host, port)`, `connect_timeout(host, port, ms)`; metotlar `write(veri) -> Result<int, str>`, `read(en_fazla)`*, `read_line()`* `-> Option<str>`, `read_exact(n)`*, `read_all()`*, `set_timeout(ms)`, `peer() -> str`, `local_port() -> int`, `close()`. `TcpListener::bind(host, port)`, `accept() -> Result<TcpStream, str>`, `port()`, `close()`. `UdpSocket::bind(host, port)`, `send_to(host, port, veri)`, `recv_from(en_fazla) -> Result<UdpPacket, str>` (`UdpPacket { data, from }`), `set_timeout(ms)`, `port()`, `close()`. `resolve(host) -> Result<[str], str>` |
+| `std/http` | `http_get(url)` (en fazla 5 yönlendirmeyi izler), `http_post(url, içerik_tipi, gövde)`, `http_request(metot, url, başlıklar: Map<str, str>, gövde)`; hepsi `-> Result<HttpResponse, str>`. `HttpResponse { status, reason, headers, body }`: `HttpResponse::new/text/html/json(durum, gövde)`, `with_header(ad, değer)`, `header(ad) -> Option<str>`, `ok() -> bool`. `HttpServer::bind(host, port)`, `port()`, `handle_one(işleyici)`, `serve(işleyici)`, `close()`; `işleyici: fn(HttpRequest) -> HttpResponse`. `HttpRequest { method, path, query, headers, body, peer }`: `header(ad)`, `param(ad)`, `form(ad)`. Alt düzey: `read_request(&bağlantı)`, `write_response(bağlantı, yanıt)`. URL: `parse_url(url) -> Result<Url, str>` (`Url { scheme, host, port, path }`), `url_encode(s)`, `url_decode(s)`, `http_reason(kod)`. `https://` için sistemdeki `curl` kullanılır |
+| `std/json` | `json_parse(metin) -> Result<Json, str>`; `enum Json { Null, Bool(bool), Num(float), Str(str), Arr([Json]), Obj([JsonField]) }`, `JsonField { key, value }`; `json_object()`, `json_array()`, `json_quote(s)`; metotlar `get(anahtar)`, `at(i)` `-> Option<Json>`, `len()`, `keys()`, `items()`, `is_null()`, `as_str()`, `as_float()`, `as_int()`, `as_bool()` (Option döndürür), `with(anahtar, değer)`, `push(değer)` (yeni değer döndürür), `to_json()`, `pretty()`. `Json` yazdırılınca sıkışık JSON çıkar |
+| `std/process` | `run_process(program, argümanlar: [str])`, `run_process_input(program, argümanlar, girdi)` `-> Result<ProcessOutput, str>` (`ProcessOutput { code, stdout, stderr }`, `success() -> bool`); `env_var(ad) -> Option<str>`; `sleep_ms(ms)` |
+| `std/fs` | `path_exists(yol)`, `is_dir(yol)` `-> bool`; `create_dir(yol)` (üst dizinlerle), `remove_path(yol)` (dosya ya da boş dizin), `append_file(yol, içerik)` `-> Result<int, str>`; `list_dir(yol) -> Result<[str], str>` (sıralı adlar); `join_path(a, b) -> str` |
+
+`*` ile işaretli metotlar `var` alıcı ister (okuma tamponu tutarlar).
+
 ## 12. Komut satırı
 
 ```text
-alang run <dosya.al> [argümanlar...]   derle ve çalıştır
-alang build <dosya.al> [-o çıktı]      çalıştırılabilir dosya üret (Windows'ta uzantısız çıktıya .exe eklenir)
-alang check <dosya.al>                 yalnızca denetle
+alang run [dosya.al] [argümanlar...]   derle ve çalıştır
+alang build [dosya.al] [-o çıktı]      çalıştırılabilir dosya üret (Windows'ta uzantısız çıktıya .exe eklenir)
+alang check [dosya.al]                 yalnızca denetle
 alang emit-c <dosya.al>                üretilen C kodunu yazdır
-alang interp <dosya.al> [argümanlar...] C derleyicisi olmadan yorumlayıcıyla çalıştır (çıktı `run` ile aynı)
+alang interp [dosya.al] [argümanlar...] C derleyicisi olmadan yorumlayıcıyla çalıştır (çıktı `run` ile aynı)
+alang test [dosya.al]                  test_* fonksiyonlarını her biri ayrı süreçte çalıştır
+alang new <ad>                         proje dizini oluştur
+alang init                             bulunulan dizini projeye çevir
+alang add <ad> --git <url> [--tag t | --branch b | --rev r] [--dir d]
+alang add <ad> --path <dizin>          bağımlılık ekle
+alang remove <ad>                      bağımlılığı kaldır
+alang fetch                            alang.lock'taki sürümleri indir
+alang update [ad...]                   bağımlılıkları güncelle
 alang lsp                              dil sunucusu (LSP, stdin/stdout): tanılar, hover, tanıma git, semboller, tamamlama
 alang version
 ```
 
-Ortam değişkenleri: `CC` (C derleyicisi, örn. `clang` ya da `zig cc`; verilmemişse `cc`, `gcc`, `clang` sırayla denenir) ve `ALANG_CFLAGS` (ek C derleyici bayrakları).
+Bir projenin içinde (`alang.toml` bulunan dizinde ya da altında) dosya argümanı yazılmayabilir; projenin `main` dosyası kullanılır.
+
+Ortam değişkenleri: `CC` (C derleyicisi, örn. `clang` ya da `zig cc`; verilmemişse `cc`, `gcc`, `clang` sırayla denenir), `ALANG_CFLAGS` (ek C derleyici bayrakları) ve `ALANG_CACHE` (paketlerin ve derlenmiş C nesnelerinin önbellek dizini).
 
 Derleyici çıkış kodları: `0` başarı, `1` derleme hatası, `2` kullanım hatası. `run` komutu programın kendi çıkış kodunu döndürür.
 
-## 13. Bilinen kısıtlar (1.0)
+## 13. Paketler
+
+Bir projenin `alang.toml` dosyası:
+
+```toml
+[package]
+name = "uygulama"     # harf, rakam, _ ve -
+version = "0.1.0"
+main = "main.al"      # isteğe bağlı, varsayılan main.al
+
+[dependencies]
+sqlite = { git = "https://github.com/ahmetozcan9211/alang", tag = "v1.0.0", dir = "packages/sqlite" }
+yardimci = { path = "../yardimci" }
+```
+
+- Git bağımlılığı `git` ve en fazla birer `tag`, `branch`, `rev` alır (hiçbiri yoksa varsayılan dal); `dir`, paketin depo içindeki dizinidir. Yol bağımlılığı `alang.toml` dosyasına göredir.
+- `alang.lock` her git bağımlılığının tam commit'ini kaydeder; `alang fetch` bunu yeniden kurar, `alang update` ilerletir. `run`, `build`, `check`, `test` ve `interp` önce eksik paketleri indirir.
+- Paket, içinde `lib.al` bulunan bir dizindir; kendi `alang.toml` bağımlılıkları da çözülür. Bağımlılık grafiği düzdür: bir ad bir paket demektir; aynı ada iki farklı kaynak hatadır.
+- Paketler `ALANG_CACHE` dizininde ya da `~/Library/Caches/alang` (macOS), `$XDG_CACHE_HOME/alang` / `~/.cache/alang` (Linux), `%LOCALAPPDATA%\alang` (Windows) altında saklanır.
+
+## 14. C arayüzü (FFI)
+
+```text
+extern include "yapistir.c";        // üretilen C koduna çalışma zamanından sonra eklenir
+extern object "buyuk.c" "-DBAYRAK=1"; // ayrı derlenir, önbelleğe alınır; bayraklar isteğe bağlı
+extern lib "z";                     // -lz; önekler: windows:, unix:, linux:, macos:
+extern fn ad(a: int, s: str) -> Result<int, str>;
+```
+
+Yollar, bulundukları dosyaya göredir; `"std/handles.c"` standart tutamaç tablosudur (`al_h_new`, `al_h`, ...). İzin verilen tipler ve C karşılıkları:
+
+| alang | C |
+|---|---|
+| `int`, `float`, `bool` | `int64_t`, `double`, `bool` |
+| `str` parametre | `AlStr *`, ödünç (`data` NUL ile biter, `len` bayt) |
+| `[str]` parametre | `T_As *`, ödünç, boşsa `NULL` olabilir |
+| `str` dönüş | `AlStr *`, sahipliği çağırana geçer (`al_str_new`, `al_str_c` ya da `al_buf_finish` ile oluşturulur) |
+| dönüş tipi yok | `void` |
+| `Result<T, str>`, `T` = `int`, `float`, `bool`, `str` | `bool ad(..., T *out, AlStr **err)` |
+
+`inout` parametreler ve diğer tipler reddedilir. Yorumlayıcı ve playground kullanıcı C fonksiyonlarını çağıramaz.
+
+## 15. Bilinen kısıtlar (1.0)
 
 - Kapanışlar değerleri kopyalayarak yakalar; yakalanan değerler kapanış içinde değiştirilemez.
 - Trait'ler generic parametre almaz; üst trait (supertrait) ve dinamik dağıtım (`dyn`) yoktur. Farklı tipleri tek dizide tutmak için enum kullanılır.
@@ -342,4 +417,4 @@ Derleyici çıkış kodları: `0` başarı, `1` derleme hatası, `2` kullanım h
 - Tek tamsayı tipi vardır (`int`, 64 bit) ve tek ondalıklı tip vardır (`float`, 64 bit).
 - Metinler bayt tabanlı indekslenir; `upper`/`lower` yalnızca ASCII harfleri dönüştürür.
 - Eşzamanlılık (thread) desteği yoktur.
-- Modüllerin ayrı ad alanları yoktur.
+- Modüllerin ayrı ad alanları yoktur; paketler programla ortak ad alanını paylaşır (std modülleri iç adlarda `__` öneki kullanır).

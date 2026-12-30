@@ -7,7 +7,7 @@
 
 use crate::checker::{self, Sym};
 use crate::error::{Error, SourceMap, Span};
-use crate::{ast, lexer, load_source, parser, PRELUDE};
+use crate::{ast, lexer, load_source, parser, Loader, PRELUDE};
 use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -453,13 +453,15 @@ impl Server {
             let mut sm = SourceMap::default();
             let mut prog = ast::Program::default();
             let mut seen = HashSet::new();
-            if let Err(e) = load_source("<prelude>".into(), PRELUDE.into(), &mut sm, &mut prog, &mut seen, &read) {
+            let mut ld = Loader::new(&read);
+            ld.deps = crate::pkg::deps_for(&path);
+            if let Err(e) = load_source("<prelude>".into(), PRELUDE.into(), &mut sm, &mut prog, &mut seen, &ld) {
                 return (sm, vec![e], None);
             }
             if let Ok(c) = path.canonicalize() {
                 seen.insert(c);
             }
-            if let Err(e) = load_source(path.to_string_lossy().into_owned(), text.clone(), &mut sm, &mut prog, &mut seen, &read) {
+            if let Err(e) = load_source(path.to_string_lossy().into_owned(), text.clone(), &mut sm, &mut prog, &mut seen, &ld) {
                 return (sm, vec![e], None);
             }
             let (res, syms) = checker::analyze(prog, true);

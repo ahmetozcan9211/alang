@@ -24,7 +24,11 @@ Dilin tüm ayrıntılarına bakmak isterseniz [Dil Başvuru Kılavuzu](referans.
 16. [Giriş/çıkış](#16-girişçıkış)
 17. [Bellek modeli: alang nasıl güvenli kalır?](#17-bellek-modeli-alang-nasıl-güvenli-kalır)
 18. [Derleyiciyi kullanmak](#18-derleyiciyi-kullanmak)
-19. [Sırada ne var?](#19-sırada-ne-var)
+19. [Standart kütüphane: ağ, HTTP, JSON, süreçler, dosyalar](#19-standart-kütüphane-ağ-http-json-süreçler-dosyalar)
+20. [Projeler ve paketler](#20-projeler-ve-paketler)
+21. [C ile birlikte çalışma (FFI)](#21-c-ile-birlikte-çalışma-ffi)
+22. [Testler](#22-testler)
+23. [Sırada ne var?](#23-sırada-ne-var)
 
 ---
 
@@ -230,7 +234,9 @@ fn main() {
 }
 ```
 
-Metne yerleştirilen ifade herhangi bir tipte olabilir; diziler, struct'lar ve enum'lar okunaklı biçimde yazılır. Tek kısıt şu: süslü parantezin içinde tırnak işareti kullanamazsınız. Gerekirse değeri önce bir değişkene koyun.
+Metne yerleştirilen ifade herhangi bir tipte olabilir; diziler, struct'lar ve enum'lar okunaklı biçimde yazılır. Süslü parantezin içinde metin de kullanabilirsiniz: `"{ad.replace("a", "e")}"`.
+
+Kaçış dizileri: `\n` (satır sonu), `\t`, `\r`, `\0`, `\\`, `\"`, `\x41` (ASCII karakter, en fazla `\x7F`) ve `\u{1F600}` (herhangi bir Unicode karakteri).
 
 ### Metin metotları
 
@@ -260,6 +266,17 @@ Metinler hakkında bilmeniz gerekenler:
 - Metinler değiştirilemez. Metotlar yeni bir metin döndürür.
 
 Karşılaştırma için `==`, `!=`, `<`, `>` kullanılabilir; `<` ve `>` sözlük sırasına göre karşılaştırır.
+
+### Baytlar ve karakter kodları
+
+```alang
+fn main() {
+    let s = "aç";
+    print(s.byte(0));          // 97: i. baytın değeri (0-255)
+    print(chr(231));           // "ç": Unicode kod noktasından karakter
+    print(from_byte(65));      // "A": tek baytlık metin
+}
+```
 
 ---
 
@@ -584,7 +601,7 @@ fn main() {
 }
 ```
 
-- Varyantlara `Sekil::Daire(1.0)` biçiminde ya da (ad başka bir enum'da yoksa) kısaca `Daire(1.0)` biçiminde erişilir.
+- Varyantlara `Sekil::Daire(1.0)` biçiminde ya da kısaca `Daire(1.0)` biçiminde erişilir. Aynı ad birden fazla enum'da varsa kısa yazım, beklenen tip belliyse (dönüş tipi, tip notu, parametre) o enum'u seçer; belli değilse tam adı yazmanız istenir.
 - `match` bir değeri desenlerle karşılaştırır. Eşleşen ilk kol çalışır.
 - Kol gövdesi tek bir deyim (`=> return x,`) ya da süslü parantezli bir blok (`=> { ... }`) olabilir.
 
@@ -741,6 +758,27 @@ fn main() {
 | | `ok()`: `Option<T>`'ye çevirir |
 
 > `unwrap()` "burada hata olamaz" demektir. Emin değilseniz `match`, `unwrap_or` ya da `?` kullanın.
+
+### let ... else
+
+Bir değeri desenle açıp, eşleşmezse fonksiyondan (ya da döngüden) çıkmak için `let ... else` kullanılır. `else` bloğu `return`, `break`, `continue`, `panic` ya da `exit` ile bitmelidir; desende bağlanan adlar bloğun geri kalanında kullanılabilir:
+
+```alang
+fn yas_bul(satir: str) -> Result<int, str> {
+    let Some(i) = satir.find("=") else {
+        return Err("'=' yok: {satir}");
+    };
+    let Some(yas) = parse_int(satir.substr(i + 1, satir.len())) else {
+        return Err("sayı değil");
+    };
+    return Ok(yas);
+}
+
+fn main() {
+    print(yas_bul("yas=36"));
+    print(yas_bul("yas"));
+}
+```
 
 ---
 
@@ -1408,7 +1446,9 @@ alang build dosya.al -o program      # çalıştırılabilir dosya üret
 alang check dosya.al                 # yalnızca hataları denetle (hızlı)
 alang emit-c dosya.al                # üretilen C kodunu göster
 alang interp dosya.al [argümanlar...] # C derleyicisi olmadan yorumlayıcıyla çalıştır
+alang test dosya.al                  # test_ fonksiyonlarını çalıştır (bölüm 22)
 alang lsp                            # dil sunucusu (editörler için)
+alang new ad / add / remove / fetch / update   # projeler ve paketler (bölüm 20)
 alang version
 ```
 
@@ -1453,7 +1493,322 @@ ALANG_CFLAGS="-g -fsanitize=address" alang run program.al
 
 ---
 
-## 19. Sırada ne var?
+## 19. Standart kütüphane: ağ, HTTP, JSON, süreçler, dosyalar
+
+Her programda hazır olan yerleşiklerin yanında, derleyiciyle birlikte gelen modüller vardır. Bunlar yalnızca `import` edildiğinde yüklenir:
+
+| Modül | İçerik |
+|---|---|
+| `std/net` | TCP istemci ve sunucu (`TcpStream`, `TcpListener`), UDP (`UdpSocket`), DNS (`resolve`) |
+| `std/http` | HTTP istemcisi (`http_get`, `http_post`, `http_request`), HTTP sunucusu (`HttpServer`), adres yardımcıları |
+| `std/json` | JSON ayrıştırma ve üretme (`json_parse`, `Json`) |
+| `std/process` | başka programları çalıştırma (`run_process`), ortam değişkenleri (`env_var`), bekleme (`sleep_ms`) |
+| `std/fs` | klasörler ve dosya bilgileri (`create_dir`, `list_dir`, `path_exists`, `remove_path`...) |
+
+### JSON
+
+```alang
+import "std/json";
+
+fn main() {
+    let v = json_parse("{{\"ad\": \"Ada\", \"diller\": [\"tr\", \"en\"]}}").unwrap();
+    print(v.get("ad").unwrap().as_str().unwrap());    // Ada
+    print(v.get("diller").unwrap().len());            // 2
+
+    let cevap = json_object()
+        .with("tamam", Bool(true))
+        .with("sayi", Num(3.0))
+        .with("liste", json_array().push(Str("a")));
+    print(cevap);            // {"tamam":true,"sayi":3,"liste":["a"]}
+    print(cevap.pretty());   // girintili
+}
+```
+
+`Json` bir enum'dur: `Null`, `Bool(bool)`, `Num(float)`, `Str(str)`, `Arr([Json])`, `Obj([JsonField])`. Değerleri `match` ile de açabilirsiniz. Metindeki süslü parantezlerin `{{` ve `}}` ile yazıldığına dikkat edin.
+
+### HTTP istemcisi
+
+```alang
+import "std/http";
+
+fn main() {
+    match http_get("https://example.com/") {
+        Ok(r) => {
+            print(r.status);                                   // 200
+            print(r.header("content-type").unwrap_or("?"));
+            print(r.body.len());
+        }
+        Err(e) => print("istek başarısız: {e}"),
+    }
+}
+```
+
+- `http_get(adres)` yönlendirmeleri (en fazla 5) izler; `http_post(adres, içerik_tipi, gövde)` ve `http_request(yöntem, adres, başlıklar, gövde)` izlemez.
+- Yanıt: `status`, `reason`, `headers` (küçük harfli anahtarlarla `Map<str, str>`), `body`; `header(ad)` ve `ok()` metotları.
+- `http://` adresleri doğrudan TCP ile istenir. `https://` adresleri için sistemdeki `curl` programı kullanılır; curl macOS'ta, Windows 10 ve sonrasında ve çoğu Linux dağıtımında hazır gelir.
+
+### HTTP sunucusu
+
+```alang
+import "std/http";
+
+fn yanitla(r: HttpRequest) -> HttpResponse {
+    if r.path == "/" {
+        let ad = r.param("ad").unwrap_or("dünya");
+        return HttpResponse::html(200, "<h1>Merhaba, {ad}!</h1>");
+    }
+    return HttpResponse::text(404, "bulunamadı");
+}
+
+fn main() {
+    let sunucu = HttpServer::bind("127.0.0.1", 8080).unwrap();
+    print("http://127.0.0.1:{sunucu.port()}/?ad=alang adresini açın");
+    sunucu.serve(yanitla);
+}
+```
+
+`serve` istekleri sırayla, sonsuza kadar karşılar; `handle_one` tek bir isteği karşılar. İstek: `method`, `path`, `query`, `headers`, `body`, `peer`; `param(ad)` sorgu parametresini, `form(ad)` form gövdesindeki alanı verir. Yanıt oluşturmak için `HttpResponse::text`, `html`, `json`, `new` ve `with_header` kullanılır.
+
+### TCP ve UDP
+
+```alang
+import "std/net";
+
+fn main() {
+    let dinleyici = TcpListener::bind("127.0.0.1", 0).unwrap();   // 0: boş bir port
+    var istemci = TcpStream::connect("127.0.0.1", dinleyici.port()).unwrap();
+    var baglanti = dinleyici.accept().unwrap();
+
+    istemci.write("merhaba\n").unwrap();
+    print(baglanti.read_line().unwrap());   // merhaba
+
+    istemci.close();
+    baglanti.close();
+    dinleyici.close();
+}
+```
+
+- `TcpStream`: `connect`, `connect_timeout`, `write`, `read(n)`, `read_line`, `read_exact(n)`, `read_all`, `set_timeout(ms)`, `peer`, `local_port`, `close`.
+- `TcpListener`: `bind(host, port)`, `accept`, `port`, `close`. Host `"127.0.0.1"` yalnızca bu makineyi, `"0.0.0.0"` tüm ağ arayüzlerini dinler.
+- `UdpSocket`: `bind`, `send_to(host, port, veri)`, `recv_from(n)` (`UdpPacket { data, from }` döndürür), `set_timeout`, `port`, `close`.
+- `resolve("example.com")` adresleri döndürür.
+- Bağlantılar kendiliğinden kapanmaz; işiniz bitince `close()` çağırın. Kapatılmış bir bağlantı kullanılırsa işlem `Err` döner. Zaman aşımı dolunca işlem `Err("zaman aşımı")` döner.
+
+### Süreçler ve ortam
+
+```text
+import "std/process";
+
+fn main() {
+    let r = run_process("git", ["--version"]).unwrap();
+    print(r.code);          // çıkış kodu
+    print(r.stdout);        // standart çıktı
+    print(r.stderr);
+    let girdili = run_process_input("sort", [], "b\na\n").unwrap();
+    print(env_var("HOME").unwrap_or("?"));
+    sleep_ms(100);
+}
+```
+
+Program PATH'te aranır ve kabuk kullanılmadan çalıştırılır, bu yüzden argümanlar olduğu gibi iletilir; kabuk özellikleri gerekiyorsa programı `"sh", ["-c", "..."]` biçiminde çalıştırın.
+
+### Dosya sistemi
+
+```alang
+import "std/fs";
+
+fn main() {
+    create_dir("veri/2025").unwrap();               // üst klasörlerle birlikte
+    write_file(join_path("veri/2025", "a.txt"), "bir\n").unwrap();
+    append_file("veri/2025/a.txt", "iki\n").unwrap();
+    print(list_dir("veri/2025").unwrap());          // ["a.txt"]
+    print(path_exists("veri") && is_dir("veri"));
+    remove_path("veri/2025/a.txt").unwrap();
+    remove_path("veri/2025").unwrap();              // yalnızca boş klasörler
+    remove_path("veri").unwrap();
+}
+```
+
+> Playground'da `std/json` çalışır; ağ, süreç ve dosya sistemi modülleri tarayıcıda kullanılamaz. Yorumlayıcı (`alang interp`) bu modüllerin hepsini destekler.
+
+---
+
+## 20. Projeler ve paketler
+
+Tek dosyalık programlar için bir şey gerekmez. Birden fazla dosyası ya da bağımlılığı olan programlar için bir **proje** oluşturun:
+
+```sh
+alang new uygulama
+cd uygulama
+alang run
+```
+
+`alang new` şu dosyaları oluşturur:
+
+```toml
+# alang.toml
+[package]
+name = "uygulama"
+version = "0.1.0"
+main = "main.al"
+
+[dependencies]
+```
+
+Proje klasöründe (ya da alt klasörlerinde) `alang run`, `build`, `check`, `test` ve `interp` komutlarına dosya vermeniz gerekmez; `main` alanındaki dosya kullanılır. `alang build` çıktıyı proje adıyla üretir.
+
+### Bağımlılık eklemek
+
+Paketler git depolarından ya da yerel klasörlerden gelir:
+
+```sh
+alang add sqlite --git https://github.com/ahmetozcan9211/alang --dir packages/sqlite
+alang add yardimci --git https://github.com/kisi/yardimci --tag v1.2.0
+alang add yerel --path ../yerel-paket
+```
+
+Kodda paketi adıyla içe aktarın:
+
+```text
+import "sqlite";            // paketin lib.al dosyası
+import "sqlite/ek.al";      // paketin içindeki başka bir dosya
+```
+
+- `--tag`, `--branch` ya da `--rev` verilmezse deponun varsayılan dalı kullanılır. `--dir`, paketin deponun içindeki klasörüdür.
+- `alang add`, `alang.toml` dosyasına bir satır ekler, paketi indirir ve **`alang.lock`** kilit dosyasına paketin tam commit kimliğini yazar. Kilit dosyasını depoya ekleyin: projeyi başka bir makinede derleyen herkes aynı sürümleri kullanır.
+- Paketler önbelleğe indirilir (macOS'ta `~/Library/Caches/alang`, Linux'ta `~/.cache/alang`, Windows'ta `%LOCALAPPDATA%\alang`; `ALANG_CACHE` ile değiştirilebilir). Eksik paketler `alang run` sırasında kendiliğinden indirilir.
+- Paketlerin kendi bağımlılıkları da indirilir. Tüm adlar ortak bir alanda bulunduğundan iki farklı paket aynı adı taşıyamaz.
+- Paketleri indirmek için `git` kurulu olmalıdır.
+
+| Komut | İşlev |
+|---|---|
+| `alang new <ad>` | yeni proje klasörü |
+| `alang init` | bulunduğunuz klasörü proje yapar |
+| `alang add <ad> --git <adres> [--tag t \| --branch b \| --rev r] [--dir klasör]` | git bağımlılığı |
+| `alang add <ad> --path <klasör>` | yerel bağımlılık |
+| `alang remove <ad>` | bağımlılığı kaldırır |
+| `alang fetch` | kilit dosyasındaki sürümleri indirir |
+| `alang update [ad...]` | bağımlılıkları en son sürümlerine günceller |
+
+### Paket yazmak
+
+Bir paket, kök klasöründe `lib.al` dosyası olan bir klasördür (kendi bağımlılıkları varsa yanında bir `alang.toml` de bulunur). `lib.al` paketin fonksiyonlarını, tiplerini ve trait'lerini tanımlar; başka dosyaları `import` edebilir. Paketi bir git deposuna koyup etiketlemeniz (`git tag v1.0.0`) yeterlidir. Örnek için depodaki `packages/sqlite` klasörüne bakın.
+
+### SQLite paketi
+
+alang deposundaki `packages/sqlite`, SQLite veritabanını kullanmanızı sağlar. SQLite paketin içinde gelir ve ilk kullanımda bir kez derlenir (birkaç saniye sürer; sonra önbellekten kullanılır).
+
+```text
+import "sqlite";
+
+fn main() {
+    let db = Db::open("defter.db").unwrap();
+    db.exec("CREATE TABLE IF NOT EXISTS kisi (ad TEXT NOT NULL, yas INTEGER)").unwrap();
+    db.execute("INSERT INTO kisi VALUES (?, ?)", [Text("Ada"), Int(36)]).unwrap();
+    for r in db.query("SELECT ad, yas FROM kisi WHERE yas > ?", [Int(30)]).unwrap() {
+        print("{r.get_str("ad").unwrap()}: {r.get_int("yas").unwrap()}");
+    }
+    db.close();
+}
+```
+
+- `Db::open(yol)`, `Db::memory()`; `exec(sql)` parametresiz ve birden fazla deyim çalıştırır; `execute(sql, parametreler)` tek bir deyimi `?` parametreleriyle çalıştırır ve değişen satır sayısını döndürür; `query` satırları, `query_one` ilk satırı döndürür; `last_insert_id()`, `close()`.
+- Parametreler ve hücreler `SqlValue` tipindedir: `Null`, `Int(int)`, `Float(float)`, `Text(str)`, `Blob(str)`. Parametreleri her zaman `?` ile verin; SQL metnine değer eklemeyin.
+- Satır (`Row`): `get(sütun)`, `get_int`, `get_float`, `get_str`, `at(i)`, `len()`.
+
+---
+
+## 21. C ile birlikte çalışma (FFI)
+
+alang, C ile yazılmış fonksiyonları doğrudan çağırabilir. Böylece C kütüphanelerini alang paketlerine sarabilirsiniz (SQLite paketi de böyle yazılmıştır).
+
+```text
+extern include "yardim.c";                    // üretilen koda eklenir
+extern object "hesap.c" "-DHIZLI=1";          // ayrıca derlenir (bayraklar isteğe bağlı)
+extern lib "m";                               // -lm ile bağlanır
+extern lib "windows:ws2_32";                  // yalnızca Windows'ta
+
+extern fn kare(x: int) -> int;
+extern fn selam(ad: str) -> str;
+extern fn bol(a: int, b: int) -> Result<int, str>;
+```
+
+- **`extern fn`** C fonksiyonunu bildirir; adı C'deki adla aynıdır. Çağrısı sıradan bir fonksiyon çağrısı gibidir.
+- **`extern include "dosya.c"`**: C dosyası üretilen koda metin olarak eklenir. Bu dosyalar alang'ın çalışma zamanı tiplerini ve yardımcılarını (`AlStr`, `al_str_c`, `AlBuf`, `T_As`...) kullanabilir ve fonksiyonlarını `static` tanımlayabilir.
+- **`extern object "dosya.c" "bayraklar"`**: C dosyası ayrıca derlenip programa bağlanır. Derlenmiş hali, içeriğe ve derleyiciye göre önbelleğe alınır; büyük C kütüphaneleri için uygundur.
+- **`extern lib "ad"`**: sistem kütüphanesini bağlar. `windows:`, `unix:`, `linux:` ya da `macos:` öneki kütüphaneyi yalnızca o platformda bağlar.
+- Yollar, `extern` satırını içeren dosyanın klasörüne göredir. `"std/handles.c"`, standart kütüphanenin tanıtıcı tablosunu (C nesnelerini `int` olarak programa vermek için) ekler.
+
+Tipler ve C karşılıkları:
+
+| alang | C |
+|---|---|
+| `int` | `int64_t` |
+| `float` | `double` |
+| `bool` | `bool` |
+| `str` (parametre) | `AlStr *` (ödünç; `s->data`, `s->len`, `s->data` NUL ile biter) |
+| `str` (dönüş) | `AlStr *` (yeni; örn. `al_str_c("...")`, `al_str_new(p, n)`) |
+| `[str]` (parametre) | `T_As *` (boş dizi `NULL` olabilir; `a->len`, `a->data[i]`) |
+| dönüş yok | `void` |
+| `Result<T, str>` | `bool f(..., T *out, AlStr **err)`: başarıda `*out` doldurulur ve `true`, hatada `*err` doldurulur ve `false` döner |
+
+```text
+/* yardim.c */
+static AlStr *selam(AlStr *ad) {
+    AlBuf b = {0};
+    al_buf_cstr(&b, "merhaba, ");
+    al_buf_str(&b, ad);
+    return al_buf_finish(&b);
+}
+static bool bol(int64_t a, int64_t b, int64_t *out, AlStr **err) {
+    if (b == 0) { *err = al_str_c("sıfıra bölünemez"); return false; }
+    *out = a / b;
+    return true;
+}
+```
+
+C kodu alang'ın güvenlik denetimlerinin dışındadır: hatalı bir C fonksiyonu programı çökertebilir. Yorumlayıcı (`alang interp`) ve playground C kodu çalıştıramaz; standart kütüphanenin C fonksiyonları yorumlayıcıda Rust ile yeniden yazılmıştır.
+
+---
+
+## 22. Testler
+
+`test_` ile başlayan, parametre almayan fonksiyonlar testtir. `alang test` hepsini ayrı süreçlerde çalıştırır; biri paniklerse (örneğin bir `assert` tutmazsa) diğerleri yine çalışır:
+
+```alang
+fn topla(a: int, b: int) -> int {
+    return a + b;
+}
+
+fn test_topla() {
+    assert(topla(2, 2) == 4);
+}
+
+fn test_negatif() {
+    assert(topla(-1, 1) == 0, "eksi bir ile bir toplamı sıfır olmalı");
+}
+
+fn main() {
+    print(topla(1, 2));
+}
+```
+
+```text
+$ alang test topla.al
+topla.al (2 test)
+  ok          test_topla (3 ms)
+  ok          test_negatif (2 ms)
+
+sonuç: 2 başarılı, 0 başarısız
+```
+
+- Dosya verilirse o dosyadaki testler, bir projede dosya verilmezse giriş dosyasındaki ve `tests/` klasöründeki her `.al` dosyasındaki testler çalıştırılır.
+- Başarısız testin çıktısı ve panik mesajı gösterilir; bir test bile başarısızsa komut 1 koduyla çıkar.
+- Testler `main` fonksiyonu olmadan da yazılabilir; `tests/` klasöründeki dosyalar projenin dosyalarını `import` edebilir.
+
+---
+
+## 23. Sırada ne var?
 
 - `examples/` klasöründeki programları inceleyin. `hesap_makinesi.al` (sözcük çözümleyici ve ayrıştırıcı), `hayat_oyunu.al`, `kelime_sayaci.al`, `traitler.al` ve `kapanislar.al` dilin özelliklerini birlikte kullanır.
 - Ayrıntılar için [Dil Başvuru Kılavuzu](referans.md)'na bakın.

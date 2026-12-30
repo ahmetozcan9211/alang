@@ -1,0 +1,14 @@
+1
+2
+{id: 2, ad: Alan, yas: 41, boy: NULL, veri: <2 bayt>}
+{id: 1, ad: Ada, yas: 36, boy: 1.65, veri: NULL}
+Alan 41 true
+true
+NOT NULL constraint failed: kisi.ad
+near "SELEC": syntax error
+parametre sayısı uyuşmuyor: sorguda 1 '?' var
+sorgu birden fazla deyim içeriyor (birden fazla deyim için exec kullanın)
+4
+{s: 81, b: 1.65, v: 1}
+unable to open database file
+geçersiz ya da kapatılmış tanıtıcı

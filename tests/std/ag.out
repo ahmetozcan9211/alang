@@ -1,0 +1,21 @@
+bir
+iki
+12345
+kalan
+true
+geçersiz ya da kapatılmış tanıtıcı
+geçersiz port: 0
+paket true
+zaman aşımı
+["127.0.0.1"]
+HTTP/1.1 200 OK
+true
+GET /selam ad=Ada L govde=
+POST /kayit ad=? govde=merha
+HTTP/1.1 404 Not Found
+HTTP/1.1 400 Bad Request
+http ornek.com 8080 /a/b?x=1
+443
+desteklenmeyen adres şeması: ftp
+a%20b%26%C3%A7
+a b cç

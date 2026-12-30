@@ -114,6 +114,36 @@ impl Parser {
                     self.expect(Tok::Semi)?;
                     imports.push((path, sp));
                 }
+                Tok::Extern => {
+                    let sp = self.advance().span;
+                    if self.check(&Tok::Fn) {
+                        let (f, has_body) = self.fn_def(None, true)?;
+                        if has_body {
+                            return Err(Error::new("extern fonksiyonların gövdesi olmaz; ';' ile bitirin", f.span));
+                        }
+                        prog.externs.push(f);
+                    } else {
+                        let (what, wsp) = self.ident("'fn', 'include', 'object' ya da 'lib'")?;
+                        let kind = match what.as_str() {
+                            "include" => NativeKind::Include,
+                            "object" => NativeKind::Object,
+                            "lib" => NativeKind::Lib,
+                            _ => return Err(Error::new("'extern' sonrasında 'fn', 'include', 'object' ya da 'lib' bekleniyordu", wsp)),
+                        };
+                        let Tok::Str(name) = self.peek().clone() else { return self.err("dosya ya da kütüphane adı (metin)") };
+                        self.advance();
+                        let mut flags = String::new();
+                        if let Tok::Str(f) = self.peek().clone() {
+                            if kind != NativeKind::Object {
+                                return self.err("';'");
+                            }
+                            self.advance();
+                            flags = f;
+                        }
+                        self.expect(Tok::Semi)?;
+                        prog.natives.push(Native { kind, name, content: String::new(), flags, span: sp });
+                    }
+                }
                 Tok::Const => {
                     self.advance();
                     let (name, span) = self.ident("sabit adı")?;
@@ -132,7 +162,7 @@ impl Parser {
                 },
                 Tok::Trait => prog.traits.push(self.trait_def()?),
                 Tok::Fn => prog.fns.push(self.fn_def(None, false)?.0),
-                _ => return self.err("'fn', 'struct', 'enum', 'trait', 'impl', 'const' ya da 'import'"),
+                _ => return self.err("'fn', 'struct', 'enum', 'trait', 'impl', 'const', 'extern' ya da 'import'"),
             }
         }
         Ok(Parsed { prog, imports })
@@ -329,15 +359,65 @@ impl Parser {
     fn block(&mut self) -> Result<Vec<Stmt>, Error> {
         self.expect(Tok::LBrace)?;
         self.with_struct(true, |p| {
-            let mut stmts = vec![];
-            while !p.check(&Tok::RBrace) {
-                if p.check(&Tok::Eof) {
-                    return p.err("'}'");
-                }
-                stmts.push(p.stmt()?);
-            }
+            let stmts = p.stmts_until_brace()?;
             p.advance();
             Ok(stmts)
+        })
+    }
+
+    /// `}` görülene kadar deyimler (`}` tüketilmez).
+    fn stmts_until_brace(&mut self) -> Result<Vec<Stmt>, Error> {
+        let mut stmts = vec![];
+        while !self.check(&Tok::RBrace) {
+            if self.check(&Tok::Eof) {
+                return self.err("'}'");
+            }
+            if self.is_let_else() {
+                stmts.push(self.let_else()?);
+                return Ok(stmts);
+            }
+            stmts.push(self.stmt()?);
+        }
+        Ok(stmts)
+    }
+
+    /// `let Some(x) = ...` biçiminde desenli bir let mi?
+    fn is_let_else(&self) -> bool {
+        if !self.check(&Tok::Let) || self.pos + 2 >= self.toks.len() {
+            return false;
+        }
+        matches!(self.toks[self.pos + 1].tok, Tok::Ident(_)) && matches!(self.toks[self.pos + 2].tok, Tok::LParen | Tok::ColonColon)
+    }
+
+    /// `let DESEN = ifade else { ... };` ve bloğun geri kalanı:
+    /// `match ifade { DESEN => { geri kalan }, _ => { else bloğu } }` olarak çevrilir.
+    fn let_else(&mut self) -> Result<Stmt, Error> {
+        let span = self.expect(Tok::Let)?;
+        let pat = self.pattern()?;
+        self.expect(Tok::Eq)?;
+        let value = self.with_struct(false, |p| p.expr())?;
+        if !self.eat(&Tok::Else) {
+            return Err(Error::new(
+                "desenli 'let' bir 'else' bloğu ister: let Some(x) = ifade else { return ...; };",
+                span,
+            ));
+        }
+        let els_span = self.span();
+        let els = self.block()?;
+        self.eat(&Tok::Semi);
+        let diverges = match els.last() {
+            Some(Stmt::Return { .. } | Stmt::Break(_) | Stmt::Continue(_)) => true,
+            Some(Stmt::Expr(e)) => matches!(&e.kind, ExprKind::Call { callee: Callee::Name(n), .. } if n == "panic" || n == "exit"),
+            _ => false,
+        };
+        if !diverges {
+            return Err(Error::new("'let ... else' bloğu return, break, continue, panic ya da exit ile bitmeli", els_span));
+        }
+        let rest = self.stmts_until_brace()?;
+        Ok(Stmt::Match {
+            scrutinee: value,
+            arms: vec![Arm { pats: vec![pat], body: rest }, Arm { pats: vec![Pattern { kind: PatKind::Wildcard, span: els_span }], body: els }],
+            span,
         })
     }
 
@@ -741,6 +821,17 @@ fn interp(s: String, span: Span) -> Result<ExprKind, Error> {
             let mut j = start;
             while j < chars.len() {
                 match chars[j] {
+                    '\\' => j += 1,
+                    '"' => {
+                        // ifade içindeki metin: kapanış tırnağına atla
+                        j += 1;
+                        while j < chars.len() && chars[j] != '"' {
+                            if chars[j] == '\\' {
+                                j += 1;
+                            }
+                            j += 1;
+                        }
+                    }
                     '{' => depth += 1,
                     '}' => {
                         depth -= 1;
@@ -757,11 +848,12 @@ fn interp(s: String, span: Span) -> Result<ExprKind, Error> {
             }
             let inner: String = chars[start..j].iter().collect();
             let sub_span = Span { col: span.col + 1 + start, ..span };
-            let toks = lex_from(&inner, sub_span)?;
+            let hint = |e: Error| Error::new(format!("{} (metindeki '{{...}}' bir ifade olarak okunur; düz '{{' için '{{{{' yazın)", e.msg), e.span);
+            let toks = lex_from(&inner, sub_span).map_err(hint)?;
             let mut p = Parser::new(toks);
-            let e = p.expr()?;
+            let e = p.expr().map_err(hint)?;
             if !p.check(&Tok::Eof) {
-                return p.err("metin içindeki ifadenin sonu ('}')");
+                return p.err::<()>("metin içindeki ifadenin sonu ('}')").map_err(hint).map(|_| unreachable!());
             }
             if !lit.is_empty() {
                 parts.push(Part::Lit(std::mem::take(&mut lit)));

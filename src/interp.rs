@@ -197,6 +197,12 @@ pub trait Host {
     fn args(&self) -> Vec<Vec<u8>>;
     fn clock_ms(&mut self) -> i64;
     fn seed(&mut self) -> u64;
+    /// Sistem çağrısı (`crate::sys::SYS[i]`). `R*` dönüşlü çağrılarda `Err` programa
+    /// `Err(mesaj)` olarak, diğerlerinde panik olarak ulaşır.
+    fn sys(&mut self, name: &str, args: &[crate::sys::Arg]) -> Result<crate::sys::Val, String> {
+        let _ = args;
+        Err(format!("C fonksiyonu '{}' bu ortamda çalıştırılamaz", name))
+    }
 }
 
 /// Programın bitiş nedeni.
@@ -1125,6 +1131,41 @@ impl<'a, H: Host> Interp<'a, H> {
             }
             ClockMs => V::Int(self.host.clock_ms()),
             Hash => V::Int((self.hash(&a[0], t0) >> 1) as i64),
+            Extern(i) => {
+                use crate::sys::{Arg, Val};
+                let sig = &self.ch.externs[i as usize];
+                let sa: Vec<Arg> = sig
+                    .params
+                    .iter()
+                    .zip(&a)
+                    .map(|(p, v)| match p {
+                        Type::Int => Arg::I(v.int()),
+                        Type::Float => Arg::F(v.float()),
+                        Type::Bool => Arg::B(v.bool()),
+                        Type::Str => Arg::S(v.bytes()),
+                        _ => Arg::As(v.arr().iter().map(|x| x.bytes()).collect()),
+                    })
+                    .collect();
+                let r = self.host.sys(&sig.name, &sa);
+                let conv = |v: Val| match v {
+                    Val::V => V::Void,
+                    Val::I(i) => V::Int(i),
+                    Val::F(f) => V::Float(f),
+                    Val::B(b) => V::Bool(b),
+                    Val::S(b) => V::Str(Rc::from(b)),
+                };
+                if crate::sys::result_ok_type(&sig.ret).is_some() {
+                    match r {
+                        Ok(v) => V::Enum(self.ok_tag, Rc::new(vec![conv(v)])),
+                        Err(m) => V::Enum(self.err_tag, Rc::new(vec![s(m.as_bytes())])),
+                    }
+                } else {
+                    match r {
+                        Ok(v) => conv(v),
+                        Err(m) => return panic(m),
+                    }
+                }
+            }
             SLen => V::Int(a[0].bytes().len() as i64),
             SSubstr => {
                 let t = a[0].bytes();
@@ -1191,6 +1232,31 @@ impl<'a, H: Host> Interp<'a, H> {
                         }
                     }
                     V::Str(Rc::from(out))
+                }
+            }
+            SByte => {
+                let t = a[0].bytes();
+                let i = a[1].int();
+                if i < 0 || i >= t.len() as i64 {
+                    return panic(format!("indeks sınır dışı: indeks {}, uzunluk {}", i, t.len()));
+                }
+                V::Int(t[i as usize] as i64)
+            }
+            FromByte => {
+                let b = a[0].int();
+                if !(0..=255).contains(&b) {
+                    return panic(format!("from_byte: bayt 0-255 aralığında olmalı, {} verildi", b));
+                }
+                s(&[b as u8])
+            }
+            Chr => {
+                let c = a[0].int();
+                match u32::try_from(c).ok().and_then(char::from_u32) {
+                    Some(ch) => {
+                        let mut b = [0u8; 4];
+                        s(ch.encode_utf8(&mut b).as_bytes())
+                    }
+                    None => return panic(format!("chr: geçersiz kod noktası {}", c)),
                 }
             }
             SRepeat => {

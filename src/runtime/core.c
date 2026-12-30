@@ -184,6 +184,35 @@ static AlStr *al_s_repeat(AlStr *s, int64_t n) {
     return al_buf_finish(&b);
 }
 
+static int64_t al_s_byte(AlStr *s, int64_t i) {
+    if (i < 0 || i >= s->len) al_index_panic(i, s->len);
+    return (unsigned char)s->data[i];
+}
+static AlStr *al_from_byte(int64_t b) {
+    if (b < 0 || b > 255) {
+        char m[96];
+        snprintf(m, sizeof m, "from_byte: bayt 0-255 aralığında olmalı, %lld verildi", (long long)b);
+        al_panic(m);
+    }
+    char c = (char)b;
+    return al_str_new(&c, 1);
+}
+/* Unicode kod noktasını UTF-8 olarak kodlar. */
+static AlStr *al_chr(int64_t c) {
+    char b[4];
+    int n;
+    if (c < 0 || c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF)) {
+        char m[96];
+        snprintf(m, sizeof m, "chr: geçersiz kod noktası %lld", (long long)c);
+        al_panic(m);
+    }
+    if (c < 0x80) { b[0] = (char)c; n = 1; }
+    else if (c < 0x800) { b[0] = (char)(0xC0 | (c >> 6)); b[1] = (char)(0x80 | (c & 0x3F)); n = 2; }
+    else if (c < 0x10000) { b[0] = (char)(0xE0 | (c >> 12)); b[1] = (char)(0x80 | ((c >> 6) & 0x3F)); b[2] = (char)(0x80 | (c & 0x3F)); n = 3; }
+    else { b[0] = (char)(0xF0 | (c >> 18)); b[1] = (char)(0x80 | ((c >> 12) & 0x3F)); b[2] = (char)(0x80 | ((c >> 6) & 0x3F)); b[3] = (char)(0x80 | (c & 0x3F)); n = 4; }
+    return al_str_new(b, n);
+}
+
 /* ---- ayrıştırma ---- */
 static bool al_parse_int(AlStr *s, int64_t *out) {
     if (s->len == 0 || isspace((unsigned char)s->data[0])) return false;

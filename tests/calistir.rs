@@ -3,7 +3,14 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn alang() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_alang"))
+    let mut c = Command::new(env!("CARGO_BIN_EXE_alang"));
+    // tests/std/surec_unix.al bu değişkeni okur
+    c.env("ALANG_TEST_DEGISKENI", "değer");
+    c
+}
+
+fn root() -> &'static Path {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
 }
 
 fn al_files(dir: &str) -> Vec<PathBuf> {
@@ -21,6 +28,8 @@ fn al_files(dir: &str) -> Vec<PathBuf> {
 fn output_tests() -> Vec<PathBuf> {
     let mut v = al_files("examples");
     v.extend(al_files("tests/bellek"));
+    // standart kütüphane: ağ (yalnızca 127.0.0.1), JSON, süreçler, dosya sistemi
+    v.extend(al_files("tests/std"));
     v
 }
 
@@ -244,4 +253,120 @@ fn dil_sunucusu_calisir() {
     send(r#"{"jsonrpc":"2.0","method":"exit"}"#.into());
     assert!(child.wait().unwrap().success());
     let _ = fs::remove_dir_all(&dir);
+}
+
+/// `extern fn`, `extern include`, `extern object` (bayraklarıyla) ve `extern lib`.
+#[test]
+fn c_fonksiyonlari_cagrilir() {
+    let p = root().join("tests/ffi/ffi.al");
+    let out = alang().arg("run").arg(&p).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(String::from_utf8_lossy(&out.stdout), fs::read_to_string(root().join("tests/ffi/ffi.out")).unwrap());
+    // yorumlayıcı C kodu çalıştıramaz: açık bir mesajla panik
+    let out = alang().arg("interp").arg(&p).output().unwrap();
+    assert_eq!(out.status.code(), Some(101));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("yorumlayıcıda çalıştırılamaz"));
+    // izin verilmeyen tipler reddedilir
+    let out = alang().arg("check").arg(root().join("tests/ffi/ffi_hatali.al")).output().unwrap();
+    let e = String::from_utf8_lossy(&out.stderr);
+    assert!(e.contains("3 hata bulundu"), "{e}");
+}
+
+/// packages/sqlite: yol bağımlılığıyla bir proje, `alang run` ve `alang test`.
+#[test]
+fn sqlite_paketi_calisir() {
+    let dir = root().join("tests/sqlite_proje");
+    let out = alang().arg("run").current_dir(&dir).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(String::from_utf8_lossy(&out.stdout), fs::read_to_string(dir.join("main.out")).unwrap());
+    let out = alang().arg("test").current_dir(&dir).output().unwrap();
+    let e = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success() && e.contains("1 başarılı, 0 başarısız"), "{e}");
+}
+
+/// Paket yöneticisi: new, add (yol ve git), fetch, kilit dosyası, test, build, remove.
+#[test]
+fn paket_yoneticisi_calisir() {
+    if Command::new("git").arg("--version").output().is_err() {
+        return;
+    }
+    let base = std::env::temp_dir().join(format!("alang-pkg-test-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&base);
+    fs::create_dir_all(&base).unwrap();
+    let cache = base.join("cache");
+    let run = |args: &[&str], dir: &Path| {
+        let out = alang().args(args).current_dir(dir).env("ALANG_CACHE", &cache).output().unwrap();
+        (out.status.code(), String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    let git = |args: &[&str], dir: &Path| {
+        let st = Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"])
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        assert!(st.status.success(), "git {:?}: {}", args, String::from_utf8_lossy(&st.stderr));
+    };
+    // git'te bir paket (kendi yol bağımlılığıyla) ve iki sürüm
+    let lib = base.join("matlib");
+    fs::create_dir_all(lib.join("ic")).unwrap();
+    fs::write(lib.join("alang.toml"), "[package]\nname = \"matlib\"\n\n[dependencies]\nic = { path = \"ic\" }\n").unwrap();
+    fs::write(lib.join("ic/lib.al"), "fn ic_bir() -> int {\n    return 1;\n}\n").unwrap();
+    fs::write(lib.join("lib.al"), "import \"ic\";\n\nfn kare(x: int) -> int {\n    return x * x + ic_bir() - 1;\n}\n").unwrap();
+    git(&["init", "-q"], &lib);
+    git(&["add", "."], &lib);
+    git(&["commit", "-qm", "v1"], &lib);
+    git(&["tag", "v1"], &lib);
+    fs::write(lib.join("lib.al"), "import \"ic\";\n\nfn kare(x: int) -> int {\n    return x * x * 0 + 99;\n}\n").unwrap();
+    git(&["commit", "-qam", "v2"], &lib);
+
+    let (code, _, e) = run(&["new", "uyg"], &base);
+    assert_eq!(code, Some(0), "{e}");
+    let app = base.join("uyg");
+    let (code, out, _) = run(&["run"], &app);
+    assert_eq!((code, out.as_str()), (Some(0), "Merhaba, dünya!\n"));
+
+    let url = format!("file://{}", lib.display());
+    let (code, _, e) = run(&["add", "matlib", "--git", &url, "--tag", "v1"], &app);
+    assert_eq!(code, Some(0), "{e}");
+    let lock = fs::read_to_string(app.join("alang.lock")).unwrap();
+    assert!(lock.contains("name = \"matlib\"") && lock.contains("rev = \""), "{lock}");
+    fs::write(
+        app.join("main.al"),
+        "import \"matlib\";\n\nfn main() {\n    print(kare(7));\n}\n\nfn test_kare() {\n    assert(kare(3) == 9);\n}\n",
+    )
+    .unwrap();
+    let (code, out, e) = run(&["run"], &app);
+    assert_eq!((code, out.as_str()), (Some(0), "49\n"), "{e}");
+    let (code, out, _) = run(&["interp"], &app);
+    assert_eq!((code, out.as_str()), (Some(0), "49\n"));
+    let (code, _, e) = run(&["test"], &app);
+    assert!(code == Some(0) && e.contains("1 başarılı"), "{e}");
+
+    // önbellek silinse bile kilitli sürüm yeniden indirilir
+    fs::remove_dir_all(&cache).unwrap();
+    let (code, out, e) = run(&["run"], &app);
+    assert_eq!((code, out.as_str()), (Some(0), "49\n"), "{e}");
+
+    // dal bağımlılığına geçip güncelleyince yeni sürüm gelir
+    let (code, _, e) = run(&["add", "matlib", "--git", &url, "--branch", "HEAD"], &app);
+    assert!(code != Some(0) || e.contains("matlib"), "{e}");
+    let (_, _, _) = run(&["add", "matlib", "--git", &url], &app);
+    let (code, out, e) = run(&["run"], &app);
+    assert_eq!((code, out.as_str()), (Some(0), "99\n"), "{e}");
+
+    // yol bağımlılığı ve kaldırma
+    let (code, _, e) = run(&["add", "yerel", "--path", "../matlib/ic"], &app);
+    assert_eq!(code, Some(0), "{e}");
+    assert!(fs::read_to_string(app.join("alang.toml")).unwrap().contains("yerel = { path = \"../matlib/ic\" }"));
+    let (code, _, _) = run(&["build", "-o", "cikti"], &app);
+    assert_eq!(code, Some(0));
+    let (code, _, e) = run(&["remove", "matlib"], &app);
+    assert_eq!(code, Some(0), "{e}");
+    let (code, _, e) = run(&["check"], &app);
+    assert_eq!(code, Some(1));
+    assert!(e.contains("'matlib' adında bir paket yok"), "{e}");
+    let (code, _, e) = run(&["add", "x", "--git"], &app);
+    assert_eq!(code, Some(1), "{e}");
+    let _ = fs::remove_dir_all(&base);
 }

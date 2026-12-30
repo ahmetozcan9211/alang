@@ -101,6 +101,10 @@ cargo test                      # tüm testler / all tests
 - **Bellek / Memory:** referans sayımı + copy-on-write, belirlenimci serbest bırakma, çöp toplayıcı yok / reference counting + copy-on-write, deterministic freeing, no GC
 - **Güvenlik / Safety:** taşma, sıfıra bölme ve sınır dışı erişim tanımsız davranış değil, panik üretir / overflow, division by zero and out-of-bounds access panic instead of being undefined behaviour
 - **Diğer / Also:** metin yerleştirme / string interpolation `"{x}"`, `for` döngüleri / loops, `import` ile modüller / modules, sabitler / constants, hash tabanlı / hash-based `Map<K, V>` ve / and `Set<T>`, dosya ve konsol G/Ç / file and console I/O
+- **Standart modüller / Standard modules:** `std/net` (TCP, UDP, DNS), `std/http` (istemci ve sunucu / client and server, https), `std/json`, `std/process`, `std/fs`
+- **Paketler / Packages:** `alang new`, `alang add` (git ya da yerel / git or local), `alang.toml` + `alang.lock`; örnek / example: [packages/sqlite](packages/sqlite) (SQLite veritabanı / database)
+- **C arayüzü / C interface (FFI):** `extern fn`, `extern include/object/lib` ile C kütüphanelerini sarmalama / wrap C libraries
+- **Testler / Tests:** `alang test`, `test_*` fonksiyonlarını ayrı süreçlerde çalıştırır / runs `test_*` functions in separate processes
 - **Araçlar / Tooling:** birden fazla hatayı birlikte raporlayan Türkçe hata mesajları / multi-error reporting with precise locations, dil sunucusu / language server `alang lsp` (anlık hatalar, hover, tanıma git, tamamlama / live errors, hover, go to definition, completion), VS Code eklentisi / extension (`editors/vscode`)
 - **Playground:** tarayıcıda çalıştırma / run alang in the browser — [ahmetozcan9211.github.io/alang/tr/playground.html](https://ahmetozcan9211.github.io/alang/tr/playground.html) (WebAssembly'ye derlenmiş yorumlayıcı / an interpreter compiled to WebAssembly); aynı yorumlayıcı komut satırında / the same interpreter on the command line: `alang interp`
 
@@ -126,11 +130,16 @@ src/
   lsp.rs        dil sunucusu / language server
   interp.rs     yorumlayıcı (`alang interp`, playground) / interpreter
   wasm.rs       playground için WebAssembly arayüzü / WebAssembly interface for the playground
-  lib.rs        kütüphane kökü / library root
+  lib.rs        kütüphane kökü, import çözümleme / library root, import resolution
+  pkg.rs        paket yöneticisi / package manager
+  sys.rs        C arayüzü tipleri / FFI types
+  native.rs     yorumlayıcı için std C fonksiyonları / std C functions for the interpreter
+  std/          standart modüller / standard modules (net, http, json, process, fs)
   main.rs       komut satırı / command line
   types.rs      tip ortamı / type environment
   prelude.al    standart prelude (alang ile yazılmış) / standard prelude (written in alang)
   runtime/      C çalışma zamanı / C runtime
+packages/       paketler / packages (sqlite)
 examples/       örnek programlar (+ beklenen çıktılar) / example programs (+ expected output)
 tests/          hata, panik ve bellek testleri / error, panic and memory tests
 docs/           belgeler / documentation (tr, en)
@@ -148,6 +157,7 @@ site/           web sitesi üreticisi / website generator
 - çalışma zamanı hataları panik verir / runtime errors panic
 - AddressSanitizer + UBSan altında bellek hatası yoktur / no memory errors under AddressSanitizer + UBSan
 - macOS `leaks` ile bellek sızıntısı yoktur / no memory leaks (macOS `leaks`)
+- ağ, JSON, süreç, C arayüzü, SQLite paketi ve paket yöneticisi çalışır / networking, JSON, processes, FFI, the SQLite package and the package manager work
 - belgelerdeki her kod örneği derlenir / every code example in the docs compiles
 - dil sunucusu tanı, hover ve tanıma git isteklerini doğru yanıtlar / the language server answers diagnostics, hover and definition requests correctly
 

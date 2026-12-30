@@ -24,6 +24,10 @@ pub struct Checked {
     pub consts: Vec<ConstDef>,
     /// `Show` trait'ini uygulayan tipler ve `show` metotlarının örnek anahtarları.
     pub show: HashMap<Type, String>,
+    /// `extern fn` bildirimleri (`Builtin::Extern` indeksleri).
+    pub externs: Vec<crate::sys::ExternSig>,
+    /// Programla birlikte derlenecek C dosyaları ve kütüphaneler.
+    pub natives: Vec<Native>,
 }
 
 /// Bir trait'in bilgileri.
@@ -119,6 +123,8 @@ pub fn builtin_fn(name: &str) -> Option<Builtin> {
         "rand" => Rand,
         "clock_ms" => ClockMs,
         "hash" => Hash,
+        "chr" => Chr,
+        "from_byte" => FromByte,
         _ => return None,
     })
 }
@@ -139,6 +145,7 @@ fn builtin_method(recv: &Type, name: &str) -> Option<Builtin> {
         (Type::Str, "replace") => SReplace,
         (Type::Str, "repeat") => SRepeat,
         (Type::Str, "chars") => SChars,
+        (Type::Str, "byte") => SByte,
         (Type::Array(_), "len") => ALen,
         (Type::Array(_), "push") => APush,
         (Type::Array(_), "pop") => APop,
@@ -192,6 +199,8 @@ struct Checker {
     syms: Vec<Sym>,
     /// Tanım yerleri: `type:Ad`, `field:Ad.alan`, `variant:Ad.V`, `const:AD`, `trait:Ad`.
     item_spans: HashMap<String, Span>,
+    externs: Vec<crate::sys::ExternSig>,
+    extern_idx: HashMap<String, u16>,
 }
 
 pub fn check(prog: Program) -> Result<Checked, Vec<Error>> {
@@ -224,8 +233,10 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
         index,
         syms: vec![],
         item_spans: HashMap::new(),
+        externs: vec![],
+        extern_idx: HashMap::new(),
     };
-    let Program { structs, enums, mut fns, consts, traits, impls } = prog;
+    let Program { structs, enums, mut fns, consts, traits, impls, externs, natives } = prog;
     if index {
         c.index_items(&structs, &enums, &consts, &traits);
     }
@@ -466,6 +477,47 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
         kept_consts.push(k);
     }
 
+    // 3b. C fonksiyonları
+    for mut f in externs {
+        if builtin_fn(&f.name).is_some() || fns.iter().any(|g| g.name == f.name) || c.extern_idx.contains_key(&f.name) {
+            c.errors.push(Error::new(format!("'{}' adı zaten kullanılıyor", f.name), f.span));
+            continue;
+        }
+        let mut ok = true;
+        for p in &mut f.params {
+            if let Err(e) = c.resolve_type(&mut p.ty, &[], p.span) {
+                c.errors.push(e);
+                ok = false;
+            } else if p.inout {
+                c.errors.push(Error::new("extern fonksiyon parametreleri 'inout' olamaz", p.span));
+                ok = false;
+            } else if !crate::sys::param_ok(&p.ty) {
+                c.errors.push(Error::new(
+                    format!("extern fonksiyon parametresi '{}' tipinde olamaz (izin verilenler: int, float, bool, str, [str])", p.ty),
+                    p.span,
+                ));
+                ok = false;
+            }
+        }
+        if let Err(e) = c.resolve_type(&mut f.ret, &[], f.span) {
+            c.errors.push(e);
+            ok = false;
+        } else if !crate::sys::ret_ok(&f.ret) {
+            c.errors.push(Error::new(
+                format!(
+                    "extern fonksiyon '{}' tipini döndüremez (izin verilenler: void, int, float, bool, str, Result<int|float|bool|str, str>)",
+                    f.ret
+                ),
+                f.span,
+            ));
+            ok = false;
+        }
+        if ok {
+            c.extern_idx.insert(f.name.clone(), c.externs.len() as u16);
+            c.externs.push(crate::sys::ExternSig { name: f.name, params: f.params.into_iter().map(|p| p.ty).collect(), ret: f.ret });
+        }
+    }
+
     // 4. fonksiyon şablonları
     for mut f in fns {
         if builtin_fn(&f.name).is_some() {
@@ -630,7 +682,7 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
     }
     c.done.sort_by(|a, b| a.name.cmp(&b.name));
     let syms = std::mem::take(&mut c.syms);
-    (Ok(Checked { env: c.env, fns: c.done, consts: kept_consts, show }), syms)
+    (Ok(Checked { env: c.env, fns: c.done, consts: kept_consts, show, externs: c.externs, natives }), syms)
 }
 
 fn builtin_head(n: &str) -> bool {
@@ -1192,7 +1244,13 @@ impl Checker {
     }
 
     /// Adı verilen varyantı içeren tek enum.
-    fn find_variant(&self, name: &str, span: Span) -> R<Option<String>> {
+    fn find_variant(&self, name: &str, expected: Option<&Type>, span: Span) -> R<Option<String>> {
+        // beklenen tip bu varyantı içeren bir enum'sa belirsizlik yoktur
+        if let Some(Type::Named(en, _)) = expected {
+            if self.env.enums.get(en).is_some_and(|e| e.variants.iter().any(|v| v.name == name)) {
+                return Ok(Some(en.clone()));
+            }
+        }
         let mut owners: Vec<&str> = self
             .env
             .enums
@@ -1597,7 +1655,7 @@ impl Checker {
             if self.lookup(&n).is_none() {
                 if self.consts.contains_key(&n) {
                     e.kind = ExprKind::Const(n);
-                } else if let Some(en) = self.find_variant(&n, e.span)? {
+                } else if let Some(en) = self.find_variant(&n, expected, e.span)? {
                     e.kind = ExprKind::Call { callee: Callee::Path(en, n), args: vec![], parens: false };
                 } else if self.fns.contains_key(&n) {
                     let (key, t) = self.fn_value(&n, expected, e.span)?;
@@ -1858,10 +1916,13 @@ impl Checker {
                     let (key, ret) = self.call_fn(&n, args, None, &[], expected, span)?;
                     *callee = Callee::Fn(key);
                     Ok(ret)
+                } else if let Some(&i) = self.extern_idx.get(&n) {
+                    *callee = Callee::Builtin(Builtin::Extern(i));
+                    self.call_builtin(Builtin::Extern(i), args, span)
                 } else if let Some(b) = builtin_fn(&n) {
                     *callee = Callee::Builtin(b);
                     self.call_builtin(b, args, span)
-                } else if let Some(en) = self.find_variant(&n, span)? {
+                } else if let Some(en) = self.find_variant(&n, expected, span)? {
                     *callee = Callee::Path(en, n);
                     self.call(callee, args, parens, expected, span)
                 } else {
@@ -2312,6 +2373,14 @@ impl Checker {
                 self.args_typed(args, &[Str], "parse_float", span)?;
                 opt(Float)
             }
+            Chr => {
+                self.args_typed(args, &[Int], "chr", span)?;
+                Str
+            }
+            FromByte => {
+                self.args_typed(args, &[Int], "from_byte", span)?;
+                Str
+            }
             ReadLine => {
                 self.args_typed(args, &[], "read_line", span)?;
                 opt(Str)
@@ -2371,6 +2440,11 @@ impl Checker {
                 self.one_any(args, "hash", span)?;
                 Int
             }
+            Extern(i) => {
+                let sig = self.externs[i as usize].clone();
+                self.args_typed(args, &sig.params, &sig.name, span)?;
+                sig.ret
+            }
             _ => return err("iç hata: metot serbest fonksiyon olarak çağrıldı", span),
         })
     }
@@ -2393,6 +2467,7 @@ impl Checker {
             SReplace => (vec![Str, Str], Str),
             SRepeat => (vec![Int], Str),
             SChars => (vec![], arr(Str)),
+            SByte => (vec![Int], Int),
             ALen => (vec![], Int),
             APush => (vec![elem.clone()], Void),
             APop => (vec![], elem.clone()),

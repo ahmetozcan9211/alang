@@ -134,7 +134,9 @@ struct Gen<'a> {
     lam_count: usize,
     wrappers: HashSet<String>,
     decls: String,
-    defs: String,
+    /// Tip tanımları: (C adı, tanım, değer olarak içerdiği tiplerin C adları).
+    /// Sonda bağımlılık sırasına dizilir (karşılıklı özyinelemeli tipler için).
+    defs: Vec<(String, String, Vec<String>)>,
     protos: String,
     helpers: String,
     lits: String,
@@ -151,9 +153,23 @@ struct Gen<'a> {
     tmp: usize,
     inout: HashSet<String>,
     cur_ret: Type,
+    externs: &'a [crate::sys::ExternSig],
+}
+
+/// Üretilen C kodu, ayrıca derlenecek C dosyaları ve bağlanacak kütüphaneler.
+pub struct Output {
+    pub c: String,
+    /// (dosya yolu, içerik, ek bayraklar)
+    pub objects: Vec<(String, String, String)>,
+    /// Kütüphane adları; platform öneki olabilir ("windows:ws2_32").
+    pub libs: Vec<String>,
 }
 
 pub fn generate(ch: &Checked) -> String {
+    generate_full(ch).c
+}
+
+pub fn generate_full(ch: &Checked) -> Output {
     let mut g = Gen {
         env: &ch.env,
         show: &ch.show,
@@ -164,7 +180,7 @@ pub fn generate(ch: &Checked) -> String {
         lam_count: 0,
         wrappers: HashSet::new(),
         decls: String::new(),
-        defs: String::new(),
+        defs: vec![],
         protos: String::new(),
         helpers: String::new(),
         lits: String::new(),
@@ -180,6 +196,7 @@ pub fn generate(ch: &Checked) -> String {
         tmp: 0,
         inout: HashSet::new(),
         cur_ret: Type::Void,
+        externs: &ch.externs,
     };
     g.ensure(&Type::Array(Box::new(Type::Str)));
     for k in &ch.consts {
@@ -202,14 +219,34 @@ pub fn generate(ch: &Checked) -> String {
     };
     let mut o = String::new();
     o.push_str("/* alang derleyicisi tarafından üretildi */\n");
+    let mut seen = HashSet::new();
+    let natives: Vec<&Native> = ch.natives.iter().filter(|n| seen.insert((n.kind, n.name.clone()))).collect();
+    if !natives.is_empty() {
+        // Sistem çağrıları POSIX/Windows başlıklarını gerektirir; -std=c11 altında
+        // glibc'nin POSIX bildirimlerini açmak için tanım en başta yapılmalıdır.
+        o.push_str("#if defined(__linux__) && !defined(_GNU_SOURCE)\n#define _GNU_SOURCE\n#endif\n");
+        o.push_str("#ifdef _WIN32\n#ifndef _WIN32_WINNT\n#define _WIN32_WINNT 0x0601\n#endif\n#define WIN32_LEAN_AND_MEAN\n#define NOMINMAX\n#endif\n");
+    }
     o.push_str(RUNTIME_CORE);
     o.push_str("\n/* ===== tipler ===== */\n");
     o.push_str(&g.decls);
-    o.push_str(&g.defs);
+    o.push_str(&order_defs(&g.defs));
     o.push_str("\n/* ===== yardımcı fonksiyon bildirimleri ===== */\n");
     o.push_str(&g.protos);
     o.push('\n');
     o.push_str(RUNTIME_STRARR);
+    for n in natives.iter().filter(|n| n.kind == NativeKind::Include) {
+        writeln!(o, "\n/* ===== {} ===== */", n.name).unwrap();
+        o.push_str(&n.content);
+        o.push('\n');
+    }
+    if !ch.externs.is_empty() {
+        o.push_str("\n/* ===== C fonksiyonları (extern) ===== */\n");
+        for e in &ch.externs {
+            o.push_str(&crate::sys::prototype(e));
+            o.push('\n');
+        }
+    }
     o.push_str("\n/* ===== metin sabitleri ===== */\n");
     o.push_str(&g.lits);
     o.push_str(&g.consts);
@@ -224,7 +261,33 @@ pub fn generate(ch: &Checked) -> String {
     o.push_str(&g.fns);
     o.push_str(&g.lam_fns);
     o.push_str(main_c);
-    o
+    let objects = natives.iter().filter(|n| n.kind == NativeKind::Object).map(|n| (n.name.clone(), n.content.clone(), n.flags.clone())).collect();
+    let libs = natives.iter().filter(|n| n.kind == NativeKind::Lib).map(|n| n.name.clone()).collect();
+    Output { c: o, objects, libs }
+}
+
+/// Tip tanımlarını, değer olarak içerilen tipler önce gelecek şekilde sıralar.
+fn order_defs(defs: &[(String, String, Vec<String>)]) -> String {
+    let idx: HashMap<&str, usize> = defs.iter().enumerate().map(|(i, d)| (d.0.as_str(), i)).collect();
+    let mut state = vec![0u8; defs.len()];
+    let mut out = String::new();
+    fn visit(i: usize, defs: &[(String, String, Vec<String>)], idx: &HashMap<&str, usize>, state: &mut [u8], out: &mut String) {
+        if state[i] != 0 {
+            return;
+        }
+        state[i] = 1;
+        for d in &defs[i].2 {
+            if let Some(&j) = idx.get(d.as_str()) {
+                visit(j, defs, idx, state, out);
+            }
+        }
+        state[i] = 2;
+        out.push_str(&defs[i].1);
+    }
+    for i in 0..defs.len() {
+        visit(i, defs, &idx, &mut state, &mut out);
+    }
+    out
 }
 
 const ARRAY_PROTOS: &str = "static $T *al_copy_$M($T *a);
@@ -504,7 +567,7 @@ impl<'a> Gen<'a> {
         let sn = sname(t);
         let mm = m(t);
         let ce = self.ctype(e);
-        writeln!(self.defs, "struct {} {{ int64_t rc, len, cap; {} *data; }};", sn, ce).unwrap();
+        self.defs.push((sn.clone(), format!("struct {} {{ int64_t rc, len, cap; {} *data; }};\n", sn, ce), vec![]));
         let sub = |s: &str| s.replace("$M", &mm).replace("$T", &sn).replace("$E", &ce);
         let mut protos = sub(ARRAY_PROTOS);
         // eleman yardımcıları
@@ -547,7 +610,7 @@ impl<'a> Gen<'a> {
         for p in ps {
             pcs.push(self.ctype(p));
         }
-        writeln!(self.defs, "struct {} {{ {} (*call)({}); AlFnHdr *env; }};", sn, rc, pcs.join(", ")).unwrap();
+        self.defs.push((sn.clone(), format!("struct {} {{ {} (*call)({}); AlFnHdr *env; }};\n", sn, rc, pcs.join(", ")), vec![]));
         writeln!(
             self.protos,
             "static {sn} al_copy_{mm}({sn} v);\nstatic void al_drop_{mm}({sn} v);\nstatic bool al_eq_{mm}({sn} a, {sn} b);\nstatic AlStr *al_str_{mm}({sn} v);\nstatic uint64_t al_hash_{mm}({sn} v);"
@@ -580,7 +643,8 @@ impl<'a> Gen<'a> {
             writeln!(d, "    {} {};", ct, n).unwrap();
         }
         d.push_str("};\n");
-        self.defs.push_str(&d);
+        let deps = cfields.iter().filter(|(_, _, ft)| matches!(ft, Type::Named(..) | Type::Fn(..))).map(|(_, _, ft)| sname(ft)).collect();
+        self.defs.push((sn.clone(), d, deps));
 
         let nd = self.needs_drop(t);
         let mut body = String::new();
@@ -656,7 +720,13 @@ impl<'a> Gen<'a> {
             }
         }
         d.push_str("        char _empty;\n    } u;\n};\n");
-        self.defs.push_str(&d);
+        let deps = cvars
+            .iter()
+            .flat_map(|(_, _, fs)| fs.iter())
+            .filter(|(_, ft)| matches!(ft, Type::Named(..) | Type::Fn(..)))
+            .map(|(_, ft)| sname(ft))
+            .collect();
+        self.defs.push((sn.clone(), d, deps));
 
         let nd = self.needs_drop(t);
         let mut body = String::new();
@@ -1744,6 +1814,37 @@ impl<'a> Gen<'a> {
                 let h = self.hash_expr(&t0, &a[0]);
                 Val::Bor(format!("al_hash_out({})", h))
             }
+            Extern(i) => {
+                let sig = &self.externs[i as usize];
+                let name = sig.name.clone();
+                let ret = sig.ret.clone();
+                let call = |extra: &[String]| format!("{}({})", name, a.iter().chain(extra).cloned().collect::<Vec<_>>().join(", "));
+                match crate::sys::result_ok_type(&ret).cloned() {
+                    Some(okt) => {
+                        let (ct, init) = match okt {
+                            Type::Int => ("int64_t", "0"),
+                            Type::Float => ("double", "0"),
+                            Type::Bool => ("bool", "false"),
+                            _ => ("AlStr *", "NULL"),
+                        };
+                        let o = self.new_tmp();
+                        let e = self.new_tmp();
+                        self.line(&format!("{} {} = {}; AlStr *{} = NULL;", ct, o, init, e));
+                        let ok = self.temp_nodrop(&Type::Bool, &call(&[format!("&{}", o), format!("&{}", e)]));
+                        let okl = self.variant_lit(ty, "Ok", &[o]);
+                        let errl = self.variant_lit(ty, "Err", &[e]);
+                        Val::Own(format!("({} ? {} : {})", ok, okl, errl))
+                    }
+                    None => match ret {
+                        Type::Void => {
+                            self.line(&format!("{};", call(&[])));
+                            Val::Bor(String::new())
+                        }
+                        Type::Str => Val::Own(call(&[])),
+                        t => Val::Bor(self.temp_nodrop(&t, &call(&[]))),
+                    },
+                }
+            }
             SLen => Val::Bor(format!("({})->len", a[0])),
             SSubstr => Val::Own(format!("al_s_substr({}, {}, {})", a[0], a[1], a[2])),
             SContains => Val::Bor(format!("al_s_contains({}, {})", a[0], a[1])),
@@ -1767,6 +1868,9 @@ impl<'a> Gen<'a> {
             SReplace => Val::Own(format!("al_s_replace({}, {}, {})", a[0], a[1], a[2])),
             SRepeat => Val::Own(format!("al_s_repeat({}, {})", a[0], a[1])),
             SChars => Val::Own(format!("al_s_chars({})", a[0])),
+            SByte => Val::Bor(self.temp_nodrop(&Type::Int, &format!("al_s_byte({}, {})", a[0], a[1]))),
+            Chr => Val::Own(format!("al_chr({})", a[0])),
+            FromByte => Val::Own(format!("al_from_byte({})", a[0])),
             ALen => Val::Bor(format!("al_{}_len({})", am, a[0])),
             APush => {
                 self.line(&format!("al_{}_push({}, {});", am, a[0], a[1]));

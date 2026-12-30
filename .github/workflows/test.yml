@@ -48,3 +48,12 @@ jobs:
         run: |
           ./target/release/alang.exe build examples/merhaba.al -o merhaba
           test -f merhaba.exe && ./merhaba.exe
+      - name: Standart kütüphane (ağ, JSON), FFI ve SQLite paketi
+        shell: bash
+        run: |
+          A=$PWD/target/release/alang.exe
+          for f in tests/std/ag.al tests/std/json.al tests/ffi/ffi.al; do
+            $A run "$f" | tr -d '\r' | diff - "${f%.al}.out"
+          done
+          $A interp tests/std/ag.al | tr -d '\r' | diff - tests/std/ag.out
+          cd tests/sqlite_proje && $A run | tr -d '\r' | diff - main.out && $A test

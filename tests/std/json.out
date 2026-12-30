@@ -1,0 +1,24 @@
+Ada
+37
+2
+"en"
+true
+true
+0.25
+true
+["ad", "yas", "diller", "aktif", "not", "oran"]
+{"ad":"Ada","yas":36,"diller":["tr","en"],"aktif":true,"not":null,"oran":0.25}
+{"a":2.5,"b":["x\"y\n",null]}
+{
+  "a": 2.5,
+  "b": [
+    "x\"y\n",
+    null
+  ]
+}
+ç😀	
+JSON hatası (konum 6): beklenmeyen karakter
+JSON hatası (konum 5): ':' bekleniyordu
+JSON hatası (konum 4): değerden sonra fazla karakter
+-1500
+"tab\tve\\"

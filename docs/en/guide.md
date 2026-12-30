@@ -26,7 +26,11 @@ For complete details, see the [Language Reference](reference.md).
 16. [Input and output](#16-input-and-output)
 17. [The memory model: how alang stays safe](#17-the-memory-model-how-alang-stays-safe)
 18. [Using the compiler](#18-using-the-compiler)
-19. [Where to go next](#19-where-to-go-next)
+19. [The standard library: networking, HTTP, JSON, processes, files](#19-the-standard-library-networking-http-json-processes-files)
+20. [Projects and packages](#20-projects-and-packages)
+21. [Working with C (FFI)](#21-working-with-c-ffi)
+22. [Tests](#22-tests)
+23. [Where to go next](#23-where-to-go-next)
 
 ---
 
@@ -232,7 +236,9 @@ fn main() {
 }
 ```
 
-The interpolated expression can be of any type; arrays, structs and enums are printed in a readable form. One restriction: you can't use quotation marks inside the braces. Put the value into a variable first if you need to.
+The interpolated expression can be of any type; arrays, structs and enums are printed in a readable form. Strings can be used inside the braces too: `"{name.replace("a", "e")}"`.
+
+Escape sequences: `\n` (newline), `\t`, `\r`, `\0`, `\\`, `\"`, `\x41` (an ASCII character, up to `\x7F`) and `\u{1F600}` (any Unicode character).
 
 ### String methods
 
@@ -262,6 +268,17 @@ Things to know about strings:
 - Strings are immutable. Methods return new strings.
 
 Strings can be compared with `==`, `!=`, `<` and `>`; `<` and `>` compare in lexicographic order.
+
+### Bytes and character codes
+
+```alang
+fn main() {
+    let s = "aé";
+    print(s.byte(0));          // 97: the value of byte i (0-255)
+    print(chr(233));           // "é": the character for a Unicode code point
+    print(from_byte(65));      // "A": a one-byte string
+}
+```
 
 ---
 
@@ -586,7 +603,7 @@ fn main() {
 }
 ```
 
-- Variants are written `Shape::Circle(1.0)`, or simply `Circle(1.0)` when no other enum has a variant with that name.
+- Variants are written `Shape::Circle(1.0)`, or simply `Circle(1.0)`. If several enums have a variant with that name, the short form picks the expected type's enum when it is known (a return type, a type annotation, a parameter); otherwise you are asked to write the full name.
 - `match` compares a value against patterns. The first matching arm runs.
 - An arm body can be a single statement (`=> return x,`) or a braced block (`=> { ... }`).
 
@@ -744,6 +761,27 @@ fn main() {
 | | `ok()`: converts to `Option<T>` |
 
 > `unwrap()` means "this cannot fail". If you're not sure, use `match`, `unwrap_or` or `?`.
+
+### let ... else
+
+To unpack a value with a pattern and leave the function (or loop) when it doesn't match, use `let ... else`. The `else` block must end with `return`, `break`, `continue`, `panic` or `exit`; names bound by the pattern are available in the rest of the block:
+
+```alang
+fn find_age(line: str) -> Result<int, str> {
+    let Some(i) = line.find("=") else {
+        return Err("no '=': {line}");
+    };
+    let Some(age) = parse_int(line.substr(i + 1, line.len())) else {
+        return Err("not a number");
+    };
+    return Ok(age);
+}
+
+fn main() {
+    print(find_age("age=36"));
+    print(find_age("age"));
+}
+```
 
 ---
 
@@ -1414,7 +1452,9 @@ alang build file.al -o prog    # produce an executable
 alang check file.al            # only check for errors (fast)
 alang emit-c file.al           # show the generated C code
 alang interp file.al [args...] # run with the interpreter, no C compiler needed
+alang test file.al             # run the test_ functions (chapter 22)
 alang lsp                      # language server (for editors)
+alang new name / add / remove / fetch / update   # projects and packages (chapter 20)
 alang version
 ```
 
@@ -1461,7 +1501,322 @@ ALANG_CFLAGS="-g -fsanitize=address" alang run program.al
 
 ---
 
-## 19. Where to go next
+## 19. The standard library: networking, HTTP, JSON, processes, files
+
+Besides the built-ins every program has, the compiler ships with modules that are loaded only when you `import` them:
+
+| Module | Contents |
+|---|---|
+| `std/net` | TCP client and server (`TcpStream`, `TcpListener`), UDP (`UdpSocket`), DNS (`resolve`) |
+| `std/http` | HTTP client (`http_get`, `http_post`, `http_request`), HTTP server (`HttpServer`), URL helpers |
+| `std/json` | JSON parsing and generation (`json_parse`, `Json`) |
+| `std/process` | running other programs (`run_process`), environment variables (`env_var`), waiting (`sleep_ms`) |
+| `std/fs` | directories and file information (`create_dir`, `list_dir`, `path_exists`, `remove_path`...) |
+
+### JSON
+
+```alang
+import "std/json";
+
+fn main() {
+    let v = json_parse("{{\"name\": \"Ada\", \"langs\": [\"tr\", \"en\"]}}").unwrap();
+    print(v.get("name").unwrap().as_str().unwrap());   // Ada
+    print(v.get("langs").unwrap().len());              // 2
+
+    let reply = json_object()
+        .with("ok", Bool(true))
+        .with("count", Num(3.0))
+        .with("list", json_array().push(Str("a")));
+    print(reply);            // {"ok":true,"count":3,"list":["a"]}
+    print(reply.pretty());   // indented
+}
+```
+
+`Json` is an enum: `Null`, `Bool(bool)`, `Num(float)`, `Str(str)`, `Arr([Json])`, `Obj([JsonField])`, so you can also take values apart with `match`. Note that braces inside a string literal are written `{{` and `}}`.
+
+### HTTP client
+
+```alang
+import "std/http";
+
+fn main() {
+    match http_get("https://example.com/") {
+        Ok(r) => {
+            print(r.status);                                   // 200
+            print(r.header("content-type").unwrap_or("?"));
+            print(r.body.len());
+        }
+        Err(e) => print("request failed: {e}"),
+    }
+}
+```
+
+- `http_get(url)` follows redirects (up to 5); `http_post(url, content_type, body)` and `http_request(method, url, headers, body)` don't.
+- A response has `status`, `reason`, `headers` (a `Map<str, str>` with lowercase keys) and `body`, plus the `header(name)` and `ok()` methods.
+- `http://` URLs are requested directly over TCP. For `https://` URLs the system's `curl` program is used; curl comes with macOS, Windows 10 and later, and most Linux distributions.
+
+### HTTP server
+
+```alang
+import "std/http";
+
+fn handle(r: HttpRequest) -> HttpResponse {
+    if r.path == "/" {
+        let name = r.param("name").unwrap_or("world");
+        return HttpResponse::html(200, "<h1>Hello, {name}!</h1>");
+    }
+    return HttpResponse::text(404, "not found");
+}
+
+fn main() {
+    let server = HttpServer::bind("127.0.0.1", 8080).unwrap();
+    print("open http://127.0.0.1:{server.port()}/?name=alang");
+    server.serve(handle);
+}
+```
+
+`serve` handles requests one after another, forever; `handle_one` handles a single request. A request has `method`, `path`, `query`, `headers`, `body` and `peer`; `param(name)` returns a query parameter and `form(name)` a field of a form body. Build responses with `HttpResponse::text`, `html`, `json`, `new` and `with_header`.
+
+### TCP and UDP
+
+```alang
+import "std/net";
+
+fn main() {
+    let listener = TcpListener::bind("127.0.0.1", 0).unwrap();   // 0: any free port
+    var client = TcpStream::connect("127.0.0.1", listener.port()).unwrap();
+    var conn = listener.accept().unwrap();
+
+    client.write("hello\n").unwrap();
+    print(conn.read_line().unwrap());   // hello
+
+    client.close();
+    conn.close();
+    listener.close();
+}
+```
+
+- `TcpStream`: `connect`, `connect_timeout`, `write`, `read(n)`, `read_line`, `read_exact(n)`, `read_all`, `set_timeout(ms)`, `peer`, `local_port`, `close`.
+- `TcpListener`: `bind(host, port)`, `accept`, `port`, `close`. The host `"127.0.0.1"` listens on this machine only, `"0.0.0.0"` on all network interfaces.
+- `UdpSocket`: `bind`, `send_to(host, port, data)`, `recv_from(n)` (returns `UdpPacket { data, from }`), `set_timeout`, `port`, `close`.
+- `resolve("example.com")` returns the addresses.
+- Connections are not closed automatically; call `close()` when you're done. Using a closed connection returns an `Err`, and so does a timeout (`Err("zaman aşımı")`).
+
+### Processes and the environment
+
+```text
+import "std/process";
+
+fn main() {
+    let r = run_process("git", ["--version"]).unwrap();
+    print(r.code);          // exit code
+    print(r.stdout);        // standard output
+    print(r.stderr);
+    let sorted = run_process_input("sort", [], "b\na\n").unwrap();
+    print(env_var("HOME").unwrap_or("?"));
+    sleep_ms(100);
+}
+```
+
+The program is looked up on the PATH and run without a shell, so arguments are passed as they are; if you need shell features, run `"sh", ["-c", "..."]`.
+
+### The file system
+
+```alang
+import "std/fs";
+
+fn main() {
+    create_dir("data/2025").unwrap();               // with parent directories
+    write_file(join_path("data/2025", "a.txt"), "one\n").unwrap();
+    append_file("data/2025/a.txt", "two\n").unwrap();
+    print(list_dir("data/2025").unwrap());          // ["a.txt"]
+    print(path_exists("data") && is_dir("data"));
+    remove_path("data/2025/a.txt").unwrap();
+    remove_path("data/2025").unwrap();              // empty directories only
+    remove_path("data").unwrap();
+}
+```
+
+> `std/json` works in the playground; the networking, process and file system modules aren't available in the browser. The interpreter (`alang interp`) supports all of them.
+
+---
+
+## 20. Projects and packages
+
+Single-file programs need nothing extra. For programs with several files or with dependencies, create a **project**:
+
+```sh
+alang new app
+cd app
+alang run
+```
+
+`alang new` creates:
+
+```toml
+# alang.toml
+[package]
+name = "app"
+version = "0.1.0"
+main = "main.al"
+
+[dependencies]
+```
+
+Inside a project directory (or any of its subdirectories) `alang run`, `build`, `check`, `test` and `interp` need no file argument; the file named by `main` is used. `alang build` names the executable after the project.
+
+### Adding dependencies
+
+Packages come from git repositories or local directories:
+
+```sh
+alang add sqlite --git https://github.com/ahmetozcan9211/alang --dir packages/sqlite
+alang add helpers --git https://github.com/someone/helpers --tag v1.2.0
+alang add local --path ../local-package
+```
+
+Import a package by its name:
+
+```text
+import "sqlite";            // the package's lib.al
+import "sqlite/extra.al";   // another file inside the package
+```
+
+- Without `--tag`, `--branch` or `--rev`, the repository's default branch is used. `--dir` is the package's directory inside the repository.
+- `alang add` adds a line to `alang.toml`, downloads the package and writes its exact commit to the **`alang.lock`** lock file. Commit the lock file: everyone who builds the project gets the same versions.
+- Packages are downloaded into a cache (`~/Library/Caches/alang` on macOS, `~/.cache/alang` on Linux, `%LOCALAPPDATA%\alang` on Windows; override with `ALANG_CACHE`). Missing packages are downloaded automatically by `alang run`.
+- Dependencies of packages are downloaded too. All names share one namespace, so two different packages can't have the same name.
+- Downloading packages requires `git`.
+
+| Command | What it does |
+|---|---|
+| `alang new <name>` | a new project directory |
+| `alang init` | turns the current directory into a project |
+| `alang add <name> --git <url> [--tag t \| --branch b \| --rev r] [--dir dir]` | a git dependency |
+| `alang add <name> --path <dir>` | a local dependency |
+| `alang remove <name>` | removes a dependency |
+| `alang fetch` | downloads the versions in the lock file |
+| `alang update [name...]` | updates dependencies to their latest versions |
+
+### Writing a package
+
+A package is a directory with a `lib.al` file at its root (and an `alang.toml` next to it if it has dependencies of its own). `lib.al` defines the package's functions, types and traits, and may `import` other files. Put the package in a git repository and tag it (`git tag v1.0.0`). See `packages/sqlite` in the repository for an example.
+
+### The SQLite package
+
+`packages/sqlite` in the alang repository lets you use SQLite databases. SQLite is bundled with the package and compiled once on first use (it takes a few seconds; after that the cached build is used).
+
+```text
+import "sqlite";
+
+fn main() {
+    let db = Db::open("notes.db").unwrap();
+    db.exec("CREATE TABLE IF NOT EXISTS person (name TEXT NOT NULL, age INTEGER)").unwrap();
+    db.execute("INSERT INTO person VALUES (?, ?)", [Text("Ada"), Int(36)]).unwrap();
+    for r in db.query("SELECT name, age FROM person WHERE age > ?", [Int(30)]).unwrap() {
+        print("{r.get_str("name").unwrap()}: {r.get_int("age").unwrap()}");
+    }
+    db.close();
+}
+```
+
+- `Db::open(path)`, `Db::memory()`; `exec(sql)` runs SQL without parameters (several statements are allowed); `execute(sql, params)` runs one statement with `?` parameters and returns the number of changed rows; `query` returns the rows and `query_one` the first row; `last_insert_id()`, `close()`.
+- Parameters and cells are `SqlValue`s: `Null`, `Int(int)`, `Float(float)`, `Text(str)`, `Blob(str)`. Always pass values as `?` parameters; never paste them into the SQL text.
+- A `Row` has `get(column)`, `get_int`, `get_float`, `get_str`, `at(i)` and `len()`.
+
+---
+
+## 21. Working with C (FFI)
+
+alang can call functions written in C directly, so you can wrap C libraries in alang packages (the SQLite package is written this way).
+
+```text
+extern include "helpers.c";                  // added to the generated code
+extern object "math.c" "-DFAST=1";           // compiled separately (flags are optional)
+extern lib "m";                              // linked with -lm
+extern lib "windows:ws2_32";                 // on Windows only
+
+extern fn square(x: int) -> int;
+extern fn greet(name: str) -> str;
+extern fn divide(a: int, b: int) -> Result<int, str>;
+```
+
+- **`extern fn`** declares a C function; its name is the same as in C. You call it like any other function.
+- **`extern include "file.c"`**: the C file is pasted into the generated code. Such files can use alang's runtime types and helpers (`AlStr`, `al_str_c`, `AlBuf`, `T_As`...) and may define their functions `static`.
+- **`extern object "file.c" "flags"`**: the C file is compiled separately and linked into the program. The compiled object is cached by content and compiler, which suits large C libraries.
+- **`extern lib "name"`** links a system library. A `windows:`, `unix:`, `linux:` or `macos:` prefix links it only on that platform.
+- Paths are relative to the directory of the file containing the `extern` line. `"std/handles.c"` adds the standard library's handle table (for handing C objects to the program as `int`s).
+
+Types and their C equivalents:
+
+| alang | C |
+|---|---|
+| `int` | `int64_t` |
+| `float` | `double` |
+| `bool` | `bool` |
+| `str` (parameter) | `AlStr *` (borrowed; `s->data`, `s->len`; `s->data` is NUL-terminated) |
+| `str` (return) | `AlStr *` (new; e.g. `al_str_c("...")`, `al_str_new(p, n)`) |
+| `[str]` (parameter) | `T_As *` (may be `NULL` for an empty array; `a->len`, `a->data[i]`) |
+| no return value | `void` |
+| `Result<T, str>` | `bool f(..., T *out, AlStr **err)`: on success fill `*out` and return `true`; on failure fill `*err` and return `false` |
+
+```text
+/* helpers.c */
+static AlStr *greet(AlStr *name) {
+    AlBuf b = {0};
+    al_buf_cstr(&b, "hello, ");
+    al_buf_str(&b, name);
+    return al_buf_finish(&b);
+}
+static bool divide(int64_t a, int64_t b, int64_t *out, AlStr **err) {
+    if (b == 0) { *err = al_str_c("division by zero"); return false; }
+    *out = a / b;
+    return true;
+}
+```
+
+C code is outside alang's safety checks: a faulty C function can crash the program. The interpreter (`alang interp`) and the playground can't run C code; the standard library's C functions are reimplemented in Rust for the interpreter.
+
+---
+
+## 22. Tests
+
+Functions whose names start with `test_` and that take no parameters are tests. `alang test` runs each of them in its own process, so if one panics (for example because an `assert` fails) the others still run:
+
+```alang
+fn add(a: int, b: int) -> int {
+    return a + b;
+}
+
+fn test_add() {
+    assert(add(2, 2) == 4);
+}
+
+fn test_negative() {
+    assert(add(-1, 1) == 0, "minus one plus one should be zero");
+}
+
+fn main() {
+    print(add(1, 2));
+}
+```
+
+```text
+$ alang test add.al
+add.al (2 test)
+  ok          test_add (3 ms)
+  ok          test_negative (2 ms)
+
+sonuç: 2 başarılı, 0 başarısız
+```
+
+- Given a file, the tests in that file run. In a project without a file argument, the tests in the entry file and in every `.al` file in the `tests/` directory run.
+- The output and panic message of a failing test are shown; if any test fails the command exits with code 1.
+- Tests don't need a `main` function; files in `tests/` may `import` the project's files.
+
+---
+
+## 23. Where to go next
 
 - Study the programs in `examples/`. `hesap_makinesi.al` (a tokenizer and parser for arithmetic), `hayat_oyunu.al` (Game of Life), `kelime_sayaci.al` (a word counter), `traitler.al` (traits) and `kapanislar.al` (closures) combine many features.
 - Read the [Language Reference](reference.md) for every detail.

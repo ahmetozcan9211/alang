@@ -74,6 +74,33 @@ pub struct Program {
     pub consts: Vec<ConstDef>,
     pub traits: Vec<TraitDef>,
     pub impls: Vec<ImplDef>,
+    /// `extern fn ad(...) -> T;`: C ile yazılmış fonksiyonlar (gövdesiz).
+    pub externs: Vec<FnDef>,
+    /// `extern include/object/lib "...";`: programla birlikte derlenecek C kodu ve kütüphaneler.
+    pub natives: Vec<Native>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum NativeKind {
+    /// C dosyası üretilen koda metin olarak eklenir (çalışma zamanı yardımcılarını kullanabilir).
+    Include,
+    /// C dosyası ayrıca derlenir (önbelleğe alınır) ve programa bağlanır.
+    Object,
+    /// Sistem kütüphanesi (`-l` ile bağlanır).
+    Lib,
+}
+
+#[derive(Debug, Clone)]
+pub struct Native {
+    pub kind: NativeKind,
+    /// Include/Object için dosyanın tam yolu, Lib için kütüphane adı
+    /// (isteğe bağlı platform öneki: "windows:ws2_32").
+    pub name: String,
+    /// Include/Object için dosyanın içeriği.
+    pub content: String,
+    /// Object için ek C derleyici bayrakları (`extern object "a.c" "-DX=1";`).
+    pub flags: String,
+    pub span: Span,
 }
 
 /// `trait Ad { fn m(self) -> T; fn varsayilan(self) { ... } }`
@@ -346,6 +373,8 @@ pub enum Builtin {
     Rand,
     ClockMs,
     Hash,
+    Chr,
+    FromByte,
     // str metotları
     SLen,
     SSubstr,
@@ -360,6 +389,7 @@ pub enum Builtin {
     SReplace,
     SRepeat,
     SChars,
+    SByte,
     // dizi metotları
     ALen,
     APush,
@@ -373,6 +403,8 @@ pub enum Builtin {
     ASort,
     AJoin,
     AClear,
+    /// `extern fn` ile bildirilmiş C fonksiyonu: `Checked::externs` indeksi.
+    Extern(u16),
 }
 
 // ---- yardımcılar ----

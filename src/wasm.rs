@@ -8,7 +8,7 @@ use crate::checker::{self, Checked};
 use crate::error::{Error, SourceMap};
 use crate::interp::{self, Host, Outcome};
 use crate::lsp::{write_json, Json};
-use crate::{ast, codegen, load_source, PRELUDE};
+use crate::{ast, codegen, load_source, Loader, PRELUDE};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -81,10 +81,12 @@ fn front(src: &str) -> (SourceMap, Result<Checked, Vec<Error>>) {
             p.display()
         )))
     };
-    if let Err(e) = load_source("<prelude>".into(), PRELUDE.into(), &mut sm, &mut prog, &mut HashSet::new(), &no_files) {
+    let ld = Loader::new(&no_files);
+    let mut seen = HashSet::new();
+    if let Err(e) = load_source("<prelude>".into(), PRELUDE.into(), &mut sm, &mut prog, &mut seen, &ld) {
         return (sm, Err(vec![e]));
     }
-    if let Err(e) = load_source("main.al".into(), src.to_string(), &mut sm, &mut prog, &mut HashSet::new(), &no_files) {
+    if let Err(e) = load_source("main.al".into(), src.to_string(), &mut sm, &mut prog, &mut seen, &ld) {
         return (sm, Err(vec![e]));
     }
     let r = checker::check(prog);
@@ -156,6 +158,12 @@ impl Host for WebHost {
     }
     fn seed(&mut self) -> u64 {
         unsafe { (al_random() * 9007199254740992.0) as u64 ^ (al_now() as u64).wrapping_mul(0x9E3779B97F4A7C15) }
+    }
+    fn sys(&mut self, name: &str, _args: &[crate::sys::Arg]) -> Result<crate::sys::Val, String> {
+        Err(format!(
+            "playground'da ağ, süreç, dosya sistemi ve C kütüphaneleri kullanılamaz ({}); programı bilgisayarınızda 'alang run' ile çalıştırın",
+            name
+        ))
     }
 }
 

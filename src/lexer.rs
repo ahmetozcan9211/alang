@@ -18,6 +18,7 @@ pub enum Tok {
     Impl,
     Trait,
     Import,
+    Extern,
     Return,
     If,
     Else,
@@ -87,6 +88,7 @@ impl Tok {
             Tok::Impl => "impl",
             Tok::Trait => "trait",
             Tok::Import => "import",
+            Tok::Extern => "extern",
             Tok::Return => "return",
             Tok::If => "if",
             Tok::Else => "else",
@@ -317,6 +319,7 @@ fn keyword(s: &str) -> Option<Tok> {
         "impl" => Tok::Impl,
         "trait" => Tok::Trait,
         "import" => Tok::Import,
+        "extern" => Tok::Extern,
         "return" => Tok::Return,
         "if" => Tok::If,
         "else" => Tok::Else,
@@ -387,11 +390,62 @@ fn lex_number(lx: &mut Lexer, span: Span) -> Result<Tok, Error> {
 fn lex_string(lx: &mut Lexer, span: Span) -> Result<Tok, Error> {
     lx.bump(); // açılış tırnağı
     let mut s = String::new();
+    // `{ifade}` içindeyken derinlik > 0: ifade içindeki metinler ("{f("x")}") olduğu gibi kopyalanır.
+    let mut depth = 0usize;
     loop {
         let esc_span = lx.span();
+        if depth > 0 {
+            match lx.bump() {
+                None | Some('\n') => return Err(Error::new("kapanmamış metin (\" eksik)", span)),
+                Some('{') => {
+                    depth += 1;
+                    s.push('{');
+                }
+                Some('}') => {
+                    depth -= 1;
+                    s.push('}');
+                }
+                Some('\\') => {
+                    s.push('\\');
+                    if let Some(c) = lx.bump() {
+                        s.push(c);
+                    }
+                }
+                Some('"') => {
+                    s.push('"');
+                    loop {
+                        match lx.bump() {
+                            None | Some('\n') => return Err(Error::new("kapanmamış metin (\" eksik)", span)),
+                            Some('\\') => {
+                                s.push('\\');
+                                if let Some(c) = lx.bump() {
+                                    s.push(c);
+                                }
+                            }
+                            Some('"') => {
+                                s.push('"');
+                                break;
+                            }
+                            Some(c) => s.push(c),
+                        }
+                    }
+                }
+                Some(c) => s.push(c),
+            }
+            continue;
+        }
         match lx.bump() {
             None | Some('\n') => return Err(Error::new("kapanmamış metin (\" eksik)", span)),
             Some('"') => break,
+            Some('{') => {
+                if lx.peek() == Some('{') {
+                    lx.bump();
+                    s.push_str("{{");
+                } else {
+                    depth = 1;
+                    s.push('{');
+                }
+            }
             Some('\\') => match lx.bump() {
                 Some('n') => s.push('\n'),
                 Some('t') => s.push('\t'),
@@ -399,9 +453,30 @@ fn lex_string(lx: &mut Lexer, span: Span) -> Result<Tok, Error> {
                 Some('0') => s.push('\0'),
                 Some('\\') => s.push('\\'),
                 Some('"') => s.push('"'),
+                Some('x') => {
+                    let h: String = [lx.bump(), lx.bump()].iter().flatten().collect();
+                    match u8::from_str_radix(&h, 16) {
+                        Ok(v) if h.len() == 2 && v < 0x80 => s.push(v as char),
+                        _ => return Err(Error::new("\\x kaçışı iki onaltılık basamak ister ve en fazla \\x7F olabilir", esc_span)),
+                    }
+                }
+                Some('u') => {
+                    let mut h = String::new();
+                    let ok = lx.bump() == Some('{') && loop {
+                        match lx.bump() {
+                            Some('}') => break true,
+                            Some(c) if c.is_ascii_hexdigit() && h.len() < 6 => h.push(c),
+                            _ => break false,
+                        }
+                    };
+                    match u32::from_str_radix(&h, 16).ok().and_then(char::from_u32) {
+                        Some(c) if ok => s.push(c),
+                        _ => return Err(Error::new("\\u kaçışı \\u{1F600} biçiminde geçerli bir kod noktası ister", esc_span)),
+                    }
+                }
                 _ => {
                     return Err(Error::new(
-                        "geçersiz kaçış dizisi (\\n, \\t, \\r, \\0, \\\\, \\\" desteklenir)",
+                        "geçersiz kaçış dizisi (\\n, \\t, \\r, \\0, \\\\, \\\", \\x41, \\u{1F600} desteklenir)",
                         esc_span,
                     ))
                 }
