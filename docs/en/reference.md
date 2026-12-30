@@ -82,7 +82,7 @@ extern include "file.c";   extern object "file.c" "flags";   extern lib "name";
 - **fn:** without a return type the function returns nothing. A function returning a value must `return` on every path, but `panic(...)`, `exit(...)` and a `while true` loop without `break` also count as ending a path.
 - **main:** takes no parameters; its return type is either absent or `int` (used as the exit code).
 
-User definitions may override prelude functions (for example `min` and `max`).
+User definitions may override prelude functions (for example `min` and `max`); this only affects user code, and the prelude's own methods (e.g. `chunks`) keep using their own definitions. Types and traits cannot reuse the name of a prelude type or trait.
 
 ## 4. Statements
 

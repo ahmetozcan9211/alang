@@ -323,6 +323,8 @@ const MESSAGES: &[(&str, &str)] = &[
     ("trait metotlarına 'pub' yazılmaz; trait'in kendisi kadar görünürler", "'pub' is not allowed on trait methods; they are as visible as the trait itself"),
     ("boş tuple '()' tipi yok; değer döndürmeyen fonksiyonlarda dönüş tipini yazmayın", "there is no empty tuple type '()'; leave out the return type of functions that return nothing"),
     ("'impl Trait' yalnızca bir parametrenin tipi olarak yazılabilir; burada bir tip parametresi kullanın (fn f<T: Trait>)", "'impl Trait' can only be written as a parameter's type; use a type parameter here (fn f<T: Trait>)"),
+    ("'{}' prelude'da tanımlı bir tiptir; başka bir ad seçin", "'{}' is a type defined in the prelude; choose another name"),
+    ("'{}' prelude'da tanımlı bir trait'tir; başka bir ad seçin", "'{}' is a trait defined in the prelude; choose another name"),
     ("'where' içinde bilinmeyen tip parametresi '{}'", "unknown type parameter '{}' in 'where'"),
     ("bilinmeyen tip parametresi '{}'", "unknown type parameter '{}'"),
     ("'self' yalnızca impl bloklarındaki metotlarda kullanılabilir", "'self' can only be used in methods inside impl blocks"),

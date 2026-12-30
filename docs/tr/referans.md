@@ -82,7 +82,7 @@ extern include "dosya.c";   extern object "dosya.c" "bayraklar";   extern lib "a
 - **fn:** dönüş tipi yazılmazsa fonksiyon değer döndürmez. Değer döndüren fonksiyonlar her yolda `return` etmelidir. Ancak `panic(...)`, `exit(...)` ve içinde `break` olmayan bir `while true` döngüsü de yolu sonlandırmış sayılır.
 - **main:** parametre almaz, dönüş tipi yoktur ya da `int`'tir (çıkış kodu olarak kullanılır).
 
-Prelude'daki fonksiyonlar (örneğin `min`, `max`) kullanıcı tanımlarıyla geçersiz kılınabilir.
+Prelude'daki fonksiyonlar (örneğin `min`, `max`) kullanıcı tanımlarıyla geçersiz kılınabilir; bu yalnızca kullanıcı kodunu etkiler, prelude'un kendi metotları (örn. `chunks`) kendi tanımlarını kullanmaya devam eder. Prelude tipleri ve trait'leriyle aynı adlı tip ya da trait tanımlanamaz.
 
 ## 4. Deyimler
 

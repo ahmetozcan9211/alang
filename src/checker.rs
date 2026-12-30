@@ -328,7 +328,8 @@ pub fn check(prog: Program) -> Result<Checked, Vec<Error>> {
 }
 
 /// Denetler; `index` açıksa kaynaktaki adların sembol kaydını da döndürür (hata olsa bile).
-pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<Sym>) {
+pub fn analyze(mut prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<Sym>) {
+    crate::modules::isolate_prelude(&mut prog);
     let modules = prog.modules.clone();
     let mut c = Checker {
         env: TypeEnv::default(),
@@ -406,15 +407,31 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
         .map(|s| (&s.name, s.tparams.len(), s.span))
         .chain(enums.iter().map(|e| (&e.name, e.tparams.len(), e.span)));
     let mut reserved = HashSet::new();
+    let mut first_file: HashMap<String, usize> = HashMap::new();
     for (name, n, span) in names {
         if matches!(name.as_str(), "int" | "float" | "bool" | "str" | "void") {
             c.errors.push(Error::new(format!("'{}' yerleşik bir tip adıdır", name), span));
             reserved.insert(name.clone());
-        } else if c.arity.insert(name.clone(), n).is_some() {
-            c.errors.push(Error::new(format!("'{}' tipi zaten tanımlı", name), span));
+        } else if let Some(&f) = first_file.get(name) {
+            // ilk tanım geçerli kalır (sonrakiler onun kullanımlarını bozmasın)
+            if f == 0 && span.file != 0 {
+                // prelude tipiyle çakışma: devam etmek yalnızca prelude içinde anlaşılmaz hatalar üretir
+                let e = Error::new(format!("'{}' prelude'da tanımlı bir tiptir; başka bir ad seçin", name), span);
+                return (Err(vec![e]), c.syms);
+            } else {
+                c.errors.push(Error::new(format!("'{}' tipi zaten tanımlı", name), span));
+            }
+        } else {
+            first_file.insert(name.clone(), span.file);
+            c.arity.insert(name.clone(), n);
         }
     }
 
+    // prelude trait'iyle aynı adlı kullanıcı trait'i
+    if let Some(t) = traits.iter().find(|t| t.span.file != 0 && traits.iter().any(|o| o.span.file == 0 && o.name == t.name)) {
+        let e = Error::new(format!("'{}' prelude'da tanımlı bir trait'tir; başka bir ad seçin", t.name), t.span);
+        return (Err(vec![e]), c.syms);
+    }
     c.trait_names = traits.iter().map(|t| t.name.clone()).collect();
     for (name, base, mut args) in trait_insts {
         if args.iter_mut().all(|t| c.resolve_type(t, &[], Span::default()).is_ok()) {

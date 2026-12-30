@@ -505,3 +505,44 @@ impl<'a> Ctx<'a> {
         }
     }
 }
+
+/// Kullanıcı bir prelude fonksiyonunu (aynı adla) geçersiz kıldığında prelude'un kendi içindeki
+/// çağrılar yine prelude'un tanımına gitmeli: o tanım `prelude.ad` olarak yeniden adlandırılır ve
+/// prelude'daki (dosya 0) başvurular ona bağlanır.
+pub fn isolate_prelude(p: &mut Program) {
+    let user: HashSet<&str> = p.fns.iter().filter(|f| f.span.file != 0 && !f.name.contains("::")).map(|f| f.name.as_str()).collect();
+    let over: HashSet<String> = p.fns.iter().filter(|f| f.span.file == 0 && user.contains(f.name.as_str())).map(|f| f.name.clone()).collect();
+    if over.is_empty() {
+        return;
+    }
+    fn split<T>(v: &mut Vec<T>, file0: impl Fn(&T) -> bool) -> (Vec<bool>, Vec<T>, Vec<T>) {
+        let mut mask = vec![];
+        let (mut a, mut b) = (vec![], vec![]);
+        for x in std::mem::take(v) {
+            let z = file0(&x);
+            mask.push(z);
+            if z { a.push(x) } else { b.push(x) }
+        }
+        (mask, a, b)
+    }
+    fn join<T>(mask: Vec<bool>, a: Vec<T>, b: Vec<T>) -> Vec<T> {
+        let (mut a, mut b) = (a.into_iter(), b.into_iter());
+        mask.into_iter().map(|z| if z { a.next().unwrap() } else { b.next().unwrap() }).collect()
+    }
+    let mut tmp = Program::default();
+    let (fm, fa, fb) = split(&mut p.fns, |f| f.span.file == 0);
+    let (tm, ta, tb) = split(&mut p.traits, |t| t.span.file == 0);
+    let (im, ia, ib) = split(&mut p.impls, |i| i.span.file == 0);
+    let (cm, ca, cb) = split(&mut p.consts, |c| c.span.file == 0);
+    (tmp.fns, tmp.traits, tmp.impls, tmp.consts) = (fa, ta, ia, ca);
+    let mut mods = HashMap::new();
+    mods.insert("prelude".to_string(), ModInfo { values: over.clone(), ..Default::default() });
+    Ctx::new(None, HashMap::new(), vec!["prelude".to_string()], &mods).program(&mut tmp);
+    for f in tmp.fns.iter_mut().filter(|f| over.contains(&f.name)) {
+        f.name = format!("prelude.{}", f.name);
+    }
+    p.fns = join(fm, tmp.fns, fb);
+    p.traits = join(tm, tmp.traits, tb);
+    p.impls = join(im, tmp.impls, ib);
+    p.consts = join(cm, tmp.consts, cb);
+}
