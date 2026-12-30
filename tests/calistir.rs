@@ -277,10 +277,42 @@ fn dil_sunucusu_calisir() {
     let diag = recv();
     assert!(diag.contains("'y'") && diag.contains(r#""line":10"#), "{diag}");
 
+    // biçimlendirme: dağınık girinti düzeltilir
+    let messy = "fn main() {\nprint(1)  ;\n}\n";
+    send(format!(
+        r#"{{"jsonrpc":"2.0","method":"textDocument/didChange","params":{{"textDocument":{{"uri":"{}","version":3}},"contentChanges":[{{"text":"{}"}}]}}}}"#,
+        uri,
+        esc(messy)
+    ));
+    recv();
+    send(format!(r#"{{"jsonrpc":"2.0","id":8,"method":"textDocument/formatting","params":{{"textDocument":{{"uri":"{}"}},"options":{{"tabSize":4,"insertSpaces":true}}}}}}"#, uri));
+    let f = recv();
+    assert!(f.contains(r#""newText":"fn main() {\n    print(1);\n}\n""#), "{f}");
+
     send(r#"{"jsonrpc":"2.0","id":9,"method":"shutdown","params":null}"#.into());
     recv();
     send(r#"{"jsonrpc":"2.0","method":"exit"}"#.into());
     assert!(child.wait().unwrap().success());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// `alang fmt`: depodaki programlar zaten biçimli; dağınık bir dosya düzeltilir ve aynı çalışır.
+#[test]
+fn bicimlendirici_calisir() {
+    let mut files = al_files("examples");
+    files.extend(al_files("tests/bellek"));
+    files.extend(al_files("tests/std"));
+    let out = alang().arg("fmt").arg("--check").args(&files).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
+    let dir = std::env::temp_dir().join(format!("alang-fmt-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let f = dir.join("d.al");
+    fs::write(&f, "fn kare(x:int)->int{\nreturn x*x  ;\n}\nfn main(){\n\n\n      print(kare(7))\n}\n").unwrap();
+    assert!(!alang().arg("fmt").arg("--check").arg(&f).output().unwrap().status.success());
+    assert!(alang().arg("fmt").arg(&f).output().unwrap().status.success());
+    assert_eq!(fs::read_to_string(&f).unwrap(), "fn kare(x: int) -> int {\n    return x * x;\n}\nfn main() {\n    print(kare(7))\n}\n");
+    let r = alang().arg("run").arg(&f).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&r.stdout), "49\n");
     let _ = fs::remove_dir_all(&dir);
 }
 

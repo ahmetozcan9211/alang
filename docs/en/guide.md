@@ -1511,7 +1511,8 @@ alang build file.al -o prog    # produce an executable
 alang check file.al            # only check for errors (fast)
 alang emit-c file.al           # show the generated C code
 alang interp file.al [args...] # run with the interpreter, no C compiler needed
-alang test file.al             # run the test_ functions (chapter 22)
+alang test file.al             # run the test_ functions (chapter 23)
+alang fmt file.al              # format the code (--check: only check)
 alang lsp                      # language server (for editors)
 alang new name / add / remove / fetch / update   # projects and packages (chapter 20)
 alang version
@@ -1539,6 +1540,7 @@ Each error shows the file name, line and column, the source line, and a caret po
 - **Hover:** a variable's type, a function's signature, a struct's fields.
 - **Go to definition** (F12 or Cmd/Ctrl+click): also into imported files and the prelude.
 - **Document symbols** (Cmd/Ctrl+Shift+O) and **completion**.
+- **Formatting** (Shift+Alt+F): the same as `alang fmt`.
 - An **alang: Run file** command (Cmd/Ctrl+F5).
 
 The extension looks for the compiler in the `alang.serverPath` setting first, then in the workspace's `target/release/alang`, and finally on `PATH`. In other editors that support LSP (Neovim, Helix, Zed...), just configure `alang lsp` as the server command.

@@ -584,6 +584,7 @@ impl Server {
                     ("hoverProvider", Json::Bool(true)),
                     ("definitionProvider", Json::Bool(true)),
                     ("documentSymbolProvider", Json::Bool(true)),
+                    ("documentFormattingProvider", Json::Bool(true)),
                     ("completionProvider", obj(vec![("triggerCharacters", Json::Arr(vec![]))])),
                 ]);
                 let info = obj(vec![("name", s("alang")), ("version", s(env!("CARGO_PKG_VERSION")))]);
@@ -614,6 +615,23 @@ impl Server {
                     for f in files {
                         self.notify("textDocument/publishDiagnostics", obj(vec![("uri", s(f)), ("diagnostics", Json::Arr(vec![]))]));
                     }
+                }
+            }
+            "textDocument/formatting" => {
+                let text = self.docs.get(&uri).cloned().unwrap_or_default();
+                let out = crate::fmt::format(&text);
+                let same_tokens = |a: &str, b: &str| match (crate::lexer::lex(a, 0), crate::lexer::lex(b, 0)) {
+                    (Ok(x), Ok(y)) => x.into_iter().map(|t| t.tok).eq(y.into_iter().map(|t| t.tok)),
+                    _ => false,
+                };
+                // sözcük hatası olan ya da zaten biçimli belgeye dokunma
+                if out == text || !same_tokens(&text, &out) {
+                    self.reply(&id, Json::Arr(vec![]));
+                } else {
+                    let end = obj(vec![("line", n(text.lines().count() + 1)), ("character", n(0))]);
+                    let start = obj(vec![("line", n(0)), ("character", n(0))]);
+                    let edit = obj(vec![("range", obj(vec![("start", start), ("end", end)])), ("newText", s(out))]);
+                    self.reply(&id, Json::Arr(vec![edit]));
                 }
             }
             "textDocument/hover" => {

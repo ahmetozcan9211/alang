@@ -1505,7 +1505,8 @@ alang build dosya.al -o program      # çalıştırılabilir dosya üret
 alang check dosya.al                 # yalnızca hataları denetle (hızlı)
 alang emit-c dosya.al                # üretilen C kodunu göster
 alang interp dosya.al [argümanlar...] # C derleyicisi olmadan yorumlayıcıyla çalıştır
-alang test dosya.al                  # test_ fonksiyonlarını çalıştır (bölüm 22)
+alang test dosya.al                  # test_ fonksiyonlarını çalıştır (bölüm 23)
+alang fmt dosya.al                   # kodu standart biçime getir (--check: yalnızca denetle)
 alang lsp                            # dil sunucusu (editörler için)
 alang new ad / add / remove / fetch / update   # projeler ve paketler (bölüm 20)
 alang version
@@ -1531,6 +1532,7 @@ Her hata dosya adını, satır ve sütun numarasını, ilgili kaynak satırını
 - **Üzerine gelince bilgi:** değişkenin tipi, fonksiyonun imzası, struct'ın alanları.
 - **Tanıma git** (F12 ya da Cmd/Ctrl+tık): içe aktarılan dosyalara ve prelude'a da gider.
 - **Sembol listesi** (Cmd/Ctrl+Shift+O) ve **tamamlama**.
+- **Biçimlendirme** (Shift+Alt+F): `alang fmt` ile aynı.
 - **alang: Dosyayı çalıştır** komutu (Cmd/Ctrl+F5).
 
 Eklenti derleyiciyi önce `alang.serverPath` ayarında, sonra çalışma alanındaki `target/release/alang` dosyasında, en son `PATH`'te arar. Neovim, Helix, Zed gibi LSP destekleyen diğer editörlerde komut olarak `alang lsp` vermeniz yeterlidir.

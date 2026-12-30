@@ -21,6 +21,7 @@ kullanım:
   alang build [dosya.al] [-o çıktı]      çalıştırılabilir dosya üret
   alang check [dosya.al]                 yalnızca hataları denetle
   alang test [dosya.al]                  test_ ile başlayan fonksiyonları çalıştır
+  alang fmt [dosyalar...] [--check]      kodu standart biçime getir (--check: yalnızca denetle)
   alang emit-c [dosya.al]                üretilen C kodunu yazdır
   alang interp [dosya.al] [argümanlar...] C derleyicisi olmadan yorumlayıcıyla çalıştır
   alang lsp                              dil sunucusunu başlat (editörler için)
@@ -184,6 +185,9 @@ fn main() {
         println!("alang {VERSION}");
         return;
     }
+    if cmd == "fmt" {
+        process::exit(format_command(&args[1..]));
+    }
     if matches!(cmd.as_str(), "new" | "init" | "add" | "remove" | "fetch" | "update") {
         package_command(cmd, &args[1..]);
         return;
@@ -290,6 +294,63 @@ fn report(sm: &SourceMap, errors: &[Error]) -> ! {
     }
     eprintln!("\n{} hata bulundu; derleme durduruldu.", errors.len());
     process::exit(1);
+}
+
+/// `alang fmt`: dosyaları (verilmezse projedeki tüm .al dosyalarını) biçimlendirir.
+fn format_command(args: &[String]) -> i32 {
+    let check = args.iter().any(|a| a == "--check");
+    let mut files: Vec<PathBuf> = args.iter().filter(|a| *a != "--check").map(PathBuf::from).collect();
+    if files.is_empty() {
+        let root = project_root();
+        collect_al(&root, &mut files);
+        files.sort();
+    }
+    let mut changed = 0;
+    for f in &files {
+        let src = fs::read_to_string(f).unwrap_or_else(|e| fail(format!("{}: {}", f.display(), e)));
+        let out = alang::fmt::format(&src);
+        if out == src {
+            continue;
+        }
+        // güvenlik: biçimlendirme yalnızca boşlukları değiştirmeli
+        let toks = |s: &str| alang::lexer::lex(s, 0).map(|ts| ts.into_iter().map(|t| t.tok).collect::<Vec<_>>());
+        match (toks(&src), toks(&out)) {
+            (Ok(a), Ok(b)) if a == b => {}
+            (Err(_), _) => {
+                eprintln!("atlandı (sözcük hatası var, önce 'alang check'): {}", f.display());
+                continue;
+            }
+            _ => fail(format!("iç hata: biçimlendirme {} dosyasının anlamını değiştirirdi; lütfen bildirin", f.display())),
+        }
+        changed += 1;
+        if check {
+            println!("biçimsiz: {}", f.display());
+        } else {
+            fs::write(f, out).unwrap_or_else(|e| fail(format!("{}: {}", f.display(), e)));
+            println!("biçimlendirildi: {}", f.display());
+        }
+    }
+    if check && changed > 0 {
+        1
+    } else {
+        0
+    }
+}
+
+fn collect_al(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(rd) = fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let p = e.path();
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') || name == "target" {
+            continue;
+        }
+        if p.is_dir() {
+            collect_al(&p, out);
+        } else if p.extension().is_some_and(|x| x == "al") {
+            out.push(p);
+        }
+    }
 }
 
 /// `alang test`: dosyadaki `test_` ile başlayan parametresiz fonksiyonları ayrı

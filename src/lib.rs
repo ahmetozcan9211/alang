@@ -9,6 +9,7 @@ pub mod interp;
 pub mod lexer;
 pub mod lsp;
 pub mod parser;
+pub mod fmt;
 pub mod pkg;
 pub mod sys;
 pub mod types;
