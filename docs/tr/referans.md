@@ -125,7 +125,7 @@ let Desen(adlar) = ifade else { ... };
 | `(d1, ..., dn)` | tuple ve tüm alt desenler | alt desenlerdekiler |
 | `d1 \| d2 \| ...` | herhangi biri | (bağlayamaz) |
 
-**Kapsayıcılık:** bir `match` ifadesi ya her şeyi yakalayan bir kol (`_` ya da `ad`) içermeli ya da (enum için) her varyantı, (bool için) iki değeri de kapsamalıdır. Alt deseni her şeyi yakalamayan bir kol (`Some(0)` gibi) o varyantı tam kapsamış sayılmaz.
+**Kapsayıcılık:** bir `match` olası her değeri kapsamalıdır. Derleyici desenleri iç içe inceler: `(true, _)` ve `(false, _)` bir `(bool, bool)` değerini, `Some(Daire(_))`, `Some(Kare(_))`, `Some(Bos)` ve `None` bir `Option<Sekil>` değerini tam kapsar. Tamsayı ve metin desenleri sonlu bir küme oluşturmaz; onlar için her şeyi yakalayan bir kol (`_` ya da `ad`) gerekir. Kapsanmayan bir durum varsa hata mesajı bir örnek gösterir: `eksik: Some(None)`.
 
 ## 6. İfadeler ve öncelik
 

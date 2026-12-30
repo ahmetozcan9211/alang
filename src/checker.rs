@@ -1995,30 +1995,107 @@ impl Checker {
             self.scopes.pop();
             r?;
         }
-        let exhaustive = catch_all
-            || match &variants {
-                Some(vs) => covered.len() == vs.len(),
-                None => st == Type::Bool && t_cov && f_cov,
-            };
-        if !exhaustive {
-            let missing = match &variants {
-                Some(vs) => {
-                    let m: Vec<&str> = vs
-                        .iter()
-                        .enumerate()
-                        .filter(|(i, _)| !covered.contains(i))
-                        .map(|(_, (n, _))| n.as_str())
-                        .collect();
-                    format!(" (eksik: {})", m.join(", "))
-                }
-                None => String::new(),
-            };
-            return err(format!("match tüm durumları kapsamıyor{}; eksikleri ekleyin ya da '_' kolu kullanın", missing), span);
+        let _ = (&variants, &covered, catch_all, t_cov, f_cov);
+        // kapsayıcılık: eşleşmeyen bir değer örneği aranır (Maranget'in "usefulness" algoritması)
+        let rows: Vec<Vec<Pat>> = arms.iter().flat_map(|a| a.pats.iter().map(|p| vec![Pat::of(p)])).collect();
+        if let Some(w) = self.witness(&rows, std::slice::from_ref(&st), 0) {
+            let shown = self.show_pat(&w[0], &st);
+            return err(format!("match tüm durumları kapsamıyor (eksik: {}); eksikleri ekleyin ya da '_' kolu kullanın", shown), span);
         }
         Ok(match value {
             None => Type::Void,
             Some(exp) => result.or_else(|| exp.cloned()).unwrap_or(Type::Void),
         })
+    }
+
+    /// Bir tipin kurucuları: (ad, alt tipler). `None`: sonsuz ya da açık küme (int, str, ...).
+    fn ctors(&self, t: &Type) -> Option<Vec<(Ctor, Vec<Type>)>> {
+        if *t == Type::Bool {
+            return Some(vec![(Ctor::Bool(false), vec![]), (Ctor::Bool(true), vec![])]);
+        }
+        if let Type::Named(n, _) = t {
+            if tuple_arity(n).is_some() {
+                let fs = self.env.struct_fields(t)?;
+                return Some(vec![(Ctor::Tuple, fs.into_iter().map(|(_, t)| t).collect())]);
+            }
+        }
+        let vs = self.env.enum_variants(t)?;
+        Some(vs.into_iter().enumerate().map(|(i, (_, ts))| (Ctor::Variant(i), ts)).collect())
+    }
+
+    /// `rows` matrisinin kapsamadığı bir değer örneği (tipler `tys`); kapsıyorsa `None`.
+    fn witness(&self, rows: &[Vec<Pat>], tys: &[Type], depth: usize) -> Option<Vec<Pat>> {
+        if tys.is_empty() {
+            return rows.is_empty().then(Vec::new);
+        }
+        if depth > 64 {
+            return None;
+        }
+        let t = &tys[0];
+        let heads: Vec<&Ctor> = rows.iter().filter_map(|r| match &r[0] {
+            Pat::Ctor(c, _) => Some(c),
+            Pat::Wild => None,
+        }).collect();
+        let all = self.ctors(t);
+        let complete = all.as_ref().is_some_and(|cs| !cs.is_empty() && cs.iter().all(|(c, _)| heads.contains(&c)));
+        if complete {
+            for (c, sub) in all.unwrap() {
+                let spec: Vec<Vec<Pat>> = rows
+                    .iter()
+                    .filter_map(|r| match &r[0] {
+                        Pat::Ctor(c2, subs) if *c2 == c => Some(subs.iter().cloned().chain(r[1..].iter().cloned()).collect()),
+                        Pat::Ctor(..) => None,
+                        Pat::Wild => Some(std::iter::repeat_n(Pat::Wild, sub.len()).chain(r[1..].iter().cloned()).collect()),
+                    })
+                    .collect();
+                let tys2: Vec<Type> = sub.iter().cloned().chain(tys[1..].iter().cloned()).collect();
+                if let Some(mut w) = self.witness(&spec, &tys2, depth + 1) {
+                    let rest = w.split_off(sub.len());
+                    let mut out = vec![Pat::Ctor(c, w)];
+                    out.extend(rest);
+                    return Some(out);
+                }
+            }
+            return None;
+        }
+        let def: Vec<Vec<Pat>> = rows.iter().filter(|r| matches!(r[0], Pat::Wild)).map(|r| r[1..].to_vec()).collect();
+        let w = self.witness(&def, &tys[1..], depth + 1)?;
+        // eksik bir kurucu (varsa), yoksa `_`
+        let first = match all {
+            Some(cs) if !heads.is_empty() => match cs.into_iter().find(|(c, _)| !heads.contains(&c)) {
+                Some((c, sub)) => Pat::Ctor(c, vec![Pat::Wild; sub.len()]),
+                None => Pat::Wild,
+            },
+            _ => Pat::Wild,
+        };
+        let mut out = vec![first];
+        out.extend(w);
+        Some(out)
+    }
+
+    /// Eksik desen örneğinin yazımı.
+    fn show_pat(&self, p: &Pat, t: &Type) -> String {
+        match p {
+            Pat::Wild => "_".into(),
+            Pat::Ctor(Ctor::Bool(b), _) => b.to_string(),
+            Pat::Ctor(Ctor::Lit(s), _) => s.clone(),
+            Pat::Ctor(Ctor::Tuple, subs) => {
+                let fs = self.env.struct_fields(t).unwrap_or_default();
+                let parts: Vec<String> = subs.iter().zip(fs).map(|(s, (_, ft))| self.show_pat(s, &ft)).collect();
+                format!("({})", parts.join(", "))
+            }
+            Pat::Ctor(Ctor::Variant(i), subs) => {
+                let vs = self.env.enum_variants(t).unwrap_or_default();
+                let Some((name, ts)) = vs.get(*i) else { return "_".into() };
+                let name = print_name(name).to_string();
+                if subs.is_empty() {
+                    name
+                } else {
+                    let parts: Vec<String> = subs.iter().zip(ts).map(|(s, ft)| self.show_pat(s, ft)).collect();
+                    format!("{}({})", name, parts.join(", "))
+                }
+            }
+        }
     }
 
     /// Deseni `st` tipine karşı denetler, bağlanan değişkenleri tanımlar ve neyi kapsadığını döndürür.
@@ -3473,5 +3550,34 @@ fn params_in(t: &Type, out: &mut Vec<String>) {
             params_in(r, out)
         }
         _ => {}
+    }
+}
+
+/// Kapsayıcılık denetimi için sadeleştirilmiş desen.
+#[derive(Clone, Debug)]
+enum Pat {
+    Wild,
+    Ctor(Ctor, Vec<Pat>),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Ctor {
+    Variant(usize),
+    Tuple,
+    Bool(bool),
+    /// tamsayı ya da metin sabiti (sonsuz küme)
+    Lit(String),
+}
+
+impl Pat {
+    fn of(p: &Pattern) -> Pat {
+        match &p.kind {
+            PatKind::Wildcard | PatKind::Bind(_) | PatKind::Ident(_) => Pat::Wild,
+            PatKind::Int(n) => Pat::Ctor(Ctor::Lit(n.to_string()), vec![]),
+            PatKind::Str(s) => Pat::Ctor(Ctor::Lit(format!("{:?}", s)), vec![]),
+            PatKind::Bool(b) => Pat::Ctor(Ctor::Bool(*b), vec![]),
+            PatKind::Variant { subs, idx, .. } => Pat::Ctor(Ctor::Variant(*idx), subs.iter().map(Pat::of).collect()),
+            PatKind::Tuple(subs) => Pat::Ctor(Ctor::Tuple, subs.iter().map(Pat::of).collect()),
+        }
     }
 }

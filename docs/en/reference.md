@@ -125,7 +125,7 @@ let Pattern(names) = expr else { ... };
 | `(p1, ..., pn)` | the tuple and all sub-patterns | whatever the sub-patterns bind |
 | `p1 \| p2 \| ...` | any of them | (may not bind) |
 
-**Exhaustiveness:** a `match` must either have a catch-all arm (`_` or `name`) or cover every variant (for enums) or both values (for bool). An arm whose sub-patterns aren't catch-alls (such as `Some(0)`) does not count as covering that variant completely.
+**Exhaustiveness:** a `match` must cover every possible value. The compiler checks patterns in depth: `(true, _)` and `(false, _)` fully cover a `(bool, bool)` value; `Some(Circle(_))`, `Some(Square(_))`, `Some(Empty)` and `None` fully cover an `Option<Shape>`. Integer and string patterns don't form a finite set; they need a catch-all arm (`_` or `name`). When a case is missing, the error shows an example: `missing: Some(None)`.
 
 ## 6. Expressions and precedence
 
