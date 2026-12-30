@@ -2291,7 +2291,11 @@ error: 'x' cannot be changed; declare it with 'var' to change it ('inout' for pa
   |     ^
 ```
 
-Each error shows the file name, line and column, the source line, and a caret pointing at the exact spot. The compiler reports several errors at once (the first error in each function).
+Each error shows the file name, line and column, the source line, and a caret pointing at the exact spot. The compiler reports several errors at once (the first error in each function). When you write an undefined variable, function, type, field, method or variant name and a similar name exists, it is suggested:
+
+```text
+error: undefined variable 'totla'; did you mean 'total'?
+```
 
 ### Editor support
 

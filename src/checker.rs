@@ -1068,6 +1068,46 @@ fn diverges(b: &[Stmt]) -> bool {
     })
 }
 
+/// İki ad arasındaki düzenleme uzaklığı (harf ekleme, silme, değiştirme, yer değiştirme).
+fn edit_distance(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    let mut prev2: Vec<usize> = vec![0; b.len() + 1];
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for i in 1..=a.len() {
+        let mut cur = vec![i; b.len() + 1];
+        for j in 1..=b.len() {
+            let cost = usize::from(!a[i - 1].to_lowercase().eq(b[j - 1].to_lowercase()));
+            cur[j] = (prev[j] + 1).min(cur[j - 1] + 1).min(prev[j - 1] + cost);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                cur[j] = cur[j].min(prev2[j - 2] + 1);
+            }
+        }
+        prev2 = std::mem::replace(&mut prev, cur);
+    }
+    prev[b.len()]
+}
+
+/// Yazım hatası için en yakın aday: "; bunu mu demek istediniz: 'x'?" (yoksa boş).
+fn did_you_mean<'a>(name: &str, cands: impl IntoIterator<Item = &'a str>) -> String {
+    let n = name.chars().count();
+    let limit = if n <= 2 { 1 } else if n <= 5 { 2 } else { 3 };
+    let mut best: Option<(usize, &str)> = None;
+    for c in cands {
+        if c == name || c.starts_with("__") || c.contains('.') || c.contains("::") || c.contains('<') {
+            continue;
+        }
+        let d = edit_distance(name, c);
+        if d <= limit && best.is_none_or(|(bd, bc)| d < bd || (d == bd && c < bc)) {
+            best = Some((d, c));
+        }
+    }
+    match best {
+        Some((_, c)) => format!("; bunu mu demek istediniz: '{}'?", c),
+        None => String::new(),
+    }
+}
+
 /// Tip bir `dyn` içeriyor mu?
 fn mentions_dyn(t: &Type) -> bool {
     match t {
@@ -1247,7 +1287,7 @@ impl Checker {
                             span,
                         )
                     }
-                    None => return err(format!("bilinmeyen tip '{}'", n), span),
+                    None => return err(format!("bilinmeyen tip '{}'{}", n, self.suggest_type(n)), span),
                     Some(&k) if k != args.len() => {
                         return err(format!("'{}' tipi {} tip argümanı alır, {} verildi", n, k, args.len()), span)
                     }
@@ -1817,6 +1857,35 @@ impl Checker {
             }
         }
         Some((ty, mutable && !captured))
+    }
+
+    /// Tanımsız bir değişken adı için öneri: görünen değişkenler, sabitler ve fonksiyonlar.
+    fn suggest_var(&self, n: &str) -> String {
+        let vars = self.scopes.iter().flat_map(|s| s.keys().map(String::as_str));
+        let consts = self.consts.keys().map(String::as_str);
+        let fns = self.fns.keys().map(String::as_str);
+        did_you_mean(n, vars.chain(consts).chain(fns))
+    }
+
+    /// Tanımsız bir fonksiyon adı için öneri.
+    fn suggest_fn(&self, n: &str) -> String {
+        let fns = self.fns.keys().map(String::as_str);
+        let builtins = crate::lsp::BUILTINS.iter().map(|(b, _)| *b);
+        let vars = self.scopes.iter().flat_map(|s| s.keys().map(String::as_str));
+        did_you_mean(n, fns.chain(builtins).chain(vars))
+    }
+
+    /// Bilinmeyen bir tip adı için öneri.
+    fn suggest_type(&self, n: &str) -> String {
+        let builtin = ["int", "float", "bool", "str", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64"];
+        did_you_mean(n, self.arity.keys().map(String::as_str).chain(builtin))
+    }
+
+    /// Tipin metotları arasında öneri.
+    fn suggest_method(&self, ty: &Type, m: &str) -> String {
+        let Some(h) = ty.head() else { return String::new() };
+        let pre = format!("{}::", h);
+        did_you_mean(m, self.fns.keys().filter_map(|k| k.strip_prefix(pre.as_str())))
     }
 
     /// Değişken içinde bulunduğumuz kapanışın dışında mı tanımlı?
@@ -2408,7 +2477,8 @@ impl Checker {
                     }
                 }
                 let Some(i) = vs.iter().position(|(vn, _)| vn == name) else {
-                    return err(format!("'{}' enum'unda '{}' varyantı yok", st, name), pspan);
+                    let s = did_you_mean(name, vs.iter().map(|(vn, _)| vn.as_str()));
+                    return err(format!("'{}' enum'unda '{}' varyantı yok{}", st, name, s), pspan);
                 };
                 let payload = vs[i].1.clone();
                 if subs.len() != payload.len() {
@@ -2472,7 +2542,7 @@ impl Checker {
             ExprKind::Var(n) => match self.lookup_var(n) {
                 Some((t, m)) => (t, n.clone(), m),
                 None if self.consts.contains_key(n.as_str()) => return err(format!("'{}' bir sabit; değiştirilemez", n), span),
-                None => return err(format!("tanımsız değişken '{}'", n), span),
+                None => return err(format!("tanımsız değişken '{}'{}", n, self.suggest_var(n)), span),
             },
             ExprKind::Field(base, fname) => {
                 let (bt, root, m) = self.place(base)?;
@@ -2523,11 +2593,11 @@ impl Checker {
             if let Type::Named(sn, _) = bt {
                 self.visible_field(sn, field, span)?;
             }
-            return fs
-                .into_iter()
-                .find(|(n, _)| n == field)
-                .map(|(_, t)| t)
-                .ok_or_else(|| Error::new(format!("'{}' tipinde '{}' alanı yok", bt, field), span));
+            if let Some((_, t)) = fs.iter().find(|(n, _)| n == field) {
+                return Ok(t.clone());
+            }
+            let s = did_you_mean(field, fs.iter().map(|(n, _)| n.as_str()));
+            return err(format!("'{}' tipinde '{}' alanı yok{}", bt, field, s), span);
         }
         if self.env.enum_variants(bt).is_some() {
             return err(format!("'{}' bir enum; içindeki değerlere 'match' ile erişin", bt), span);
@@ -2756,7 +2826,7 @@ impl Checker {
                         e.span,
                     );
                 } else {
-                    return err(format!("tanımsız değişken '{}'", n), e.span);
+                    return err(format!("tanımsız değişken '{}'{}", n, self.suggest_var(&n)), e.span);
                 }
             }
         }
@@ -3012,7 +3082,8 @@ impl Checker {
             if self.env.enums.contains_key(name) {
                 return err(format!("'{}' bir enum; değer oluşturmak için '{}::Varyant(...)' kullanın", name, name), span);
             }
-            return err(format!("bilinmeyen struct '{}'", name), span);
+            let s = did_you_mean(name, self.env.structs.keys().map(String::as_str));
+            return err(format!("bilinmeyen struct '{}'{}", name, s), span);
         };
         let mut map = HashMap::new();
         if let Some(Type::Named(en, eargs)) = expected {
@@ -3023,7 +3094,8 @@ impl Checker {
         let mut seen = HashSet::new();
         for (fname, fe, fspan) in fields.iter_mut() {
             let Some(f) = def.fields.iter().find(|f| f.name == *fname) else {
-                return err(format!("'{}' struct'ında '{}' alanı yok", name, fname), *fspan);
+                let s = did_you_mean(fname, def.fields.iter().map(|f| f.name.as_str()));
+                return err(format!("'{}' struct'ında '{}' alanı yok{}", name, fname, s), *fspan);
             };
             if !seen.insert(fname.clone()) {
                 return err(format!("'{}' alanı birden fazla verildi", fname), *fspan);
@@ -3126,7 +3198,7 @@ impl Checker {
                     *callee = Callee::Path(en, n);
                     self.call(callee, args, parens, expected, span)
                 } else {
-                    err(format!("tanımsız fonksiyon '{}'", n), span)
+                    err(format!("tanımsız fonksiyon '{}'{}", n, self.suggest_fn(&n)), span)
                 }
             }
             Callee::Value(..) => {
@@ -3194,9 +3266,13 @@ impl Checker {
                 } else if self.traits.contains_key(&tn) {
                     err(format!("trait metotları tip üzerinden çağrılır: 'Tip::{}(...)' ya da generic kodda 'T::{}(...)'", m, m), span)
                 } else if !self.arity.contains_key(&tn) && !builtin_head(&tn) {
-                    err(format!("bilinmeyen tip '{}'", tn), span)
+                    err(format!("bilinmeyen tip '{}'{}", tn, self.suggest_type(&tn)), span)
                 } else {
-                    err(format!("'{}' tipinde '{}' adında bir metot ya da varyant yok", tn, m), span)
+                    let pre = format!("{}::", tn);
+                    let variants: Vec<String> = self.env.enums.get(tn.as_str()).map(|e| e.variants.iter().map(|v| v.name.clone()).collect()).unwrap_or_default();
+                    let methods = self.fns.keys().filter_map(|k| k.strip_prefix(pre.as_str()));
+                    let s = did_you_mean(&m, variants.iter().map(String::as_str).chain(methods));
+                    err(format!("'{}' tipinde '{}' adında bir metot ya da varyant yok{}", tn, m, s), span)
                 }
             }
             Callee::Method(..) => {
@@ -3306,7 +3382,7 @@ impl Checker {
                         }
                         let hint = match self.traits.iter().filter(|(_, t)| t.raw.iter().any(|(f, _)| f.name == m)).map(|(n, _)| n.as_str()).min() {
                             Some(tr) => format!(" ('{}' trait'ini uygulamayı düşünün)", tr),
-                            None => String::new(),
+                            None => self.suggest_method(&rt, &m),
                         };
                         return err(format!("'{}' tipinin '{}' adında bir metodu yok{}", rt, m, hint), span);
                     }
@@ -3983,4 +4059,19 @@ fn op_trait(op: BinOp) -> Option<(&'static str, &'static str)> {
         BinOp::Mod => ("Rem", "rem"),
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{did_you_mean, edit_distance};
+
+    #[test]
+    fn yazim_onerisi() {
+        assert_eq!(edit_distance("sayac", "sayc"), 1);
+        assert_eq!(edit_distance("uzunluk", "uzunlkuk"), 1);
+        assert_eq!(edit_distance("ab", "ba"), 1);
+        assert_eq!(did_you_mean("sayc", ["sayac", "sonuc"]), "; bunu mu demek istediniz: 'sayac'?");
+        assert_eq!(did_you_mean("x", ["toplam"]), "");
+        assert_eq!(did_you_mean("prnt", ["print", "__gizli", "geo.prnt"]), "; bunu mu demek istediniz: 'print'?");
+    }
 }

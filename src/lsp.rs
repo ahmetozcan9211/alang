@@ -377,7 +377,7 @@ const KEYWORDS: &[&str] = &[
     "for", "in", "break", "continue", "match", "true", "false", "inout", "self", "Self",
 ];
 
-const BUILTINS: &[(&str, &str)] = &[
+pub(crate) const BUILTINS: &[(&str, &str)] = &[
     ("print", "print(x)"),
     ("write", "write(x)"),
     ("to_str", "to_str(x) -> str"),

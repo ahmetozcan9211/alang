@@ -171,6 +171,14 @@ fn fill(tpl: &str, caps: &[String]) -> String {
 }
 
 fn translate(msg: &str) -> String {
+    // yazım önerisi eki ayrı çevrilir
+    const DYM: &str = "; bunu mu demek istediniz: '";
+    if let Some(i) = msg.rfind(DYM) {
+        if msg.ends_with("'?") {
+            let name = &msg[i + DYM.len()..msg.len() - 2];
+            return format!("{}; did you mean '{}'?", translate(&msg[..i]), name);
+        }
+    }
     for (tr, en) in MESSAGES {
         if let Some(caps) = matches(tr, msg) {
             let caps: Vec<String> = caps.into_iter().map(|(c, h)| if h == Hole::Tr { translate(&c) } else { c }).collect();

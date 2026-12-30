@@ -2282,7 +2282,11 @@ hata: 'x' değiştirilemez; değiştirmek için 'var' ile tanımlayın (parametr
   |     ^
 ```
 
-Her hata dosya adını, satır ve sütun numarasını, ilgili kaynak satırını ve sorunun tam yerini gösteren bir işaretçiyi içerir. Derleyici bir seferde birden fazla hatayı raporlar (her fonksiyon için ilk hatayı).
+Her hata dosya adını, satır ve sütun numarasını, ilgili kaynak satırını ve sorunun tam yerini gösteren bir işaretçiyi içerir. Derleyici bir seferde birden fazla hatayı raporlar (her fonksiyon için ilk hatayı). Tanımsız bir değişken, fonksiyon, tip, alan, metot ya da varyant adı yazdığınızda, yakın bir ad varsa önerilir:
+
+```text
+hata: tanımsız değişken 'topalm'; bunu mu demek istediniz: 'toplam'?
+```
 
 ### Editör desteği
 
