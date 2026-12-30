@@ -1,0 +1,4 @@
+# Satır sonları her platformda LF olsun (beklenen çıktı dosyaları Windows'ta da birebir karşılaştırılır).
+* text=auto eol=lf
+*.wasm binary
+*.png binary
