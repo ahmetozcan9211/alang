@@ -517,6 +517,19 @@ impl Parser {
     /// `if koşul { ... } else { ... }` ifadesi.
     fn if_expr(&mut self) -> Result<Expr, Error> {
         let span = self.expect(Tok::If)?;
+        if let Some((pat, e)) = self.if_let_head()? {
+            let then = self.value_block()?;
+            let els = if self.eat(&Tok::Else) {
+                if self.check(&Tok::If) {
+                    Some(vec![Stmt::Expr(self.if_expr()?)])
+                } else {
+                    Some(self.value_block()?)
+                }
+            } else {
+                None
+            };
+            return Ok(Expr::new(ExprKind::Match(Box::new(e), Self::if_let_arms(pat, then, els, span)), span));
+        }
         let cond = self.cond()?;
         let then = self.value_block()?;
         let els = if self.eat(&Tok::Else) {
@@ -613,7 +626,14 @@ impl Parser {
             }
             Tok::If => self.if_stmt(),
             Tok::While => {
-                self.advance();
+                let span = self.advance().span;
+                if let Some((pat, e)) = self.if_let_head()? {
+                    // `while let` → `while true { match ifade { DESEN => { ... }, _ => { break; } } }`
+                    let body = self.block()?;
+                    let arms = Self::if_let_arms(pat, body, Some(vec![Stmt::Break(span)]), span);
+                    let m = Stmt::Match { scrutinee: e, arms, span };
+                    return Ok(Stmt::While { cond: Expr::new(ExprKind::Bool(true), span), body: vec![m] });
+                }
                 let cond = self.cond()?;
                 let body = self.block()?;
                 Ok(Stmt::While { cond, body })
@@ -682,8 +702,37 @@ impl Parser {
         self.with_struct(false, |p| p.expr())
     }
 
+    /// `if let DESEN = ifade` başlığı (varsa): desen ve ifade.
+    fn if_let_head(&mut self) -> Result<Option<(Pattern, Expr)>, Error> {
+        if !self.eat(&Tok::Let) {
+            return Ok(None);
+        }
+        let pat = self.pattern()?;
+        self.expect(Tok::Eq)?;
+        let e = self.with_struct(false, |p| p.expr())?;
+        Ok(Some((pat, e)))
+    }
+
+    /// `if let` → `match ifade { DESEN => { ... }, _ => { else } }`
+    fn if_let_arms(pat: Pattern, then: Vec<Stmt>, els: Option<Vec<Stmt>>, span: Span) -> Vec<Arm> {
+        vec![Arm { pats: vec![pat], body: then }, Arm { pats: vec![Pattern { kind: PatKind::Wildcard, span }], body: els.unwrap_or_default() }]
+    }
+
     fn if_stmt(&mut self) -> Result<Stmt, Error> {
-        self.expect(Tok::If)?;
+        let span = self.expect(Tok::If)?;
+        if let Some((pat, e)) = self.if_let_head()? {
+            let then = self.block()?;
+            let els = if self.eat(&Tok::Else) {
+                if self.check(&Tok::If) {
+                    Some(vec![self.if_stmt()?])
+                } else {
+                    Some(self.block()?)
+                }
+            } else {
+                None
+            };
+            return Ok(Stmt::Match { scrutinee: e, arms: Self::if_let_arms(pat, then, els, span), span });
+        }
         let cond = self.cond()?;
         let then = self.block()?;
         let els = if self.eat(&Tok::Else) {

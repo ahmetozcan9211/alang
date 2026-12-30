@@ -907,6 +907,36 @@ fn main() {
 }
 ```
 
+### if let ve while let
+
+Tek bir desenle ilgileniyorsanız `match` yerine `if let` daha kısadır. `while let`, desen eşleştiği sürece döner:
+
+```alang
+fn al(inout xs: [int]) -> Option<int> {
+    if xs.len() == 0 {
+        return None;
+    }
+    return Some(xs.pop());
+}
+
+fn main() {
+    let x: Option<int> = Some(4);
+    if let Some(v) = x {
+        print(v * 10);                                  // 40
+    } else {
+        print("yok");
+    }
+    let n = if let Some(v) = x { v + 1 } else { 0 };    // ifade olarak da kullanılabilir
+    print(n);                                           // 5
+    var yigin = [1, 2, 3];
+    while let Some(t) = al(&yigin) {
+        print(t);                                       // 3, 2, 1
+    }
+}
+```
+
+`if let DESEN = x { A } else { B }`, `match x { DESEN => A, _ => B }` ile aynıdır; `else if let` zincirlenebilir.
+
 ---
 
 ## 11. Generic'ler

@@ -910,6 +910,36 @@ fn main() {
 }
 ```
 
+### if let and while let
+
+When you only care about one pattern, `if let` is shorter than `match`. `while let` loops for as long as the pattern matches:
+
+```alang
+fn take(inout xs: [int]) -> Option<int> {
+    if xs.len() == 0 {
+        return None;
+    }
+    return Some(xs.pop());
+}
+
+fn main() {
+    let x: Option<int> = Some(4);
+    if let Some(v) = x {
+        print(v * 10);                                  // 40
+    } else {
+        print("none");
+    }
+    let n = if let Some(v) = x { v + 1 } else { 0 };    // also works as an expression
+    print(n);                                           // 5
+    var stack = [1, 2, 3];
+    while let Some(t) = take(&stack) {
+        print(t);                                       // 3, 2, 1
+    }
+}
+```
+
+`if let PATTERN = x { A } else { B }` is the same as `match x { PATTERN => A, _ => B }`; `else if let` can be chained.
+
 ---
 
 ## 11. Generics

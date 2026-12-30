@@ -92,6 +92,7 @@ yer = ifade;                  yer += ifade;   (-= *= /= %=)
 ifade;
 return;                       return ifade;
 if koşul { ... } else if koşul { ... } else { ... }
+if let DESEN = ifade { ... } else { ... }     while let DESEN = ifade { ... }
 while koşul { ... }
 loop { ... }                  (while true ile aynı)
 for ad in başlangıç..bitiş { ... }      (bitiş hariç)
@@ -460,10 +461,10 @@ Yollar, bulundukları dosyaya göredir; `"std/handles.c"` standart tutamaç tabl
 ## 15. Bilinen kısıtlar (1.0)
 
 - Kapanışlar değerleri kopyalayarak yakalar; yakalanan değerler kapanış içinde değiştirilemez.
-- Generic trait argümanları somut tipler olmalıdır: `fn f<U, T: Donustur<U>>` ve `impl<T> Donustur<T> for Kutu<T>` yazılamaz.
+- `dyn` tiplerinde generic trait argümanları somut olmalıdır (`dyn Donustur<T>` yazılamaz; yerine trait sınırı kullanılır).
 - Bir trait (ya da generic bir trait'in bir örneği), aynı tip başı için yalnızca bir kez uygulanabilir (`impl Show for Kutu<int>` ve `impl Show for Kutu<str>` birlikte yazılamaz).
 - Generic fonksiyonlar yalnızca tip parametreleri beklenen tipten çıkarılabiliyorsa değer olarak kullanılabilir (`xs.map(id)` gibi çağrılarda dönüş tipi bilinmediği için tip notu gerekir).
 - Tek ondalıklı tip vardır (`float`, 64 bit).
 - Metinler bayt tabanlı indekslenir (karakterler için `chars()`); harf dönüşümü dile özgü değildir (Türkçe `i`/`İ` Unicode varsayılanını izler).
 - Görevler arasında paylaşılan değişebilir durum yoktur; iletişim kanallar, `spawn` yakalamaları ve `join` sonuçları üzerindendir. Yorumlayıcıda (ve playground'da) görevler tek thread'de sırayla çalışır.
-- `as` olmadan içe aktarılan modüller ortak ad alanını paylaşır; adları gizlemenin (`pub`/özel) ayrı bir yolu yoktur, `as` ile içe aktarılan modülün bütün üst düzey adlarına önekle ulaşılabilir.
+- `as` olmadan içe aktarılan modüller ortak ad alanını paylaşır; böyle iki modülde aynı adlı iki tanım bulunamaz.
