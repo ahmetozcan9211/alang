@@ -14,26 +14,26 @@ extern fn al_sys_fs_list(path: str) -> Result<str, str>;
 extern fn al_sys_fs_append(path: str, data: str) -> Result<int, str>;
 
 // Dosya ya da klasör var mı?
-fn path_exists(path: str) -> bool {
+pub fn path_exists(path: str) -> bool {
     return al_sys_fs_exists(path);
 }
 
-fn is_dir(path: str) -> bool {
+pub fn is_dir(path: str) -> bool {
     return al_sys_fs_is_dir(path);
 }
 
 // Dosyayı ya da boş klasörü siler.
-fn remove_path(path: str) -> Result<int, str> {
+pub fn remove_path(path: str) -> Result<int, str> {
     return al_sys_fs_remove(path);
 }
 
 // Klasörü üst klasörleriyle birlikte oluşturur; zaten varsa hata değildir.
-fn create_dir(path: str) -> Result<int, str> {
+pub fn create_dir(path: str) -> Result<int, str> {
     return al_sys_fs_mkdir(path);
 }
 
 // Klasördeki girdilerin adları (alfabetik).
-fn list_dir(path: str) -> Result<[str], str> {
+pub fn list_dir(path: str) -> Result<[str], str> {
     let s = al_sys_fs_list(path)?;
     if s.len() == 0 {
         return Ok([]);
@@ -42,12 +42,12 @@ fn list_dir(path: str) -> Result<[str], str> {
 }
 
 // Dosyanın sonuna ekler (dosya yoksa oluşturur); yazılan bayt sayısını döndürür.
-fn append_file(path: str, content: str) -> Result<int, str> {
+pub fn append_file(path: str, content: str) -> Result<int, str> {
     return al_sys_fs_append(path, content);
 }
 
 // Yolları birleştirir: join_path("veri", "a.txt") → "veri/a.txt"
-fn join_path(a: str, b: str) -> str {
+pub fn join_path(a: str, b: str) -> str {
     if a.len() == 0 || b.starts_with("/") {
         return b;
     }

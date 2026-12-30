@@ -1,8 +1,8 @@
 // aynı adları taşıyan başka bir modül
-struct Nokta {
+pub struct Nokta {
     piksel: int,
 }
 
-fn kare(a: float) -> float {
+pub fn kare(a: float) -> float {
     return a * 100.0;
 }

@@ -1599,16 +1599,16 @@ Methods: `Set::new()`, `Set::from(array)`, `len()`, `has(x)`, `add(x)`, `remove(
 
 ## 15. Modules
 
-You can split a program across several files. `import` makes everything in the named file (functions, types, constants) available:
+You can split a program across several files. `import` makes the definitions marked `pub` in the named file (functions, types, traits, constants) available:
 
 ```text
 // geometry.al
-const PI: float = 3.141592653589793;
+pub const PI: float = 3.141592653589793;
 
-struct Circle { r: float }
+pub struct Circle { r: float }
 
 impl Circle {
-    fn area(self) -> float { return PI * self.r * self.r; }
+    pub fn area(self) -> float { return PI * self.r * self.r; }
 }
 ```
 
@@ -1651,6 +1651,40 @@ fn main() {
 - Module names start with a lowercase letter. The same file can be imported several times under different names; it is still loaded once.
 - The standard library and packages can be imported this way too: `import "std/json" as json;`, `import "sqlite" as sql;`.
 - Printed values don't show the module prefix (`Circle { r: 2.0 }`); error messages do (`geo::Circle`).
+
+### Visibility: pub
+
+Definitions in a file are **private** by default: they can only be used in that file. Put `pub` in front of the ones other files need. This way a module can hide its helper functions and internal types and expose only its interface:
+
+```text
+// counter.al
+pub struct Counter { value: int }
+
+impl Counter {
+    pub fn new() -> Counter { return Counter { value: 0 }; }
+    pub fn bump(self) -> Counter { return Counter { value: step(self.value) }; }
+    fn reset(self) -> Counter { return Counter { value: 0 }; }   // private method
+}
+
+fn step(x: int) -> int { return x + 1; }                        // private function
+```
+
+```text
+// main.al
+import "counter.al" as c;
+
+fn main() {
+    let k = c::Counter::new().bump();
+    print(k);
+    // c::step(1)  →  error: 'c::step' is private ...
+}
+```
+
+- `pub` can be written on `fn`, `struct`, `enum`, `trait`, `const` and on methods in `impl` blocks (`pub fn`).
+- The variants of a `pub` enum and the fields of a `pub` struct are visible too.
+- Methods in `impl Trait for Type` blocks don't take `pub`: they are as visible as the trait. Methods of a private trait can't be called from another file.
+- The rule applies to every imported file, with or without `as`. Single-file programs don't need `pub`.
+- A module's `pub` generic function may use its private helpers inside, and it works with the calling file's own private types.
 
 See `examples/moduller.al` for a complete example.
 
@@ -2019,7 +2053,7 @@ import "sqlite/extra.al";   // another file inside the package
 
 ### Writing a package
 
-A package is a directory with a `lib.al` file at its root (and an `alang.toml` next to it if it has dependencies of its own). `lib.al` defines the package's functions, types and traits, and may `import` other files. Put the package in a git repository and tag it (`git tag v1.0.0`). See `packages/sqlite` in the repository for an example.
+A package is a directory with a `lib.al` file at its root (and an `alang.toml` next to it if it has dependencies of its own). `lib.al` defines the package's functions, types and traits (put `pub` before the ones meant for users), and may `import` other files. Put the package in a git repository and tag it (`git tag v1.0.0`). See `packages/sqlite` in the repository for an example.
 
 ### The SQLite package
 

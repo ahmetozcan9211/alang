@@ -1,14 +1,14 @@
-trait Kaynak<T> {
+pub trait Kaynak<T> {
     fn al(self) -> [T];
 }
 
-trait Sayici<T>: Kaynak<T> {
+pub trait Sayici<T>: Kaynak<T> {
     fn say(self) -> int {
         return self.al().len();
     }
 }
 
-struct Liste {
+pub struct Liste {
     xs: [int],
 }
 

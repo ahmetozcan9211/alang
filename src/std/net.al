@@ -25,7 +25,7 @@ extern fn al_sys_dns_lookup(host: str) -> Result<str, str>;
 
 // ---- TCP bağlantısı ----
 
-struct TcpStream {
+pub struct TcpStream {
     handle: int,
     // read_line ve read_exact'in fazladan okuduğu veri
     buf: str,
@@ -33,24 +33,24 @@ struct TcpStream {
 
 impl TcpStream {
     // Sunucuya bağlanır.
-    fn connect(host: str, port: int) -> Result<TcpStream, str> {
+    pub fn connect(host: str, port: int) -> Result<TcpStream, str> {
         let h = al_sys_tcp_connect(host, port, 0)?;
         return Ok(TcpStream { handle: h, buf: "" });
     }
 
     // Bağlanmak için en fazla ms milisaniye bekler.
-    fn connect_timeout(host: str, port: int, ms: int) -> Result<TcpStream, str> {
+    pub fn connect_timeout(host: str, port: int, ms: int) -> Result<TcpStream, str> {
         let h = al_sys_tcp_connect(host, port, max(ms, 1))?;
         return Ok(TcpStream { handle: h, buf: "" });
     }
 
     // Verinin tamamını gönderir; gönderilen bayt sayısını döndürür.
-    fn write(self, data: str) -> Result<int, str> {
+    pub fn write(self, data: str) -> Result<int, str> {
         return al_sys_tcp_send(self.handle, data);
     }
 
     // En fazla max bayt okur. Bağlantı kapandıysa "" döner.
-    fn read(inout self, max: int) -> Result<str, str> {
+    pub fn read(inout self, max: int) -> Result<str, str> {
         if self.buf.len() > 0 {
             let n = min(max, self.buf.len());
             let r = self.buf.substr(0, n);
@@ -61,7 +61,7 @@ impl TcpStream {
     }
 
     // Bir satır okur (satır sonu hariç, "\r\n" de kabul edilir). Bağlantı kapandıysa None.
-    fn read_line(inout self) -> Option<str> {
+    pub fn read_line(inout self) -> Option<str> {
         while true {
             match self.buf.find("\n") {
                 Some(i) => {
@@ -89,7 +89,7 @@ impl TcpStream {
     }
 
     // Tam olarak n bayt okur.
-    fn read_exact(inout self, n: int) -> Result<str, str> {
+    pub fn read_exact(inout self, n: int) -> Result<str, str> {
         var parts: [str] = [self.buf];
         var have = self.buf.len();
         while have < n {
@@ -106,7 +106,7 @@ impl TcpStream {
     }
 
     // Karşı taraf bağlantıyı kapatana kadar okur.
-    fn read_all(inout self) -> Result<str, str> {
+    pub fn read_all(inout self) -> Result<str, str> {
         var parts: [str] = [self.buf];
         self.buf = "";
         while true {
@@ -120,89 +120,89 @@ impl TcpStream {
     }
 
     // Okuma ve yazma için zaman aşımı (ms; 0 = yok). Süre dolunca işlem Err("zaman aşımı") döner.
-    fn set_timeout(self, ms: int) -> Result<int, str> {
+    pub fn set_timeout(self, ms: int) -> Result<int, str> {
         return al_sys_tcp_timeout(self.handle, ms);
     }
 
     // Karşı tarafın adresi ("127.0.0.1:5000").
-    fn peer(self) -> str {
+    pub fn peer(self) -> str {
         return al_sys_tcp_peer(self.handle);
     }
 
-    fn local_port(self) -> int {
+    pub fn local_port(self) -> int {
         return al_sys_tcp_port(self.handle);
     }
 
-    fn close(self) {
+    pub fn close(self) {
         al_sys_tcp_close(self.handle);
     }
 }
 
 // ---- TCP sunucusu ----
 
-struct TcpListener {
+pub struct TcpListener {
     handle: int,
 }
 
 impl TcpListener {
     // host: "127.0.0.1" yalnızca bu makine, "0.0.0.0" tüm ağ arayüzleri. port 0: boş bir port seçilir.
-    fn bind(host: str, port: int) -> Result<TcpListener, str> {
+    pub fn bind(host: str, port: int) -> Result<TcpListener, str> {
         let h = al_sys_tcp_listen(host, port)?;
         return Ok(TcpListener { handle: h });
     }
 
     // Yeni bir bağlantı gelene kadar bekler.
-    fn accept(self) -> Result<TcpStream, str> {
+    pub fn accept(self) -> Result<TcpStream, str> {
         let h = al_sys_tcp_accept(self.handle)?;
         return Ok(TcpStream { handle: h, buf: "" });
     }
 
-    fn port(self) -> int {
+    pub fn port(self) -> int {
         return al_sys_tcp_port(self.handle);
     }
 
-    fn close(self) {
+    pub fn close(self) {
         al_sys_tcp_close(self.handle);
     }
 }
 
 // ---- UDP ----
 
-struct UdpPacket {
+pub struct UdpPacket {
     data: str,
     // gönderen ("adres:port")
     from: str,
 }
 
-struct UdpSocket {
+pub struct UdpSocket {
     handle: int,
 }
 
 impl UdpSocket {
     // Yalnızca göndermek için: UdpSocket::bind("0.0.0.0", 0)
-    fn bind(host: str, port: int) -> Result<UdpSocket, str> {
+    pub fn bind(host: str, port: int) -> Result<UdpSocket, str> {
         let h = al_sys_udp_bind(host, port)?;
         return Ok(UdpSocket { handle: h });
     }
 
-    fn send_to(self, host: str, port: int, data: str) -> Result<int, str> {
+    pub fn send_to(self, host: str, port: int, data: str) -> Result<int, str> {
         return al_sys_udp_send(self.handle, host, port, data);
     }
 
-    fn recv_from(self, max: int) -> Result<UdpPacket, str> {
+    pub fn recv_from(self, max: int) -> Result<UdpPacket, str> {
         let data = al_sys_udp_recv(self.handle, max)?;
         return Ok(UdpPacket { data: data, from: al_sys_udp_from(self.handle) });
     }
 
-    fn set_timeout(self, ms: int) -> Result<int, str> {
+    pub fn set_timeout(self, ms: int) -> Result<int, str> {
         return al_sys_tcp_timeout(self.handle, ms);
     }
 
-    fn port(self) -> int {
+    pub fn port(self) -> int {
         return al_sys_tcp_port(self.handle);
     }
 
-    fn close(self) {
+    pub fn close(self) {
         al_sys_tcp_close(self.handle);
     }
 }
@@ -210,7 +210,7 @@ impl UdpSocket {
 // ---- DNS ----
 
 // Ad çözümleme: "localhost" → ["127.0.0.1", "::1"]
-fn resolve(host: str) -> Result<[str], str> {
+pub fn resolve(host: str) -> Result<[str], str> {
     let s = al_sys_dns_lookup(host)?;
     if s.len() == 0 {
         return Ok([]);

@@ -259,6 +259,14 @@ struct Checker {
     trait_names: HashSet<String>,
     vtables: Vec<VTable>,
     vt_index: HashMap<(String, Type), usize>,
+    /// `pub` olmayan tanımlar → tanımlandıkları dosya
+    private: HashMap<String, usize>,
+    /// Trait'in varsayılan gövdesinden kopyalanan metotlar (gövdeleri trait'in dosyasından gelir;
+    /// `Self` başka dosyanın özel tipi olabilir, bu yüzden görünürlük denetlenmez)
+    defaults: HashSet<String>,
+    vis_off: bool,
+    /// trait uygulamalarının metotları → trait (özel bir trait'in metotları da dışarıdan çağrılamaz)
+    trait_of: HashMap<String, String>,
 }
 
 /// Mesajdaki iç modül adlarını (`geo.Nokta`) kullanıcının yazdığı biçime (`geo::Nokta`) çevirir.
@@ -329,10 +337,26 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
         trait_names: HashSet::new(),
         vtables: vec![],
         vt_index: HashMap::new(),
+        private: HashMap::new(),
+        defaults: HashSet::new(),
+        vis_off: false,
+        trait_of: HashMap::new(),
     };
     let mut prog = prog;
     c.errors.extend(crate::traitgen::expand(&mut prog));
     let Program { structs, enums, mut fns, consts, traits, impls, externs, natives, modules: _, trait_args: _ } = prog;
+    {
+        let s = structs.iter().map(|x| (&x.name, x.public, x.span));
+        let e = enums.iter().map(|x| (&x.name, x.public, x.span));
+        let f = fns.iter().map(|x| (&x.name, x.public, x.span));
+        let k = consts.iter().map(|x| (&x.name, x.public, x.span));
+        let t = traits.iter().map(|x| (&x.name, x.public, x.span));
+        for (n, public, span) in s.chain(e).chain(f).chain(k).chain(t) {
+            if !public {
+                c.private.insert(base_name(n), span.file);
+            }
+        }
+    }
     if index {
         c.index_items(&structs, &enums, &consts, &traits);
     }
@@ -451,6 +475,10 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
             continue;
         };
         let raw = info.raw.clone();
+        if let Err(e) = c.visible(&imp.trait_name, "trait", imp.span) {
+            c.errors.push(e);
+            continue;
+        }
         if let Err(e) = c.resolve_type(&mut imp.self_ty, &imp.tparams, imp.span) {
             c.errors.push(e);
             continue;
@@ -498,6 +526,7 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
                 None => parsed_name.clone(),
             };
             let Some(sig) = c.trait_sigs.get(&format!("{}::{}", imp.trait_name, rm.name)).cloned() else { continue };
+            c.trait_of.insert(base_name(&full), base_name(&imp.trait_name));
             match imp.fns.iter().position(|f| f.name == parsed_name) {
                 Some(i) => {
                     let mut f = imp.fns.remove(i);
@@ -534,6 +563,7 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
                 }
                 None if *has_default => {
                     let mut f = rm.clone();
+                    c.defaults.insert(full.clone());
                     f.name = full;
                     f.tparams = imp.tparams.clone();
                     f.bounds = imp.bounds.clone();
@@ -568,6 +598,8 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
         for s in &info.supers {
             if !c.traits.contains_key(s) && !s.ends_with("<?>") {
                 c.errors.push(Error::new(format!("bilinmeyen üst trait '{}'", s), info.span));
+            } else if let Err(e) = c.visible(s, "trait", info.span) {
+                c.errors.push(e);
             }
         }
         if c.super_closure(t).contains(t) {
@@ -675,6 +707,7 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
 
     // 4. fonksiyon şablonları
     for mut f in fns {
+        c.vis_off = c.defaults.contains(&f.name);
         if builtin_fn(&f.name).is_some() {
             c.errors.push(Error::new(format!("'{}' yerleşik bir fonksiyon adıdır", f.name), f.span));
             continue;
@@ -714,6 +747,9 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
                         c.errors.push(Error::new(format!("bilinmeyen trait '{}'", b), f.span));
                     }
                     bounds_ok = false;
+                } else if let Err(e) = c.visible(b, "trait", f.span) {
+                    c.errors.push(e);
+                    bounds_ok = false;
                 }
             }
         }
@@ -739,6 +775,7 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
         }
         c.fns.insert(f.name.clone(), f);
     }
+    c.vis_off = false;
 
     if index {
         let defs: Vec<Sym> = c.fns.values().map(|f| Sym { span: f.span, hover: fn_summary(f), def: Some(f.span) }).collect();
@@ -1050,6 +1087,39 @@ impl Checker {
         }
     }
 
+    /// `pub` olmayan bir tanım, başka bir dosyadan kullanılamaz.
+    fn visible(&self, name: &str, what: &str, span: Span) -> R<()> {
+        let n = base_name(name);
+        match self.private.get(&n) {
+            Some(&file) if file != span.file && span != Span::default() && !self.vis_off => err(
+                format!("'{}' özel bir {}; yalnızca tanımlandığı dosyada kullanılabilir (dışarıya açmak için başına 'pub' yazın)", n, what),
+                span,
+            ),
+            _ => Ok(()),
+        }
+    }
+
+    /// Denetlenmiş bir ifadenin başvurduğu tanımın görünürlüğü.
+    fn visible_expr(&self, e: &Expr) -> R<()> {
+        match &e.kind {
+            ExprKind::Const(n) => self.visible(n, "sabit", e.span),
+            ExprKind::FnRef(key) | ExprKind::Call { callee: Callee::Fn(key), .. } => {
+                let what = if key.contains("::") { "metot" } else { "fonksiyon" };
+                self.visible(key, what, e.span)?;
+                match self.trait_of.get(&base_name(key)) {
+                    Some(tr) => self.visible(tr, "trait", e.span),
+                    None => Ok(()),
+                }
+            }
+            ExprKind::Call { callee: Callee::Variant(_), .. } => match &e.ty {
+                Type::Named(en, _) => self.visible(en, "enum", e.span),
+                _ => Ok(()),
+            },
+            ExprKind::StructLit(name, _) => self.visible(name, "struct", e.span),
+            _ => Ok(()),
+        }
+    }
+
     fn resolve_type(&self, ty: &mut Type, tps: &[String], span: Span) -> R<()> {
         match ty {
             Type::Array(inner) => self.resolve_type(inner, tps, span),
@@ -1079,6 +1149,7 @@ impl Checker {
                     }
                     _ => {}
                 }
+                self.visible(n, "tip", span)?;
                 for a in args.iter_mut() {
                     // değer döndürmeyen görevler: Task<void>
                     if n == "Task" && matches!(a, Type::Named(v, va) if v == "void" && va.is_empty()) {
@@ -1093,6 +1164,7 @@ impl Checker {
             Type::Dyn(t) if !self.trait_names.contains(t.as_str()) => {
                 err(format!("'dyn {}': '{}' adında bir trait yok", t, t), span)
             }
+            Type::Dyn(t) => self.visible(t, "trait", span),
             _ => Ok(()),
         }
     }
@@ -1231,6 +1303,13 @@ impl Checker {
     }
 
     fn check_body(&mut self, f: &mut FnDef, map: &HashMap<String, Type>, name: &str) -> R<()> {
+        let saved = std::mem::replace(&mut self.vis_off, self.defaults.contains(name));
+        let r = self.check_body_inner(f, map, name);
+        self.vis_off = saved;
+        r
+    }
+
+    fn check_body_inner(&mut self, f: &mut FnDef, map: &HashMap<String, Type>, name: &str) -> R<()> {
         for p in &mut f.params {
             p.ty = subst(&p.ty, map);
         }
@@ -1976,6 +2055,9 @@ impl Checker {
         let r = self.expr_body(e, expected);
         if fresh && self.index && r.is_ok() {
             self.record(e);
+        }
+        if fresh && r.is_ok() {
+            self.visible_expr(e)?;
         }
         // beklenen tip `dyn Trait` ise trait'i uygulayan değer kendiliğinden çevrilir
         if let (Ok(t), Some(Type::Dyn(tr))) = (&r, expected) {
@@ -3131,5 +3213,23 @@ impl Checker {
         };
         self.args_typed(args, &tys, "metot", span)?;
         Ok(ret)
+    }
+}
+
+/// Bir tanım adının çıplak biçimi: tip argümanları (`<...>`) ve aşırı yükleme eki (`@n`) atılır.
+fn base_name(n: &str) -> String {
+    let mut out = String::new();
+    let mut depth = 0;
+    for ch in n.chars() {
+        match ch {
+            '<' => depth += 1,
+            '>' if depth > 0 => depth -= 1,
+            _ if depth == 0 => out.push(ch),
+            _ => {}
+        }
+    }
+    match out.split_once('@') {
+        Some((a, _)) => a.to_string(),
+        None => out,
     }
 }

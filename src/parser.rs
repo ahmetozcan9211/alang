@@ -136,6 +136,19 @@ impl Parser {
         let mut prog = Program::default();
         let mut imports = vec![];
         loop {
+            let public = if self.check(&Tok::Pub) {
+                let psp = self.advance().span;
+                match self.peek() {
+                    Tok::Fn | Tok::Struct | Tok::Enum | Tok::Const | Tok::Trait => {}
+                    Tok::Impl => {
+                        return Err(Error::new("impl bloklarına 'pub' yazılmaz; metotlara tek tek 'pub fn' yazın", psp))
+                    }
+                    _ => return Err(Error::new("'pub' sonrasında 'fn', 'struct', 'enum', 'trait' ya da 'const' bekleniyordu", psp)),
+                }
+                Some(self.peek().clone())
+            } else {
+                None
+            };
             match self.peek().clone() {
                 Tok::Eof => break,
                 Tok::Import => {
@@ -193,7 +206,7 @@ impl Parser {
                     self.expect(Tok::Eq)?;
                     let value = self.expr()?;
                     self.expect(Tok::Semi)?;
-                    prog.consts.push(ConstDef { name, ty, value, span });
+                    prog.consts.push(ConstDef { name, ty, value, span, public: false });
                 }
                 Tok::Struct => prog.structs.push(self.struct_def()?),
                 Tok::Enum => prog.enums.push(self.enum_def()?),
@@ -204,6 +217,14 @@ impl Parser {
                 Tok::Trait => prog.traits.push(self.trait_def()?),
                 Tok::Fn => prog.fns.push(self.fn_def(None, false)?.0),
                 _ => return self.err("'fn', 'struct', 'enum', 'trait', 'impl', 'const', 'extern' ya da 'import'"),
+            }
+            match public {
+                Some(Tok::Fn) => prog.fns.last_mut().unwrap().public = true,
+                Some(Tok::Struct) => prog.structs.last_mut().unwrap().public = true,
+                Some(Tok::Enum) => prog.enums.last_mut().unwrap().public = true,
+                Some(Tok::Const) => prog.consts.last_mut().unwrap().public = true,
+                Some(Tok::Trait) => prog.traits.last_mut().unwrap().public = true,
+                _ => {}
             }
         }
         prog.trait_args = std::mem::take(&mut self.trait_args);
@@ -268,7 +289,7 @@ impl Parser {
             }
             methods.push(self.fn_def(Some(("", &self_ty, &[], &[])), true)?);
         }
-        Ok(TraitDef { name, tparams, supers, methods, span })
+        Ok(TraitDef { name, tparams, supers, methods, span, public: false })
     }
 
     fn struct_def(&mut self) -> Result<StructDef, Error> {
@@ -282,7 +303,7 @@ impl Parser {
             let ty = p.ty()?;
             Ok(Field { name: fname, ty, span: fspan })
         })?;
-        Ok(StructDef { name, tparams, fields, span })
+        Ok(StructDef { name, tparams, fields, span, public: false })
     }
 
     fn enum_def(&mut self) -> Result<EnumDef, Error> {
@@ -295,7 +316,7 @@ impl Parser {
             let fields = if p.eat(&Tok::LParen) { p.list(Tok::RParen, |p| p.ty())? } else { vec![] };
             Ok(Variant { name: vname, fields, span: vspan })
         })?;
-        Ok(EnumDef { name, tparams, variants, span })
+        Ok(EnumDef { name, tparams, variants, span, public: false })
     }
 
     fn impl_block(&mut self) -> Result<ImplItem, Error> {
@@ -318,10 +339,20 @@ impl Parser {
         self.expect(Tok::LBrace)?;
         let mut fs = vec![];
         while !self.eat(&Tok::RBrace) {
+            let public = if self.check(&Tok::Pub) {
+                let psp = self.advance().span;
+                if trait_name.is_some() {
+                    return Err(Error::new("trait metotlarına 'pub' yazılmaz; trait'in kendisi kadar görünürler", psp));
+                }
+                true
+            } else {
+                false
+            };
             if !self.check(&Tok::Fn) {
                 return self.err("'fn' ya da '}'");
             }
             let mut f = self.fn_def(Some((&head, &self_ty, &tps, &bounds)), false)?.0;
+            f.public = public;
             replace_self_in_fn(&mut f, &self_ty);
             fs.push(f);
         }
@@ -408,7 +439,7 @@ impl Parser {
             ),
             None => (name, own_tps, own_bounds),
         };
-        Ok((FnDef { name, tparams, bounds, params, ret, body, span }, has_body))
+        Ok((FnDef { name, tparams, bounds, params, ret, body, span, public: false }, has_body))
     }
 
     // ---- deyimler ----

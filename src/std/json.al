@@ -6,7 +6,7 @@
 //     print(v.get("ad").unwrap().as_str().unwrap());   // Ada
 //     print(json_object().with("tamam", Bool(true)));  // {"tamam":true}
 
-enum Json {
+pub enum Json {
     Null,
     Bool(bool),
     Num(float),
@@ -16,22 +16,22 @@ enum Json {
     Obj([JsonField]),
 }
 
-struct JsonField {
+pub struct JsonField {
     key: str,
     value: Json,
 }
 
-fn json_object() -> Json {
+pub fn json_object() -> Json {
     return Obj([]);
 }
 
-fn json_array() -> Json {
+pub fn json_array() -> Json {
     return Arr([]);
 }
 
 impl Json {
     // Nesnede anahtarın değeri.
-    fn get(self, key: str) -> Option<Json> {
+    pub fn get(self, key: str) -> Option<Json> {
         match self {
             Obj(fields) => {
                 for f in fields {
@@ -46,7 +46,7 @@ impl Json {
     }
 
     // Dizide i. eleman.
-    fn at(self, i: int) -> Option<Json> {
+    pub fn at(self, i: int) -> Option<Json> {
         match self {
             Arr(items) => {
                 if i >= 0 && i < items.len() {
@@ -59,7 +59,7 @@ impl Json {
     }
 
     // Dizinin eleman ya da nesnenin anahtar sayısı; diğerleri için 0.
-    fn len(self) -> int {
+    pub fn len(self) -> int {
         match self {
             Arr(items) => return items.len(),
             Obj(fields) => return fields.len(),
@@ -67,7 +67,7 @@ impl Json {
         }
     }
 
-    fn keys(self) -> [str] {
+    pub fn keys(self) -> [str] {
         var out: [str] = [];
         match self {
             Obj(fields) => {
@@ -80,28 +80,28 @@ impl Json {
         return out;
     }
 
-    fn items(self) -> [Json] {
+    pub fn items(self) -> [Json] {
         match self {
             Arr(items) => return items,
             _ => return [],
         }
     }
 
-    fn is_null(self) -> bool {
+    pub fn is_null(self) -> bool {
         match self {
             Null => return true,
             _ => return false,
         }
     }
 
-    fn as_str(self) -> Option<str> {
+    pub fn as_str(self) -> Option<str> {
         match self {
             Str(s) => return Some(s),
             _ => return None,
         }
     }
 
-    fn as_float(self) -> Option<float> {
+    pub fn as_float(self) -> Option<float> {
         match self {
             Num(n) => return Some(n),
             _ => return None,
@@ -109,7 +109,7 @@ impl Json {
     }
 
     // Tam sayı değilse ya da int'e sığmıyorsa None.
-    fn as_int(self) -> Option<int> {
+    pub fn as_int(self) -> Option<int> {
         match self {
             Num(n) => {
                 if n == floor(n) && n >= -9007199254740992.0 && n <= 9007199254740992.0 {
@@ -121,7 +121,7 @@ impl Json {
         }
     }
 
-    fn as_bool(self) -> Option<bool> {
+    pub fn as_bool(self) -> Option<bool> {
         match self {
             Bool(b) => return Some(b),
             _ => return None,
@@ -129,7 +129,7 @@ impl Json {
     }
 
     // Nesneye anahtar ekler (varsa değiştirir) ve yeni nesneyi döndürür.
-    fn with(self, key: str, value: Json) -> Json {
+    pub fn with(self, key: str, value: Json) -> Json {
         match self {
             Obj(fields) => {
                 var fs = fields;
@@ -148,7 +148,7 @@ impl Json {
     }
 
     // Diziye eleman ekler ve yeni diziyi döndürür.
-    fn push(self, value: Json) -> Json {
+    pub fn push(self, value: Json) -> Json {
         match self {
             Arr(items) => {
                 var xs = items;
@@ -161,14 +161,14 @@ impl Json {
     }
 
     // Tek satırlık JSON metni.
-    fn to_json(self) -> str {
+    pub fn to_json(self) -> str {
         var out: [str] = [];
         __json_write(self, &out, "", "");
         return out.join("");
     }
 
     // Girintili JSON metni.
-    fn pretty(self) -> str {
+    pub fn pretty(self) -> str {
         var out: [str] = [];
         __json_write(self, &out, "  ", "\n");
         return out.join("");
@@ -188,7 +188,7 @@ impl Show for JsonField {
 }
 
 // Metni JSON metin değeri olarak tırnaklar: a"b → "a\"b"
-fn json_quote(s: str) -> str {
+pub fn json_quote(s: str) -> str {
     var out: [str] = ["\""];
     var start = 0;
     let hex = "0123456789abcdef";
@@ -519,7 +519,7 @@ impl __JsonParser {
 }
 
 // JSON metnini ayrıştırır.
-fn json_parse(text: str) -> Result<Json, str> {
+pub fn json_parse(text: str) -> Result<Json, str> {
     var p = __JsonParser { s: text, i: 0 };
     let v = p.value(0)?;
     p.ws();

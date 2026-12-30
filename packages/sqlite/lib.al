@@ -40,7 +40,7 @@ extern fn al_sqlite_changes(db: int) -> int;
 extern fn al_sqlite_last_id(db: int) -> int;
 
 // Bir hücrenin değeri.
-enum SqlValue {
+pub enum SqlValue {
     Null,
     Int(int),
     Float(float),
@@ -49,14 +49,14 @@ enum SqlValue {
 }
 
 impl SqlValue {
-    fn is_null(self) -> bool {
+    pub fn is_null(self) -> bool {
         match self {
             Null => return true,
             _ => return false,
         }
     }
 
-    fn as_int(self) -> Option<int> {
+    pub fn as_int(self) -> Option<int> {
         match self {
             Int(n) => return Some(n),
             _ => return None,
@@ -64,7 +64,7 @@ impl SqlValue {
     }
 
     // INTEGER sütunlar da float olarak okunabilir.
-    fn as_float(self) -> Option<float> {
+    pub fn as_float(self) -> Option<float> {
         match self {
             Float(f) => return Some(f),
             Int(n) => return Some(to_float(n)),
@@ -72,7 +72,7 @@ impl SqlValue {
         }
     }
 
-    fn as_str(self) -> Option<str> {
+    pub fn as_str(self) -> Option<str> {
         match self {
             Text(s) => return Some(s),
             Blob(s) => return Some(s),
@@ -94,35 +94,35 @@ impl Show for SqlValue {
 }
 
 // Sorgu sonucundaki bir satır.
-struct Row {
+pub struct Row {
     columns: [str],
     values: [SqlValue],
 }
 
 impl Row {
     // Sütunun değeri; böyle bir sütun yoksa None.
-    fn get(self, column: str) -> Option<SqlValue> {
+    pub fn get(self, column: str) -> Option<SqlValue> {
         match self.columns.index_of(column) {
             Some(i) => return Some(self.values[i]),
             None => return None,
         }
     }
 
-    fn get_int(self, column: str) -> Option<int> {
+    pub fn get_int(self, column: str) -> Option<int> {
         match self.get(column) {
             Some(v) => return v.as_int(),
             None => return None,
         }
     }
 
-    fn get_float(self, column: str) -> Option<float> {
+    pub fn get_float(self, column: str) -> Option<float> {
         match self.get(column) {
             Some(v) => return v.as_float(),
             None => return None,
         }
     }
 
-    fn get_str(self, column: str) -> Option<str> {
+    pub fn get_str(self, column: str) -> Option<str> {
         match self.get(column) {
             Some(v) => return v.as_str(),
             None => return None,
@@ -130,11 +130,11 @@ impl Row {
     }
 
     // i. sütunun değeri.
-    fn at(self, i: int) -> SqlValue {
+    pub fn at(self, i: int) -> SqlValue {
         return self.values[i];
     }
 
-    fn len(self) -> int {
+    pub fn len(self) -> int {
         return self.values.len();
     }
 }
@@ -149,7 +149,7 @@ impl Show for Row {
     }
 }
 
-struct Db {
+pub struct Db {
     handle: int,
 }
 
@@ -197,24 +197,24 @@ fn __sqlite_rows(st: int) -> Result<[Row], str> {
 
 impl Db {
     // Veritabanı dosyasını açar (yoksa oluşturur).
-    fn open(path: str) -> Result<Db, str> {
+    pub fn open(path: str) -> Result<Db, str> {
         let h = al_sqlite_open(path)?;
         return Ok(Db { handle: h });
     }
 
     // Bellekte, program bitince kaybolan bir veritabanı.
-    fn memory() -> Result<Db, str> {
+    pub fn memory() -> Result<Db, str> {
         return Db::open(":memory:");
     }
 
     // Parametresiz SQL çalıştırır (';' ile ayrılmış birden fazla deyim olabilir);
     // değişen satır sayısını döndürür.
-    fn exec(self, sql: str) -> Result<int, str> {
+    pub fn exec(self, sql: str) -> Result<int, str> {
         return al_sqlite_exec(self.handle, sql);
     }
 
     // Tek bir deyimi '?' parametreleriyle çalıştırır; değişen satır sayısını döndürür.
-    fn execute(self, sql: str, params: [SqlValue]) -> Result<int, str> {
+    pub fn execute(self, sql: str, params: [SqlValue]) -> Result<int, str> {
         let st = al_sqlite_prepare(self.handle, sql)?;
         let r = __sqlite_bind(st, params);
         match r {
@@ -242,7 +242,7 @@ impl Db {
     }
 
     // Sorgunun tüm satırları.
-    fn query(self, sql: str, params: [SqlValue]) -> Result<[Row], str> {
+    pub fn query(self, sql: str, params: [SqlValue]) -> Result<[Row], str> {
         let st = al_sqlite_prepare(self.handle, sql)?;
         let b = __sqlite_bind(st, params);
         match b {
@@ -258,7 +258,7 @@ impl Db {
     }
 
     // İlk satır (yoksa None).
-    fn query_one(self, sql: str, params: [SqlValue]) -> Result<Option<Row>, str> {
+    pub fn query_one(self, sql: str, params: [SqlValue]) -> Result<Option<Row>, str> {
         let rows = self.query(sql, params)?;
         if rows.len() == 0 {
             return Ok(None);
@@ -267,11 +267,11 @@ impl Db {
     }
 
     // Son INSERT'in rowid'si.
-    fn last_insert_id(self) -> int {
+    pub fn last_insert_id(self) -> int {
         return al_sqlite_last_id(self.handle);
     }
 
-    fn close(self) {
+    pub fn close(self) {
         al_sqlite_close(self.handle);
     }
 }

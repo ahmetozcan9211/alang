@@ -43,7 +43,7 @@
     "keywords": {
       "patterns": [
         { "name": "keyword.control.alang", "match": "\\b(if|else|while|loop|for|in|break|continue|return|match)\\b" },
-        { "name": "keyword.other.alang", "match": "\\b(fn|let|var|const|struct|enum|impl|import|inout)\\b" },
+        { "name": "keyword.other.alang", "match": "\\b(fn|let|var|const|struct|enum|impl|import|inout|pub|trait|extern)\\b" },
         { "name": "constant.language.alang", "match": "\\b(true|false|None|Some|Ok|Err)\\b" },
         { "name": "variable.language.self.alang", "match": "\\bself\\b" }
       ]

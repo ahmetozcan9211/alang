@@ -1593,16 +1593,16 @@ Metotlar: `Set::new()`, `Set::from(dizi)`, `len()`, `has(x)`, `add(x)`, `remove(
 
 ## 15. Modüller
 
-Programınızı birden fazla dosyaya bölebilirsiniz. `import` belirtilen dosyadaki her şeyi (fonksiyonlar, tipler, sabitler) kullanılabilir hale getirir:
+Programınızı birden fazla dosyaya bölebilirsiniz. `import`, belirtilen dosyanın `pub` ile işaretlenmiş tanımlarını (fonksiyonlar, tipler, trait'ler, sabitler) kullanılabilir hale getirir:
 
 ```text
 // geometri.al
-const PI: float = 3.141592653589793;
+pub const PI: float = 3.141592653589793;
 
-struct Daire { r: float }
+pub struct Daire { r: float }
 
 impl Daire {
-    fn alan(self) -> float { return PI * self.r * self.r; }
+    pub fn alan(self) -> float { return PI * self.r * self.r; }
 }
 ```
 
@@ -1645,6 +1645,40 @@ fn main() {
 - Modül adları küçük harfle başlar. Aynı dosya farklı adlarla birden fazla kez içe aktarılabilir; yine bir kez yüklenir.
 - Standart kütüphane ve paketler de böyle içe aktarılabilir: `import "std/json" as json;`, `import "sqlite" as sql;`.
 - Değerler yazdırılırken modül öneki gösterilmez (`Daire { r: 2.0 }`), hata mesajlarında gösterilir (`geo::Daire`).
+
+### Görünürlük: pub
+
+Bir dosyadaki tanımlar varsayılan olarak **özeldir**: yalnızca o dosyada kullanılabilir. Başka dosyalardan kullanılması gerekenlerin başına `pub` yazılır. Böylece bir modül yardımcı fonksiyonlarını ve iç tiplerini gizleyebilir, dışarıya yalnızca kendi arayüzünü açar:
+
+```text
+// sayac.al
+pub struct Sayac { deger: int }
+
+impl Sayac {
+    pub fn yeni() -> Sayac { return Sayac { deger: 0 }; }
+    pub fn artir(self) -> Sayac { return Sayac { deger: adim(self.deger) }; }
+    fn sifirla(self) -> Sayac { return Sayac { deger: 0 }; }   // özel metot
+}
+
+fn adim(x: int) -> int { return x + 1; }                      // özel fonksiyon
+```
+
+```text
+// ana.al
+import "sayac.al" as s;
+
+fn main() {
+    let c = s::Sayac::yeni().artir();
+    print(c);
+    // s::adim(1)  →  hata: 's::adim' özel bir fonksiyon; yalnızca tanımlandığı dosyada kullanılabilir
+}
+```
+
+- `pub` şunlara yazılabilir: `fn`, `struct`, `enum`, `trait`, `const` ve `impl` bloklarındaki metotlar (`pub fn`).
+- Bir `pub` enum'un varyantları ve bir `pub` struct'ın alanları da görünürdür.
+- `impl Trait for Tip` bloklarındaki metotlara `pub` yazılmaz: trait'in kendisi kadar görünürler. Özel bir trait'in metotları başka dosyadan çağrılamaz.
+- Kural `as` ile ya da onsuz içe aktarılan dosyaların hepsinde geçerlidir. Tek dosyalık programlarda `pub` gerekmez.
+- Modülün `pub` bir generic fonksiyonu, içinde özel yardımcılarını kullanabilir; çağıran dosyanın kendi özel tipleriyle de çalışır.
 
 Tam bir örnek için `examples/moduller.al` dosyasına bakın.
 
@@ -2011,7 +2045,7 @@ import "sqlite/ek.al";      // paketin içindeki başka bir dosya
 
 ### Paket yazmak
 
-Bir paket, kök klasöründe `lib.al` dosyası olan bir klasördür (kendi bağımlılıkları varsa yanında bir `alang.toml` de bulunur). `lib.al` paketin fonksiyonlarını, tiplerini ve trait'lerini tanımlar; başka dosyaları `import` edebilir. Paketi bir git deposuna koyup etiketlemeniz (`git tag v1.0.0`) yeterlidir. Örnek için depodaki `packages/sqlite` klasörüne bakın.
+Bir paket, kök klasöründe `lib.al` dosyası olan bir klasördür (kendi bağımlılıkları varsa yanında bir `alang.toml` de bulunur). `lib.al` paketin fonksiyonlarını, tiplerini ve trait'lerini tanımlar (dışarıya açılacakların başına `pub` yazılır); başka dosyaları `import` edebilir. Paketi bir git deposuna koyup etiketlemeniz (`git tag v1.0.0`) yeterlidir. Örnek için depodaki `packages/sqlite` klasörüne bakın.
 
 ### SQLite paketi
 

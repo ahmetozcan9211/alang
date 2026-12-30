@@ -207,6 +207,8 @@ pub struct TraitDef {
     /// Gövdesi olan metotlar varsayılan uygulamadır.
     pub methods: Vec<(FnDef, bool)>,
     pub span: Span,
+    /// `pub` ile işaretlendi mi (değilse yalnızca tanımlandığı dosyada görünür)
+    pub public: bool,
 }
 
 /// `impl<T: B> Trait for Tip { ... }`
@@ -226,6 +228,8 @@ pub struct StructDef {
     pub tparams: Vec<String>,
     pub fields: Vec<Field>,
     pub span: Span,
+    /// `pub` ile işaretlendi mi (değilse yalnızca tanımlandığı dosyada görünür)
+    pub public: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -241,6 +245,8 @@ pub struct EnumDef {
     pub tparams: Vec<String>,
     pub variants: Vec<Variant>,
     pub span: Span,
+    /// `pub` ile işaretlendi mi (değilse yalnızca tanımlandığı dosyada görünür)
+    pub public: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -256,6 +262,8 @@ pub struct ConstDef {
     pub ty: Type,
     pub value: Expr,
     pub span: Span,
+    /// `pub` ile işaretlendi mi (değilse yalnızca tanımlandığı dosyada görünür)
+    pub public: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -277,6 +285,8 @@ pub struct FnDef {
     pub ret: Type,
     pub body: Vec<Stmt>,
     pub span: Span,
+    /// `pub` ile işaretlendi mi (değilse yalnızca tanımlandığı dosyada görünür)
+    pub public: bool,
 }
 
 #[derive(Debug, Clone)]

@@ -139,6 +139,14 @@ fn load_module(
     let is_std = path.starts_with("<std>/");
     let dir = if is_std { PathBuf::from("<std>") } else { Path::new(&path).parent().map(Path::to_path_buf).unwrap_or_default() };
     let mut own = parsed.prog;
+    if path == "<prelude>" {
+        // prelude'un her tanımı her yerde görünür
+        own.structs.iter_mut().for_each(|x| x.public = true);
+        own.enums.iter_mut().for_each(|x| x.public = true);
+        own.fns.iter_mut().for_each(|x| x.public = true);
+        own.consts.iter_mut().for_each(|x| x.public = true);
+        own.traits.iter_mut().for_each(|x| x.public = true);
+    }
     if let Some(p) = &prefix {
         seen.mods.insert(p.clone(), modules::ModInfo::of(&own));
     }

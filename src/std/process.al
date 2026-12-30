@@ -13,7 +13,7 @@ extern fn al_sys_proc_free(h: int);
 extern fn al_sys_env_get(name: str) -> Result<str, str>;
 extern fn al_sys_sleep_ms(ms: int);
 
-struct ProcessOutput {
+pub struct ProcessOutput {
     // çıkış kodu (sinyalle sonlandıysa 128 + sinyal)
     code: int,
     stdout: str,
@@ -21,19 +21,19 @@ struct ProcessOutput {
 }
 
 impl ProcessOutput {
-    fn success(self) -> bool {
+    pub fn success(self) -> bool {
         return self.code == 0;
     }
 }
 
 // Programı çalıştırır ve bitmesini bekler. Program PATH'te aranır; kabuk kullanılmaz,
 // bu yüzden argümanlar olduğu gibi iletilir.
-fn run_process(program: str, args: [str]) -> Result<ProcessOutput, str> {
+pub fn run_process(program: str, args: [str]) -> Result<ProcessOutput, str> {
     return run_process_input(program, args, "");
 }
 
 // Programın standart girdisine input yazılır.
-fn run_process_input(program: str, args: [str], input: str) -> Result<ProcessOutput, str> {
+pub fn run_process_input(program: str, args: [str], input: str) -> Result<ProcessOutput, str> {
     let h = al_sys_proc_run(program, args, input)?;
     let out = ProcessOutput { code: al_sys_proc_code(h), stdout: al_sys_proc_stdout(h), stderr: al_sys_proc_stderr(h) };
     al_sys_proc_free(h);
@@ -41,11 +41,11 @@ fn run_process_input(program: str, args: [str], input: str) -> Result<ProcessOut
 }
 
 // Ortam değişkeni; tanımlı değilse None.
-fn env_var(name: str) -> Option<str> {
+pub fn env_var(name: str) -> Option<str> {
     return al_sys_env_get(name).ok();
 }
 
 // Programı ms milisaniye bekletir.
-fn sleep_ms(ms: int) {
+pub fn sleep_ms(ms: int) {
     al_sys_sleep_ms(ms);
 }

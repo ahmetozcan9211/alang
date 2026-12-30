@@ -373,13 +373,13 @@ fn paket_yoneticisi_calisir() {
     let lib = base.join("matlib");
     fs::create_dir_all(lib.join("ic")).unwrap();
     fs::write(lib.join("alang.toml"), "[package]\nname = \"matlib\"\n\n[dependencies]\nic = { path = \"ic\" }\n").unwrap();
-    fs::write(lib.join("ic/lib.al"), "fn ic_bir() -> int {\n    return 1;\n}\n").unwrap();
-    fs::write(lib.join("lib.al"), "import \"ic\";\n\nfn kare(x: int) -> int {\n    return x * x + ic_bir() - 1;\n}\n").unwrap();
+    fs::write(lib.join("ic/lib.al"), "pub fn ic_bir() -> int {\n    return 1;\n}\n").unwrap();
+    fs::write(lib.join("lib.al"), "import \"ic\";\n\npub fn kare(x: int) -> int {\n    return x * x + ic_bir() - 1;\n}\n").unwrap();
     git(&["init", "-q"], &lib);
     git(&["add", "."], &lib);
     git(&["commit", "-qm", "v1"], &lib);
     git(&["tag", "v1"], &lib);
-    fs::write(lib.join("lib.al"), "import \"ic\";\n\nfn kare(x: int) -> int {\n    return x * x * 0 + 99;\n}\n").unwrap();
+    fs::write(lib.join("lib.al"), "import \"ic\";\n\npub fn kare(x: int) -> int {\n    return x * x * 0 + 99;\n}\n").unwrap();
     git(&["commit", "-qam", "v2"], &lib);
 
     let (code, _, e) = run(&["new", "uyg"], &base);

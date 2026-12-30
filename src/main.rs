@@ -385,6 +385,10 @@ fn run_tests(entry: &str, project: bool) -> i32 {
             continue;
         }
         prog.fns.retain(|f| f.name != "main");
+        // test çalıştırıcısı ayrı bir dosyadan çağırır
+        for f in prog.fns.iter_mut().filter(|f| tests.contains(&f.name)) {
+            f.public = true;
+        }
         let mut main_src = String::from("fn main() {\n    let a = args();\n    if a.len() == 0 {\n        return;\n    }\n");
         for t in &tests {
             main_src.push_str(&format!("    if a[0] == \"{t}\" {{\n        {t}();\n        return;\n    }}\n"));

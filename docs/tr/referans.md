@@ -16,7 +16,7 @@ Bir harf ya da `_` ile başlar; harf, rakam ve `_` içerir. Unicode harfleri (`�
 
 ### Anahtar kelimeler
 ```text
-fn let var const struct enum impl import return if else while loop for in
+fn let var const struct enum impl import return if else while loop for in pub
 break continue match true false inout trait extern
 ```
 `self` ve `Self` anahtar kelime değildir, ancak metotlarda ve trait'lerde özel anlam taşır. `dyn` de yalnızca tip konumunda (`dyn Trait`) özel anlam taşır.
@@ -56,7 +56,7 @@ Tüm tipler **değer semantiğine** sahiptir: atama, parametre geçirme ve değe
 
 ```text
 import "yol/dosya.al";   import "std/net";   import "paket";   import "paket/dosya.al";   import "yol" as ad;
-const AD: tip = sabit_değer;
+[pub] const AD: tip = sabit_değer;     (fn, struct, enum, trait ve impl metotlarının başına da pub yazılabilir)
 struct Ad<T, ...> { alan: tip, ... }
 enum Ad<T, ...> { Varyant, Varyant(tip, ...), ... }
 impl<T, ...> Ad<T, ...> { fn ... }
@@ -68,6 +68,7 @@ extern include "dosya.c";   extern object "dosya.c" "bayraklar";   extern lib "a
 ```
 
 - **import:** `.al` ile biten yol, içeren dosyanın klasörüne göredir. `std/ad` bir standart kütüphane modülünü yükler (bölüm 11). Yalın bir ad projenin bir bağımlılığının `lib.al` dosyasını, `paket/dosya.al` ise paketin başka bir dosyasını yükler (bölüm 13). Her dosya bir kez yüklenir. `as` olmadan içe aktarılan dosyaların adları ortak bir alanı paylaşır. `import "..." as ad;` ise modülü kendi ad alanında tutar: adlarına `ad::f()`, `ad::Tip`, `ad::Tip::metot()`, `ad::Varyant`, `ad::Enum::Varyant`, `ad::Trait`, `ad::SABIT` ile (tiplerde, ifadelerde ve desenlerde) ulaşılır ve öneksiz görünmezler. Modül adı küçük harfle başlar ve bir dosyada bir kez kullanılabilir. Yazdırılan değerlerde modül öneki gösterilmez.
+- **pub:** `fn`, `struct`, `enum`, `trait`, `const` ve inherent `impl` metotları varsayılan olarak özeldir; yalnızca tanımlandıkları dosyada kullanılabilirler. Başına `pub` yazılanlar her dosyadan kullanılabilir. `pub` enum'ların varyantları ve `pub` struct'ların alanları da görünürdür. `impl Trait for Tip` metotlarına ve `impl` bloklarının kendisine `pub` yazılmaz; trait metotları trait kadar görünürdür. Prelude'un tanımları her yerde görünür. `extern fn` bildirimleri her yerden çağrılabilir.
 - **extern:** bir C fonksiyonunu ve geldiği C kodunu bildirir (bölüm 14).
 - **const:** tip bir tamsayı tipi, `float`, `bool` ya da `str` olmalıdır. Değer doğrudan yazılmış bir sabit olmalıdır (eksi işaretine izin verilir).
 - **struct:** alanlar virgülle ayrılır; sondaki virgül isteğe bağlıdır. Bir struct kendini doğrudan ya da dolaylı olarak değer olarak içeremez (sonsuz boyut); bunun yerine `[T]` kullanılır.

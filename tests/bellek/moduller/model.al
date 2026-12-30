@@ -1,6 +1,6 @@
 import "yigin.al" as yg;
 
-struct Urun {
+pub struct Urun {
     ad: str,
 }
 
@@ -16,7 +16,7 @@ impl yg::Adli for Urun {
     }
 }
 
-fn depo() -> yg::Yigin<Urun> {
+pub fn depo() -> yg::Yigin<Urun> {
     let b: yg::Yigin<Urun> = yg::Yigin::bos();
     return b.it(Urun { ad: "elma" }).it(Urun { ad: "armut" });
 }

@@ -1,25 +1,25 @@
-const PI: float = 3.0;
+pub const PI: float = 3.0;
 
-struct Nokta {
+pub struct Nokta {
     x: float,
     y: float,
 }
 
-enum Sekil {
+pub enum Sekil {
     Daire(Nokta, float),
     Kare(Nokta, float),
     Bos,
 }
 
-trait Alanli {
+pub trait Alanli {
     fn alan(self) -> float;
 }
 
 impl Nokta {
-    fn yeni(x: float, y: float) -> Nokta {
+    pub fn yeni(x: float, y: float) -> Nokta {
         return Nokta { x: x, y: y };
     }
-    fn kaydir(self, d: float) -> Self {
+    pub fn kaydir(self, d: float) -> Self {
         return Nokta { x: self.x + d, y: self.y + d };
     }
 }
@@ -34,11 +34,11 @@ impl Alanli for Sekil {
     }
 }
 
-fn kare(a: float) -> float {
+pub fn kare(a: float) -> float {
     return a * a;
 }
 
-fn hepsi(xs: [Sekil]) -> float {
+pub fn hepsi(xs: [Sekil]) -> float {
     var t = 0.0;
     for s in xs {
         t += s.alan();
@@ -47,7 +47,7 @@ fn hepsi(xs: [Sekil]) -> float {
 }
 
 // yerel değişken modül adını gölgeler
-fn golge() -> float {
+pub fn golge() -> float {
     let kare = fn(x: float) => x + 1.0;
     return kare(1.0);
 }

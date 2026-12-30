@@ -13,7 +13,7 @@ import "std/process";
 
 // ---- yardımcılar ----
 
-struct Url {
+pub struct Url {
     scheme: str,
     host: str,
     port: int,
@@ -21,7 +21,7 @@ struct Url {
     path: str,
 }
 
-fn parse_url(url: str) -> Result<Url, str> {
+pub fn parse_url(url: str) -> Result<Url, str> {
     var rest = url;
     var scheme = "http";
     match url.find("://") {
@@ -91,7 +91,7 @@ fn parse_url(url: str) -> Result<Url, str> {
 }
 
 // Adreslerde kullanılmak üzere kodlar: "a b&c" → "a%20b%26c"
-fn url_encode(s: str) -> str {
+pub fn url_encode(s: str) -> str {
     let hex = "0123456789ABCDEF";
     var out: [str] = [];
     for i in 0..s.len() {
@@ -119,7 +119,7 @@ fn __hex_digit(b: int) -> int {
 }
 
 // "a%20b+c" → "a b c"
-fn url_decode(s: str) -> str {
+pub fn url_decode(s: str) -> str {
     var out: [str] = [];
     var i = 0;
     var start = 0;
@@ -158,7 +158,7 @@ fn __parse_hex(s: str) -> Option<int> {
     return Some(v);
 }
 
-fn http_reason(code: int) -> str {
+pub fn http_reason(code: int) -> str {
     if code == 200 { return "OK"; }
     if code == 201 { return "Created"; }
     if code == 204 { return "No Content"; }
@@ -231,7 +231,7 @@ fn __dechunk(body: str) -> Result<str, str> {
 
 // ---- istemci ----
 
-struct HttpResponse {
+pub struct HttpResponse {
     status: int,
     reason: str,
     // anahtarlar küçük harflidir: "content-type"
@@ -240,34 +240,34 @@ struct HttpResponse {
 }
 
 impl HttpResponse {
-    fn new(status: int, body: str) -> HttpResponse {
+    pub fn new(status: int, body: str) -> HttpResponse {
         var h: Map<str, str> = Map::new();
         return HttpResponse { status: status, reason: http_reason(status), headers: h, body: body };
     }
 
-    fn text(status: int, body: str) -> HttpResponse {
+    pub fn text(status: int, body: str) -> HttpResponse {
         return HttpResponse::new(status, body).with_header("content-type", "text/plain; charset=utf-8");
     }
 
-    fn html(status: int, body: str) -> HttpResponse {
+    pub fn html(status: int, body: str) -> HttpResponse {
         return HttpResponse::new(status, body).with_header("content-type", "text/html; charset=utf-8");
     }
 
-    fn json(status: int, body: str) -> HttpResponse {
+    pub fn json(status: int, body: str) -> HttpResponse {
         return HttpResponse::new(status, body).with_header("content-type", "application/json");
     }
 
-    fn with_header(self, name: str, value: str) -> HttpResponse {
+    pub fn with_header(self, name: str, value: str) -> HttpResponse {
         var r = self;
         r.headers.set(name.lower(), value);
         return r;
     }
 
-    fn header(self, name: str) -> Option<str> {
+    pub fn header(self, name: str) -> Option<str> {
         return self.headers.get(name.lower());
     }
 
-    fn ok(self) -> bool {
+    pub fn ok(self) -> bool {
         return self.status >= 200 && self.status < 300;
     }
 }
@@ -345,7 +345,7 @@ fn __curl(method: str, url: str, headers: Map<str, str>, body: str) -> Result<Ht
 }
 
 // Genel HTTP isteği. Yönlendirmeler izlenmez (http_get izler).
-fn http_request(method: str, url: str, headers: Map<str, str>, body: str) -> Result<HttpResponse, str> {
+pub fn http_request(method: str, url: str, headers: Map<str, str>, body: str) -> Result<HttpResponse, str> {
     let u = parse_url(url)?;
     let m = method.upper();
     if u.scheme == "https" {
@@ -399,7 +399,7 @@ fn http_request(method: str, url: str, headers: Map<str, str>, body: str) -> Res
 }
 
 // GET isteği; en fazla 5 yönlendirme izlenir.
-fn http_get(url: str) -> Result<HttpResponse, str> {
+pub fn http_get(url: str) -> Result<HttpResponse, str> {
     var h: Map<str, str> = Map::new();
     var cur = url;
     for _ in 0..6 {
@@ -427,7 +427,7 @@ fn http_get(url: str) -> Result<HttpResponse, str> {
     return Err("çok fazla yönlendirme");
 }
 
-fn http_post(url: str, content_type: str, body: str) -> Result<HttpResponse, str> {
+pub fn http_post(url: str, content_type: str, body: str) -> Result<HttpResponse, str> {
     var h: Map<str, str> = Map::new();
     h.set("Content-Type", content_type);
     return http_request("POST", url, h, body);
@@ -435,7 +435,7 @@ fn http_post(url: str, content_type: str, body: str) -> Result<HttpResponse, str
 
 // ---- sunucu ----
 
-struct HttpRequest {
+pub struct HttpRequest {
     method: str,
     // sorgu hariç: "/ara"
     path: str,
@@ -449,12 +449,12 @@ struct HttpRequest {
 }
 
 impl HttpRequest {
-    fn header(self, name: str) -> Option<str> {
+    pub fn header(self, name: str) -> Option<str> {
         return self.headers.get(name.lower());
     }
 
     // Sorgu parametresi: /ara?q=alang → param("q") = Some("alang")
-    fn param(self, name: str) -> Option<str> {
+    pub fn param(self, name: str) -> Option<str> {
         if self.query.len() == 0 {
             return None;
         }
@@ -476,14 +476,14 @@ impl HttpRequest {
     }
 
     // application/x-www-form-urlencoded gövdedeki alan.
-    fn form(self, name: str) -> Option<str> {
+    pub fn form(self, name: str) -> Option<str> {
         let q = HttpRequest { method: self.method, path: self.path, query: self.body, headers: self.headers, body: "", peer: self.peer };
         return q.param(name);
     }
 }
 
 // Bağlantıdan bir HTTP isteği okur.
-fn read_request(inout conn: TcpStream) -> Result<HttpRequest, str> {
+pub fn read_request(inout conn: TcpStream) -> Result<HttpRequest, str> {
     let Some(first) = conn.read_line() else { return Err("bağlantı kapandı"); };
     let parts = first.split(" ");
     if parts.len() != 3 || !parts[2].starts_with("HTTP/") {
@@ -529,7 +529,7 @@ fn read_request(inout conn: TcpStream) -> Result<HttpRequest, str> {
 }
 
 // Yanıtı bağlantıya yazar.
-fn write_response(conn: TcpStream, resp: HttpResponse) -> Result<int, str> {
+pub fn write_response(conn: TcpStream, resp: HttpResponse) -> Result<int, str> {
     var reason = resp.reason;
     if reason.len() == 0 {
         reason = http_reason(resp.status);
@@ -546,29 +546,29 @@ fn write_response(conn: TcpStream, resp: HttpResponse) -> Result<int, str> {
     return conn.write(out.join(""));
 }
 
-struct HttpServer {
+pub struct HttpServer {
     listener: TcpListener,
 }
 
 impl HttpServer {
     // host: "127.0.0.1" yalnızca bu makine, "0.0.0.0" tüm ağ. port 0: boş bir port.
-    fn bind(host: str, port: int) -> Result<HttpServer, str> {
+    pub fn bind(host: str, port: int) -> Result<HttpServer, str> {
         let l = TcpListener::bind(host, port)?;
         return Ok(HttpServer { listener: l });
     }
 
-    fn port(self) -> int {
+    pub fn port(self) -> int {
         return self.listener.port();
     }
 
     // Tek bir isteği karşılar.
-    fn handle_one(self, handler: fn(HttpRequest) -> HttpResponse) -> Result<int, str> {
+    pub fn handle_one(self, handler: fn(HttpRequest) -> HttpResponse) -> Result<int, str> {
         let conn = self.listener.accept()?;
         return __http_handle(conn, handler);
     }
 
     // İstekleri sonsuza kadar sırayla karşılar.
-    fn serve(self, handler: fn(HttpRequest) -> HttpResponse) {
+    pub fn serve(self, handler: fn(HttpRequest) -> HttpResponse) {
         while true {
             let _ = self.handle_one(handler);
         }
@@ -576,7 +576,7 @@ impl HttpServer {
 
     // İstekleri sonsuza kadar karşılar; her bağlantı ayrı bir görevde (thread) işlenir,
     // böylece yavaş bir istemci diğerlerini bekletmez.
-    fn serve_parallel(self, handler: fn(HttpRequest) -> HttpResponse) {
+    pub fn serve_parallel(self, handler: fn(HttpRequest) -> HttpResponse) {
         while true {
             match self.listener.accept() {
                 Ok(conn) => spawn(fn() => __http_handle(conn, handler)).detach(),
@@ -585,7 +585,7 @@ impl HttpServer {
         }
     }
 
-    fn close(self) {
+    pub fn close(self) {
         self.listener.close();
     }
 }
