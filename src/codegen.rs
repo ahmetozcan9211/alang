@@ -929,9 +929,34 @@ impl<'a> Gen<'a> {
             writeln!(hs, "    h = al_hash_comb(h, {});", he).unwrap();
         }
         hs.push_str("    return h;\n}\n");
-        body.push_str(&hs);
-        let conj = if conj.is_empty() { "true".to_string() } else { conj.join(" && ") };
-        writeln!(body, "static bool al_eq_{mm}({sn} a, {sn} b) {{ (void)a; (void)b; return {conj}; }}").unwrap();
+        let map_args = match t {
+            Type::Named(raw, ta) if raw == "Map" && ta.len() == 2 => Some(ta.clone()),
+            _ => None,
+        };
+        if let Some(ta) = map_args {
+            // Map: eşitlik ve hash sıradan bağımsız (ekleme sırası ve yuva düzeni sayılmaz)
+            let (kt, vt) = (&ta[0], &ta[1]);
+            let (ka, sa) = (m(&Type::Array(Box::new(kt.clone()))), m(&Type::Array(Box::new(Type::Int))));
+            let hk = self.hash_expr(kt, "a.f_keys->data[i]");
+            let ek = self.eq_expr(kt, "b.f_keys->data[s - 1]", "a.f_keys->data[i]");
+            let ev = self.eq_expr(vt, "a.f_values->data[i]", "b.f_values->data[s - 1]");
+            let hk2 = self.hash_expr(kt, "v.f_keys->data[i]");
+            let hv2 = self.hash_expr(vt, "v.f_values->data[i]");
+            writeln!(
+                body,
+                "static uint64_t al_hash_{mm}({sn} v) {{\n    int64_t n = al_{ka}_len(v.f_keys);\n    uint64_t h = 17;\n    for (int64_t i = 0; i < n; i++) h += al_hash_comb({hk2}, {hv2});\n    return al_hash_comb(h, (uint64_t)n);\n}}"
+            )
+            .unwrap();
+            writeln!(
+                body,
+                "static bool al_eq_{mm}({sn} a, {sn} b) {{\n    int64_t n = al_{ka}_len(a.f_keys);\n    if (n != al_{ka}_len(b.f_keys)) return false;\n    int64_t ns = al_{sa}_len(b.f_slots);\n    for (int64_t i = 0; i < n; i++) {{\n        int64_t p = al_hash_out({hk}) % ns;\n        for (;;) {{\n            int64_t s = b.f_slots->data[p];\n            if (s == 0) return false;\n            if (s > 0 && {ek}) {{\n                if (!({ev})) return false;\n                break;\n            }}\n            p = (p + 1) % ns;\n        }}\n    }}\n    return true;\n}}"
+            )
+            .unwrap();
+        } else {
+            body.push_str(&hs);
+            let conj = if conj.is_empty() { "true".to_string() } else { conj.join(" && ") };
+            writeln!(body, "static bool al_eq_{mm}({sn} a, {sn} b) {{ (void)a; (void)b; return {conj}; }}").unwrap();
+        }
         let mut s = format!("static AlStr *al_str_{mm}({sn} v) {{\n    (void)v;\n    AlBuf b = {{0}};\n");
         let Type::Named(raw, _) = t else { unreachable!() };
         if tuple_arity(raw).is_some() {

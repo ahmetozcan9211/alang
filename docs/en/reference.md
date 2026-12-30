@@ -49,7 +49,7 @@ String escapes: `\n` `\t` `\r` `\0` `\\` `\"`, `\xHH` (a byte up to `7F`) and `\
 
 All types have **value semantics**: assignment, parameter passing and returning logically copy. There are no implicit conversions.
 
-**Equality (`==`, `!=`)** is defined for every type and compares structurally. Function types can't be compared. **Ordering (`<`, `<=`, `>`, `>=`)** is defined for `int`, `float`, `str` and types that implement the `Ord` trait; on user types `a < b` means `a.cmp(b) < 0`. **Arithmetic operators** can be defined for user types with the `Add`, `Sub`, `Mul`, `Div`, `Rem` and `Neg` traits (`a + b` → `a.add(b)`).
+**Equality (`==`, `!=`)** is defined for every type and compares structurally; the one exception is `Map` and `Set`, which are equal when they have the same keys (elements) and equal values, regardless of insertion order (also when nested). Function types can't be compared. **Ordering (`<`, `<=`, `>`, `>=`)** is defined for `int`, `float`, `str` and types that implement the `Ord` trait; on user types `a < b` means `a.cmp(b) < 0`. **Arithmetic operators** can be defined for user types with the `Add`, `Sub`, `Mul`, `Div`, `Rem` and `Neg` traits (`a + b` → `a.add(b)`).
 
 **String conversion:** every value can be printed with `print`, `to_str` and string interpolation. Structs print as `Name { field: value }`, enums as `Variant(value)` and arrays as `[a, b]`; nested strings are quoted. Types that implement the `Show` trait are displayed with their `show()` method (in nested values too).
 
@@ -374,7 +374,7 @@ On user types `a + b`, `a - b`, `a * b`, `a / b`, `a % b` and `-a` are rewritten
 
 ### Map&lt;K, V&gt;
 
-An open-addressing hash table. Keys can be of any type (hashed structurally with `hash()`). Insert, lookup and remove are O(1) on average. `keys()`/`values()` return insertion order; `remove` moves the last entry into the removed entry's place.
+An open-addressing hash table. Keys can be of any type (hashed structurally with `hash()`). Insert, lookup and remove are O(1) on average. `keys()`/`values()` return insertion order; `remove` moves the last entry into the removed entry's place. `==` and `hash` are order-independent: two maps with the same entries inserted in a different order are equal and hash the same, so nesting such as `Set<Set<int>>` works correctly.
 
 | Method | Result |
 |---|---|

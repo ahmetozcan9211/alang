@@ -2116,6 +2116,7 @@ fn main() {
 
 - Ekleme, arama ve silme ortalama sabit zamanda (O(1)) yapılır.
 - `keys()` ve `values()` eklenme sırasını verir. `remove()` silinen anahtarın yerine son anahtarı taşır; silmeden sonra sıra değişebilir.
+- Sıra eşitliği etkilemez: aynı girdilere sahip iki map (ve aynı elemanlara sahip iki küme) `==` ile eşittir.
 - Diğer metotlar: `is_empty()`, `clear()`, `values()`, `items()`, `extend(diğer)`.
 
 Sayma ve süzme için hazır metotlar da vardır:

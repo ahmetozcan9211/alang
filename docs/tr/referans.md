@@ -49,7 +49,7 @@ Metin kaçış dizileri: `\n` `\t` `\r` `\0` `\\` `\"`, `\xHH` (en fazla `7F` ol
 
 Tüm tipler **değer semantiğine** sahiptir: atama, parametre geçirme ve değer döndürme mantıksal olarak kopyalar. Örtük tip dönüşümü yoktur.
 
-**Eşitlik (`==`, `!=`)** her tipte tanımlıdır ve yapısal karşılaştırma yapar. Fonksiyon tipleri karşılaştırılamaz. **Sıralama (`<`, `<=`, `>`, `>=`)** `int`, `float`, `str` ve `Ord` trait'ini uygulayan tipler için tanımlıdır; kullanıcı tiplerinde `a < b` ifadesi `a.cmp(b) < 0` anlamına gelir. **Aritmetik işleçler** kullanıcı tipleri için `Add`, `Sub`, `Mul`, `Div`, `Rem` ve `Neg` trait'leriyle tanımlanabilir (`a + b` → `a.add(b)`).
+**Eşitlik (`==`, `!=`)** her tipte tanımlıdır ve yapısal karşılaştırma yapar; tek istisna `Map` ve `Set`tir: bunlar aynı anahtarlara (elemanlara) ve eşit değerlere sahipse ekleme sırasından bağımsız olarak eşittir (iç içe olduklarında da). Fonksiyon tipleri karşılaştırılamaz. **Sıralama (`<`, `<=`, `>`, `>=`)** `int`, `float`, `str` ve `Ord` trait'ini uygulayan tipler için tanımlıdır; kullanıcı tiplerinde `a < b` ifadesi `a.cmp(b) < 0` anlamına gelir. **Aritmetik işleçler** kullanıcı tipleri için `Add`, `Sub`, `Mul`, `Div`, `Rem` ve `Neg` trait'leriyle tanımlanabilir (`a + b` → `a.add(b)`).
 
 **Metne çevirme:** her değer `print`, `to_str` ve metin yerleştirme ile yazdırılabilir. Struct'lar `Ad { alan: değer }`, enum'lar `Varyant(değer)`, diziler `[a, b]` biçiminde gösterilir; iç içe metinler tırnaklı yazılır. `Show` trait'ini uygulayan tiplerin gösterimi `show()` metodundan gelir (iç içe değerlerde de).
 
@@ -374,7 +374,7 @@ Kullanıcı tiplerinde `a + b`, `a - b`, `a * b`, `a / b`, `a % b` ve `-a` bu me
 
 ### Map&lt;K, V&gt;
 
-Açık adreslemeli hash tablosu. Anahtar herhangi bir tip olabilir (hash `hash()` ile yapısal olarak hesaplanır). Ekleme, arama ve silme ortalama O(1)'dir. `keys()`/`values()` eklenme sırasını verir; `remove` son girdiyi silinenin yerine taşır.
+Açık adreslemeli hash tablosu. Anahtar herhangi bir tip olabilir (hash `hash()` ile yapısal olarak hesaplanır). Ekleme, arama ve silme ortalama O(1)'dir. `keys()`/`values()` eklenme sırasını verir; `remove` son girdiyi silinenin yerine taşır. `==` ve `hash` sıradan bağımsızdır: aynı girdileri farklı sırayla eklenmiş iki map eşittir ve hash'leri aynıdır; bu yüzden `Set<Set<int>>` gibi iç içe kullanım doğru çalışır.
 
 | Metot | Sonuç |
 |---|---|

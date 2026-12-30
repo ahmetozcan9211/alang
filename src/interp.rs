@@ -76,6 +76,13 @@ impl<'a> V<'a> {
     }
 }
 
+fn elem_ty(t: &Type) -> Type {
+    match t {
+        Type::Array(e) => (**e).clone(),
+        _ => Type::Void,
+    }
+}
+
 fn eq(a: &V, b: &V) -> bool {
     match (a, b) {
         (V::Void, V::Void) => true,
@@ -344,6 +351,8 @@ pub struct Interp<'a, H: Host> {
     some_tag: u32,
     ok_tag: u32,
     err_tag: u32,
+    /// tip, içinde (iç içe) bir Map taşıyor mu: eşitliği yapısal değil anlamsal olan tipler
+    has_map: HashMap<Type, bool>,
 }
 
 /// Programı çalıştırır. `max_steps`: deyim/çağrı sayısı sınırı; `max_depth`: çağrı derinliği sınırı.
@@ -370,6 +379,7 @@ pub fn run<H: Host>(ch: &Checked, host: &mut H, max_steps: u64, max_depth: usize
         some_tag: ch.env.variant_index("Option", "Some") as u32,
         ok_tag: ch.env.variant_index("Result", "Ok") as u32,
         err_tag: ch.env.variant_index("Result", "Err") as u32,
+        has_map: HashMap::new(),
     };
     for k in &ch.consts {
         let v = const_val(&k.value);
@@ -970,8 +980,8 @@ impl<'a, H: Host> Interp<'a, H> {
     fn binop(&mut self, op: BinOp, t: &Type, a: V<'a>, b: V<'a>) -> R<'a, V<'a>> {
         use BinOp::*;
         Ok(match op {
-            Eq => V::Bool(eq(&a, &b)),
-            Ne => V::Bool(!eq(&a, &b)),
+            Eq => V::Bool(self.eq_t(&a, &b, t)),
+            Ne => V::Bool(!self.eq_t(&a, &b, t)),
             _ => match (t, a, b) {
                 (Type::Int, V::Int(x), V::Int(y)) => match op {
                     Add => V::Int(x.checked_add(y).map_or_else(|| panic("toplama taşması"), Ok)?),
@@ -1176,8 +1186,95 @@ impl<'a, H: Host> Interp<'a, H> {
         Ok(())
     }
 
+    /// Tip içinde (iç içe) Map var mı? (Map'li tiplerin eşitliği tipe göre hesaplanır.)
+    fn has_map(&mut self, t: &Type) -> bool {
+        if let Some(&b) = self.has_map.get(t) {
+            return b;
+        }
+        // özyinelemeli tipler için: hesaplanırken "yok" say
+        self.has_map.insert(t.clone(), false);
+        let b = match t {
+            Type::Named(n, a) if n == "Map" && a.len() == 2 => true,
+            Type::Dyn(_) => true,
+            Type::Array(et) => self.has_map(et),
+            Type::Named(..) => {
+                let mut parts: Vec<Type> = vec![];
+                if let Some(fs) = self.ch.env.struct_fields(t) {
+                    parts.extend(fs.into_iter().map(|(_, ft)| ft));
+                } else if let Some(vs) = self.ch.env.enum_variants(t) {
+                    parts.extend(vs.into_iter().flat_map(|(_, ps)| ps));
+                }
+                parts.iter().any(|p| self.has_map(p))
+            }
+            _ => false,
+        };
+        self.has_map.insert(t.clone(), b);
+        b
+    }
+
+    /// `==`: Map'ler sıradan bağımsız (aynı anahtarlar, eşit değerler); diğerleri yapısal.
+    fn eq_t(&mut self, a: &V<'a>, b: &V<'a>, t: &Type) -> bool {
+        if matches!(t, Type::Int | Type::IntN(_) | Type::Float | Type::Bool | Type::Str | Type::Void) || !self.has_map(t) {
+            return eq(a, b);
+        }
+        match (t, a, b) {
+            (Type::Named(n, ta), V::Rec(x), V::Rec(y)) if n == "Map" && ta.len() == 2 => {
+                let (kx, vx, ky, vy, sy) = (x[0].arr(), x[1].arr(), y[0].arr(), y[1].arr(), y[2].arr());
+                if kx.len() != ky.len() {
+                    return false;
+                }
+                let ns = sy.len() as i64;
+                for i in 0..kx.len() {
+                    let mut p = ((self.hash(&kx[i], &ta[0]) >> 1) as i64) % ns;
+                    let mut j = None;
+                    loop {
+                        let sl = sy[p as usize].int();
+                        if sl == 0 {
+                            break;
+                        }
+                        if sl > 0 && self.eq_t(&ky[sl as usize - 1], &kx[i], &ta[0]) {
+                            j = Some(sl as usize - 1);
+                            break;
+                        }
+                        p = (p + 1) % ns;
+                    }
+                    match j {
+                        Some(j) if self.eq_t(&vx[i], &vy[j], &ta[1]) => {}
+                        _ => return false,
+                    }
+                }
+                true
+            }
+            (Type::Dyn(_), V::Enum(v1, p), V::Enum(v2, q)) => {
+                v1 == v2 && {
+                    let ct = self.ch.vtables[*v1 as usize].ty.clone();
+                    self.eq_t(&p[0], &q[0], &ct)
+                }
+            }
+            (Type::Array(et), V::Arr(x), V::Arr(y)) => x.len() == y.len() && (0..x.len()).all(|i| self.eq_t(&x[i], &y[i], et)),
+            (Type::Named(..), V::Rec(x), V::Rec(y)) => {
+                let fs = self.ch.env.struct_fields(t).unwrap();
+                (0..x.len()).all(|i| self.eq_t(&x[i], &y[i], &fs[i].1))
+            }
+            (Type::Named(..), V::Enum(t1, x), V::Enum(t2, y)) => {
+                t1 == t2 && {
+                    let vs = self.ch.env.enum_variants(t).unwrap();
+                    let pts = vs[*t1 as usize].1.clone();
+                    (0..x.len()).all(|i| self.eq_t(&x[i], &y[i], &pts[i]))
+                }
+            }
+            _ => eq(a, b),
+        }
+    }
+
     fn hash(&self, v: &V<'a>, t: &Type) -> u64 {
         match (t, v) {
+            (Type::Named(n, ta), V::Rec(r)) if n == "Map" && ta.len() == 2 => {
+                // sıradan bağımsız: girdi hash'lerinin toplamı
+                let (ks, vs) = (r[0].arr(), r[1].arr());
+                let h = ks.iter().zip(vs.iter()).fold(17u64, |h, (k, v)| h.wrapping_add(comb(self.hash(k, &ta[0]), self.hash(v, &ta[1]))));
+                comb(h, ks.len() as u64)
+            }
             (Type::Dyn(_), V::Enum(vt, p)) => self.hash(&p[0], &self.ch.vtables[*vt as usize].ty),
             (_, V::Int(n)) => mix(*n as u64),
             (_, V::Bool(b)) => mix(if *b { 1 } else { 2 }),
@@ -1681,8 +1778,14 @@ impl<'a, H: Host> Interp<'a, H> {
                 }
                 V::Arr(Rc::new(x[i as usize..j as usize].to_vec()))
             }
-            AContains => V::Bool(a[0].arr().iter().any(|x| eq(x, &a[1]))),
-            AIndexOf => match a[0].arr().iter().position(|x| eq(x, &a[1])) {
+            AContains => {
+                let et = elem_ty(&args[0].expr.ty);
+                V::Bool(a[0].arr().iter().any(|x| self.eq_t(x, &a[1], &et)))
+            }
+            AIndexOf => match {
+                let et = elem_ty(&args[0].expr.ty);
+                a[0].arr().iter().position(|x| self.eq_t(x, &a[1], &et))
+            } {
                 Some(i) => self.some(V::Int(i as i64)),
                 None => self.none(),
             },

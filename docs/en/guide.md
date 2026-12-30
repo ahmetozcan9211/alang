@@ -2122,6 +2122,7 @@ fn main() {
 
 - Insert, lookup and remove take constant time on average (O(1)).
 - `keys()` and `values()` return entries in insertion order. `remove()` moves the last key into the removed key's place, so the order can change after a removal.
+- Order doesn't affect equality: two maps with the same entries (and two sets with the same elements) are equal with `==`.
 - Other methods: `is_empty()`, `clear()`, `values()`, `items()`, `extend(other)`.
 
 There are also ready-made methods for counting and filtering:
