@@ -1984,6 +1984,23 @@ fn main() {
 | `enumerate()` | `(indeks, eleman)` çiftleri (`[(int, T)]`) |
 | `zip(diger)` | İki dizinin elemanlarını eşleştirir (`[(T, U)]`); kısa olanın uzunluğunda biter |
 
+Kapanış almayan yardımcılar da vardır:
+
+```alang
+fn main() {
+    let xs = [4, 1, 7, 3];
+    print(xs.sum());                       // 15
+    print(xs.max());                       // Some(7)
+    print(xs.sorted());                    // [1, 3, 4, 7] (xs değişmez)
+    print(xs.first());                     // Some(4)
+    print([1, 2, 3, 4, 5].chunks(2));      // [[1, 2], [3, 4], [5]]
+    print([1, 2, 3].windows(2));           // [[1, 2], [2, 3]]
+    print([1, 1, 2, 1].dedup());           // [1, 2, 1]
+}
+```
+
+`min`, `max`, `sorted` ve `binary_search` için elemanların `Ord` uygulaması gerekir; `sum` için `Add` ve `Zero` (sayı tiplerinin hepsi uygular, kendi tiplerinize de yazabilirsiniz).
+
 Bu metotların hepsi prelude'da alang ile yazılmıştır (`impl<T> [T] { ... }`). Siz de yerleşik tiplere kendi metotlarınızı ekleyebilirsiniz: `impl int { fn kare(self) -> int { return self * self; } }`.
 
 ### Kapanışlar ve generic'ler

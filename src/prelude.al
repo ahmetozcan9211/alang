@@ -889,6 +889,134 @@ impl str {
     }
 }
 
+// ---- sıralanabilir elemanlı diziler ----
+
+impl<T: Ord> [T] {
+    // En küçük eleman.
+    fn min(self) -> Option<T> {
+        if self.len() == 0 {
+            return None;
+        }
+        var m = self[0];
+        for x in self {
+            if x < m {
+                m = x;
+            }
+        }
+        return Some(m);
+    }
+
+    // En büyük eleman.
+    fn max(self) -> Option<T> {
+        if self.len() == 0 {
+            return None;
+        }
+        var m = self[0];
+        for x in self {
+            if x > m {
+                m = x;
+            }
+        }
+        return Some(m);
+    }
+
+    // Sıralı kopya (sort() diziyi yerinde sıralar).
+    fn sorted(self) -> [T] {
+        var out = self;
+        out.sort_by(fn(a: T, b: T) => a.cmp(b));
+        return out;
+    }
+
+    // Sıralı dizide x'in konumu (ikili arama); yoksa None.
+    fn binary_search(self, x: T) -> Option<int> {
+        var lo = 0;
+        var hi = self.len();
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            let c = self[mid].cmp(x);
+            if c == 0 {
+                return Some(mid);
+            } else if c < 0 {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        return None;
+    }
+}
+
+// Toplamanın etkisiz elemanı: sayı tiplerinde 0. Add ile birlikte uygulayan tipler
+// dizilerde sum() kazanır.
+trait Zero {
+    fn zero() -> Self;
+}
+
+impl Zero for int {
+    fn zero() -> int {
+        return 0;
+    }
+}
+
+impl Zero for i8 {
+    fn zero() -> i8 {
+        return i8(0);
+    }
+}
+
+impl Zero for i16 {
+    fn zero() -> i16 {
+        return i16(0);
+    }
+}
+
+impl Zero for i32 {
+    fn zero() -> i32 {
+        return i32(0);
+    }
+}
+
+impl Zero for u8 {
+    fn zero() -> u8 {
+        return u8(0);
+    }
+}
+
+impl Zero for u16 {
+    fn zero() -> u16 {
+        return u16(0);
+    }
+}
+
+impl Zero for u32 {
+    fn zero() -> u32 {
+        return u32(0);
+    }
+}
+
+impl Zero for u64 {
+    fn zero() -> u64 {
+        return u64(0);
+    }
+}
+
+impl Zero for float {
+    fn zero() -> float {
+        return 0.0;
+    }
+}
+
+impl<T: Add + Zero> [T] {
+    // Elemanların toplamı (boş dizide T::zero()).
+    fn sum(self) -> T {
+        var t = T::zero();
+        for x in self {
+            t = t + x;
+        }
+        return t;
+    }
+}
+
 impl Add for str {
     fn add(self, other: str) -> str {
         return self + other;
@@ -1263,6 +1391,81 @@ impl<T> [T] {
         var out: [(int, T)] = [];
         for i in 0..self.len() {
             out.push((i, self[i]));
+        }
+        return out;
+    }
+
+    // Boş dizi mi?
+    fn is_empty(self) -> bool {
+        return self.len() == 0;
+    }
+
+    // İlk eleman.
+    fn first(self) -> Option<T> {
+        return if self.len() == 0 { None } else { Some(self[0]) };
+    }
+
+    // Son eleman.
+    fn last(self) -> Option<T> {
+        return if self.len() == 0 { None } else { Some(self[self.len() - 1]) };
+    }
+
+    // other'ın elemanlarını sona ekler.
+    fn extend(inout self, other: [T]) {
+        for x in other {
+            self.push(x);
+        }
+    }
+
+    // İki dizinin art arda eklenmiş hali (yeni dizi).
+    fn concat(self, other: [T]) -> [T] {
+        var out = self;
+        out.extend(other);
+        return out;
+    }
+
+    // Ters sıralı kopya (reverse() diziyi yerinde çevirir).
+    fn rev(self) -> [T] {
+        var out = self;
+        out.reverse();
+        return out;
+    }
+
+    // n'er elemanlı parçalar (sonuncusu kısa olabilir): [1,2,3].chunks(2) == [[1,2],[3]]
+    fn chunks(self, n: int) -> [[T]] {
+        if n <= 0 {
+            panic("chunks: parça boyu pozitif olmalı");
+        }
+        var out: [[T]] = [];
+        var i = 0;
+        while i < self.len() {
+            out.push(self.slice(i, min(i + n, self.len())));
+            i += n;
+        }
+        return out;
+    }
+
+    // n uzunluğunda kayan pencereler: [1,2,3].windows(2) == [[1,2],[2,3]]
+    fn windows(self, n: int) -> [[T]] {
+        if n <= 0 {
+            panic("windows: pencere boyu pozitif olmalı");
+        }
+        var out: [[T]] = [];
+        var i = 0;
+        while i + n <= self.len() {
+            out.push(self.slice(i, i + n));
+            i += 1;
+        }
+        return out;
+    }
+
+    // Art arda tekrar eden elemanlardan yalnızca biri kalmış kopya.
+    fn dedup(self) -> [T] {
+        var out: [T] = [];
+        for x in self {
+            if out.len() == 0 || out[out.len() - 1] != x {
+                out.push(x);
+            }
         }
         return out;
     }

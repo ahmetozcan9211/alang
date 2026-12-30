@@ -333,6 +333,17 @@ Methods marked `*` modify the array, so the receiver must be a variable declared
 | `position(f)` | `Option<int>` |
 | `enumerate()` | `[(int, T)]` |
 | `zip(a)` | `[(T, U)]` (length of the shorter) |
+| `is_empty()` | `bool` |
+| `first()`, `last()` | `Option<T>` |
+| `extend(a)`* | appends the elements of `a` |
+| `concat(a)` | `[T]`: a new array with `a` appended |
+| `rev()` | `[T]`: a reversed copy |
+| `chunks(n)`, `windows(n)` | `[[T]]`: pieces of `n` elements / sliding windows |
+| `dedup()` | `[T]`: a copy with consecutive repeats collapsed |
+| `min()`, `max()` | `Option<T>` (`T: Ord`) |
+| `sorted()` | `[T]`: a sorted copy (`T: Ord`) |
+| `binary_search(x)` | `Option<int>`: binary search in a sorted array (`T: Ord`) |
+| `sum()` | `T`: the total; `T::zero()` for an empty array (`T: Add + Zero`; every number type) |
 
 The methods that take closures are written in alang in the prelude (`impl<T> [T]`).
 
@@ -344,6 +355,7 @@ The methods that take closures are written in alang in the prelude (`impl<T> [T]
 | `Show` | `fn show(self) -> str` | (can't be implemented for `int`, `float`, `bool` or `str`) |
 | `Add`, `Sub`, `Mul`, `Div`, `Rem` | `fn add(self, other: Self) -> Self` (`sub`, `mul`, `div`, `rem`) | number types; `Add`: also `str` |
 | `Neg` | `fn neg(self) -> Self` | `int`, `i8`, `i16`, `i32`, `float` |
+| `Zero` | `fn zero() -> Self` (the identity of addition; together with `Add` it gives arrays `sum()`) | every number type |
 | `Iterator<T>` | `fn next(inout self) -> Option<T>`; provided consumers: `collect() -> [T]`, `count() -> int`, `fold(init, f)`, `each(f)`, `any(f)`, `all(f)`, `find(f) -> Option<T>`, `position(f) -> Option<int>`, `nth(n)`, `last()`; lazy adapters: `map(f)`, `filter(f)`, `take(n)`, `skip(n)`, `take_while(f)`, `enumerate()` (`(int, T)`), `zip(it)` (`(T, U)`), `chain(it)`. Sources: `xs.iter()`, `range(a, b)`, `iterate(seed, f)` | – |
 
 On user types `a + b`, `a - b`, `a * b`, `a / b`, `a % b` and `-a` are rewritten to these methods; compound assignments such as `a += b` are treated as `a = a + b`.

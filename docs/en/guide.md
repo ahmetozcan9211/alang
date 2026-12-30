@@ -1990,6 +1990,23 @@ fn main() {
 | `enumerate()` | `(index, element)` pairs (`[(int, T)]`) |
 | `zip(other)` | Pairs up the elements of two arrays (`[(T, U)]`); stops at the shorter one |
 
+There are helpers that take no closure too:
+
+```alang
+fn main() {
+    let xs = [4, 1, 7, 3];
+    print(xs.sum());                       // 15
+    print(xs.max());                       // Some(7)
+    print(xs.sorted());                    // [1, 3, 4, 7] (xs is unchanged)
+    print(xs.first());                     // Some(4)
+    print([1, 2, 3, 4, 5].chunks(2));      // [[1, 2], [3, 4], [5]]
+    print([1, 2, 3].windows(2));           // [[1, 2], [2, 3]]
+    print([1, 1, 2, 1].dedup());           // [1, 2, 1]
+}
+```
+
+`min`, `max`, `sorted` and `binary_search` need the elements to implement `Ord`; `sum` needs `Add` and `Zero` (every number type implements them, and you can implement them for your own types).
+
 All of these methods are written in alang itself, in the prelude (`impl<T> [T] { ... }`). You can add your own methods to built-in types the same way: `impl int { fn squared(self) -> int { return self * self; } }`.
 
 ### Closures and generics

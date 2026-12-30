@@ -203,6 +203,8 @@ pub const RUNTIME: &[(&str, &str)] = &[
     ("\"None değeri üzerinde unwrap() çağrıldı\"", "\"called unwrap() on a None value\""),
     ("\"Err değeri üzerinde unwrap() çağrıldı: {e}\"", "\"called unwrap() on an Err value: {e}\""),
     ("\"Ok değeri üzerinde unwrap_err() çağrıldı\"", "\"called unwrap_err() on an Ok value\""),
+    ("\"chunks: parça boyu pozitif olmalı\"", "\"chunks: the chunk size must be positive\""),
+    ("\"windows: pencere boyu pozitif olmalı\"", "\"windows: the window size must be positive\""),
     ("\"with() yalnızca JSON nesnelerinde kullanılabilir\"", "\"with() can only be used on JSON objects\""),
     ("\"push() yalnızca JSON dizilerinde kullanılabilir\"", "\"push() can only be used on JSON arrays\""),
     ("\"panik: ", "\"panic: "),
