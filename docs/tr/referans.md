@@ -16,7 +16,7 @@ Bir harf ya da `_` ile başlar; harf, rakam ve `_` içerir. Unicode harfleri (`�
 
 ### Anahtar kelimeler
 ```text
-fn let var const struct enum impl import return if else while for in
+fn let var const struct enum impl import return if else while loop for in
 break continue match true false inout trait extern
 ```
 `self` ve `Self` anahtar kelime değildir, ancak metotlarda ve trait'lerde özel anlam taşır. `dyn` de yalnızca tip konumunda (`dyn Trait`) özel anlam taşır.
@@ -92,6 +92,7 @@ ifade;
 return;                       return ifade;
 if koşul { ... } else if koşul { ... } else { ... }
 while koşul { ... }
+loop { ... }                  (while true ile aynı)
 for ad in başlangıç..bitiş { ... }      (bitiş hariç)
 for ad in dizi { ... }
 break;                        continue;
@@ -165,7 +166,7 @@ Tamsayı işlemlerinde taşma, sıfıra bölme ve `-INT_MIN` panik üretir; işa
 - Varyant: `E::V`, `E::V(x)` ya da ad tek bir enum'a aitse kısaca `V`, `V(x)`.
 
 - `if` / `match` / blok ifadeleri: `if k { a } else { b }`, `match x { d => a, ... }`, `{ deyimler; değer }`. Her dalın son deyimi, sonunda `;` olmayan bir ifade, dalın değeridir. Değer üreten dalların tipi aynı olmalıdır; bir dal bunun yerine `return`, `break`, `continue`, `panic(...)` ya da `exit(...)` ile çıkabilir. Değer olarak kullanılan `if`'in `else` dalı olmalıdır. Deyim başında `if` ve `match` deyimdir.
-- Kapanış: `fn(x: int, y) -> tip { ... }` ya da `fn(x) => ifade`. Parametre tipleri beklenen fonksiyon tipinden çıkarılabiliyorsa yazılmayabilir. Dönüş tipi yazılmazsa ilk `return`'den ya da `=>` ifadesinden çıkarılır. Çevredeki değişkenler **kopyalanarak** yakalanır ve kapanış içinde değiştirilemez.
+- Kapanış: `fn(x: int, y) -> tip { ... }` ya da `fn(x) => ifade`. Parametre tipleri beklenen fonksiyon tipinden çıkarılabiliyorsa yazılmayabilir. Blok gövdesinin son satırı noktalı virgülsüz bir ifadeyse kapanışın değeridir. Dönüş tipi yazılmazsa ilk `return`'den, bu son ifadeden ya da `=>` ifadesinden çıkarılır. Çevredeki değişkenler **kopyalanarak** yakalanır ve kapanış içinde değiştirilemez.
 - Fonksiyon değeri: adlı fonksiyonlar (`f`) ve metotlar (`Tip::m`) parantezsiz yazılınca değer olur. Generic bir fonksiyon, beklenen fonksiyon tipi tam biliniyorsa değer olarak kullanılabilir (`let f: fn(int) -> int = id;`).
 
 **Çağrılar:** `f(a, &b)`: `inout` parametrelerine `&yer` geçirilir. Metot çağrısı `x.m(...)` ile yapılır; `inout self` alan metotlar için alıcının değiştirilebilir bir yer olması gerekir ve `&` yazılmaz. Fonksiyon tipindeki bir değer `f(x)`, `dizi[i](x)`, `g()(x)` ya da alan için `nesne.alan(x)` biçiminde çağrılır.

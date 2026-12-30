@@ -373,7 +373,7 @@ struct Server {
 }
 
 const KEYWORDS: &[&str] = &[
-    "fn", "let", "var", "const", "struct", "enum", "impl", "trait", "import", "return", "if", "else", "while",
+    "fn", "let", "var", "const", "struct", "enum", "impl", "trait", "import", "return", "if", "else", "while", "loop",
     "for", "in", "break", "continue", "match", "true", "false", "inout", "self", "Self",
 ];
 

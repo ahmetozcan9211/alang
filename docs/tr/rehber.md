@@ -439,7 +439,20 @@ fn main() {
 }
 ```
 
-Sonsuz döngü için `while true { ... }` yazılır; döngüden `break` ya da `return` ile çıkılır.
+Sonsuz döngü için `loop { ... }` yazılır (`while true { ... }` ile aynıdır); döngüden `break` ya da `return` ile çıkılır:
+
+```alang
+fn main() {
+    var n = 1;
+    loop {
+        n *= 2;
+        if n > 100 {
+            break;
+        }
+    }
+    print(n);    // 128
+}
+```
 
 **Alıştırma 5.1:** 1'den 30'a kadar sayıları yazdırın. 3'e bölünenler yerine "Fizz", 5'e bölünenler yerine "Buzz", ikisine birden bölünenler yerine "FizzBuzz" yazın.
 
@@ -1388,7 +1401,7 @@ fn main() {
 }
 ```
 
-- Blok biçiminde (`{ ... }`) dönüş tipi `->` ile yazılır. Yazılmazsa ilk `return` deyiminden çıkarılır.
+- Blok biçiminde (`{ ... }`) dönüş tipi `->` ile yazılabilir. Bloğun son satırı noktalı virgülsüz bir ifadeyse kapanışın değeri odur: `fn(x: int) { let y = x * x; y + 1 }`. Yazılmazsa dönüş tipi ilk `return` deyiminden ya da bu son ifadeden çıkarılır. Son satır `;` ile biterse kapanış değer döndürmez.
 - Kısa biçimde (`=> ifade`) dönüş tipi ifadeden çıkarılır.
 - Beklenen tip biliniyorsa parametre tipleri yazılmayabilir (aşağıya bakın).
 

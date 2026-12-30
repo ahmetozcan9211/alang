@@ -2779,6 +2779,29 @@ impl Checker {
                     l.body = vec![Stmt::Return { value: Some(e), span: espan }];
                 }
                 Ok(rt)
+            } else if l.tail && matches!(l.body.last(), Some(Stmt::Expr(_))) {
+                self.scopes.push(HashMap::new());
+                let r = (|| -> R<Type> {
+                    let (last, init) = l.body.split_last_mut().unwrap();
+                    for s in init.iter_mut() {
+                        self.stmt(s)?;
+                    }
+                    let Stmt::Expr(e) = last else { unreachable!() };
+                    let want = (self.ret != Type::Unknown && self.ret != Type::Void).then(|| self.ret.clone());
+                    let t = self.expr(e, want.as_ref())?;
+                    let rt = if self.ret == Type::Unknown { t.clone() } else { self.ret.clone() };
+                    if rt != Type::Void {
+                        if t != rt {
+                            return Err(mismatch(&rt, &t, e.span));
+                        }
+                        let e = std::mem::replace(e, Expr::new(ExprKind::Int(0), span));
+                        let espan = e.span;
+                        *last = Stmt::Return { value: Some(e), span: espan };
+                    }
+                    Ok(rt)
+                })();
+                self.scopes.pop();
+                r
             } else {
                 self.block(&mut l.body)?;
                 let rt = if self.ret == Type::Unknown { Type::Void } else { self.ret.clone() };

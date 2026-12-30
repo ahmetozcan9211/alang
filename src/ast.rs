@@ -426,6 +426,8 @@ pub struct Lambda {
     /// `=> ifade` biçimi ayrıştırıcıda tek bir `Expr` deyimine çevrilir; `expr_body` bunu işaretler.
     pub body: Vec<Stmt>,
     pub expr_body: bool,
+    /// Blok gövdesinin son deyimi noktalı virgülsüz bir ifade: değeri kapanışın sonucudur.
+    pub tail: bool,
     /// Denetleyicinin doldurdukları: yakalanan değişkenler ve parametre tipleri.
     pub captures: Vec<(String, Type)>,
     pub param_tys: Vec<Type>,

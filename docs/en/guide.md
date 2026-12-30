@@ -441,7 +441,20 @@ fn main() {
 }
 ```
 
-An infinite loop is written `while true { ... }` and exited with `break` or `return`.
+An infinite loop is written `loop { ... }` (the same as `while true { ... }`) and exited with `break` or `return`:
+
+```alang
+fn main() {
+    var n = 1;
+    loop {
+        n *= 2;
+        if n > 100 {
+            break;
+        }
+    }
+    print(n);    // 128
+}
+```
 
 **Exercise 5.1:** Print the numbers from 1 to 30, but print "Fizz" for multiples of 3, "Buzz" for multiples of 5 and "FizzBuzz" for multiples of both.
 
@@ -1393,7 +1406,7 @@ fn main() {
 }
 ```
 
-- In block form (`{ ... }`), the return type is written with `->`. If you leave it out, it is inferred from the first `return` statement.
+- In block form (`{ ... }`), the return type can be written with `->`. If the block's last line is an expression without a semicolon, that is the closure's value: `fn(x: int) { let y = x * x; y + 1 }`. If you leave the return type out, it is inferred from the first `return` statement or from that last expression. If the last line ends with `;`, the closure returns nothing.
 - In the short form (`=> expression`), the return type is inferred from the expression.
 - Parameter types can be left out when the expected type is known (see below).
 

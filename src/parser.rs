@@ -460,7 +460,7 @@ impl Parser {
                 return Ok(stmts);
             }
             match self.peek() {
-                Tok::Let | Tok::Var | Tok::While | Tok::For => stmts.push(self.stmt()?),
+                Tok::Let | Tok::Var | Tok::While | Tok::Loop | Tok::For => stmts.push(self.stmt()?),
                 Tok::If | Tok::Match => {
                     let e = self.primary()?;
                     if self.check(&Tok::RBrace) {
@@ -585,6 +585,11 @@ impl Parser {
                 let cond = self.cond()?;
                 let body = self.block()?;
                 Ok(Stmt::While { cond, body })
+            }
+            Tok::Loop => {
+                let span = self.advance().span;
+                let body = self.block()?;
+                Ok(Stmt::While { cond: Expr::new(ExprKind::Bool(true), span), body })
             }
             Tok::For => self.for_stmt(),
             Tok::Match => self.match_stmt(),
@@ -891,11 +896,17 @@ impl Parser {
             Ok((name, ty, pspan))
         })?;
         let ret = if self.eat(&Tok::Arrow) { Some(self.ty()?) } else { None };
+        let mut tail = false;
         let (body, expr_body) = if self.eat(&Tok::FatArrow) {
             let e = self.with_struct(true, |p| p.expr())?;
             (vec![Stmt::Expr(e)], true)
         } else if self.check(&Tok::LBrace) {
-            (self.block()?, false)
+            let body = self.block()?;
+            // `}`'den önceki belirteç `;` değilse son ifade kapanışın değeridir.
+            tail = matches!(body.last(), Some(Stmt::Expr(_)))
+                && self.pos >= 2
+                && self.toks[self.pos - 2].tok != Tok::Semi;
+            (body, false)
         } else {
             return self.err("'=>' ya da '{'");
         };
@@ -904,6 +915,7 @@ impl Parser {
             ret,
             body,
             expr_body,
+            tail,
             captures: vec![],
             param_tys: vec![],
             ret_ty: Type::Unknown,

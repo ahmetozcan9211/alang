@@ -16,7 +16,7 @@ Start with a letter or `_`, followed by letters, digits or `_`. Unicode letters 
 
 ### Keywords
 ```text
-fn let var const struct enum impl import return if else while for in
+fn let var const struct enum impl import return if else while loop for in
 break continue match true false inout trait extern
 ```
 `self` and `Self` are not keywords, but they have a special meaning in methods and traits. `dyn` likewise only has a special meaning in type position (`dyn Trait`).
@@ -92,6 +92,7 @@ expr;
 return;                        return expr;
 if cond { ... } else if cond { ... } else { ... }
 while cond { ... }
+loop { ... }                  (same as while true)
 for name in start..end { ... }          (end excluded)
 for name in array { ... }
 break;                         continue;
@@ -165,7 +166,7 @@ Integer overflow, division by zero and `-INT_MIN` panic; going below zero in an 
 - Variant: `E::V`, `E::V(x)`, or simply `V`, `V(x)` when the name belongs to a single enum.
 
 - `if` / `match` / block expressions: `if c { a } else { b }`, `match x { p => a, ... }`, `{ stmts; value }`. The last statement of each branch, an expression without a trailing `;`, is the branch's value. All value-producing branches must have the same type; a branch may instead leave with `return`, `break`, `continue`, `panic(...)` or `exit(...)`. An `if` used as a value needs an `else`. At the start of a statement, `if` and `match` are statements.
-- Closure: `fn(x: int, y) -> type { ... }` or `fn(x) => expr`. Parameter types may be left out when they can be inferred from the expected function type. If the return type is left out, it's inferred from the first `return` or from the `=>` expression. Variables from the surrounding scope are captured **by copy** and can't be changed inside the closure.
+- Closure: `fn(x: int, y) -> type { ... }` or `fn(x) => expr`. Parameter types may be left out when they can be inferred from the expected function type. If a block body's last line is an expression without a semicolon, it is the closure's value. If the return type is left out, it's inferred from the first `return`, from that last expression or from the `=>` expression. Variables from the surrounding scope are captured **by copy** and can't be changed inside the closure.
 - Function values: named functions (`f`) and methods (`Type::m`) written without parentheses are values. A generic function can be used as a value when the expected function type is fully known (`let f: fn(int) -> int = id;`).
 
 **Calls:** `f(a, &b)`: pass `&place` to `inout` parameters. Methods are called as `x.m(...)`; for methods taking `inout self`, the receiver must be a mutable place and no `&` is written. A value of function type is called as `f(x)`, `arr[i](x)`, `g()(x)`, or, for a field, `obj.field(x)`.

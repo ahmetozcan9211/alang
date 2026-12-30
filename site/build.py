@@ -63,7 +63,7 @@ def read(path):
 
 AL_KEYWORDS = {
     "fn", "let", "var", "const", "struct", "enum", "impl", "trait", "import", "return",
-    "if", "else", "while", "for", "in", "break", "continue", "match", "inout",
+    "if", "else", "while", "loop", "for", "in", "break", "continue", "match", "inout",
 }
 AL_CONSTS = {"true", "false", "self"}
 AL_TYPES = {"int", "float", "bool", "str", "void", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64"}
