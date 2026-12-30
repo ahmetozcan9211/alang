@@ -225,6 +225,32 @@ impl Ord for str {
     }
 }
 
+// Yineleyiciler: next(inout self) -> Option<T> metodu olan her tip 'for x in it' ile gezilebilir.
+// Iterator<T> trait'i bunu generic kodda sınır olarak kullanmayı ve hazır metotları sağlar.
+trait Iterator<T> {
+    fn next(inout self) -> Option<T>;
+
+    // Kalan tüm elemanları bir diziye toplar.
+    fn collect(self) -> [T] {
+        var it = self;
+        var out: [T] = [];
+        while let Some(x) = it.next() {
+            out.push(x);
+        }
+        return out;
+    }
+
+    // Kalan eleman sayısı.
+    fn count(self) -> int {
+        var it = self;
+        var n = 0;
+        while let Some(_) = it.next() {
+            n += 1;
+        }
+        return n;
+    }
+}
+
 // Operatör trait'leri: bunları uygulayan tipler için a + b => a.add(b), a - b => a.sub(b),
 // a * b => a.mul(b), a / b => a.div(b), a % b => a.rem(b), -a => a.neg().
 trait Add {

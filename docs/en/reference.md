@@ -99,6 +99,7 @@ loop { ... }                  (same as while true)
 for name in start..end { ... }          (end excluded)
 for name in start..=end { ... }         (end included)
 for name in array { ... }
+for name in iterator { ... }            (a type with next(inout self) -> Option<T>)
 break;                         continue;
 match expr { pattern => body, pattern if cond => body, ... }
 let Pattern(names) = expr else { ... };
@@ -107,6 +108,7 @@ let Pattern(names) = expr else { ... };
 - **No shadowing:** a new variable cannot have the same name as a visible one (sibling blocks may reuse names).
 - **Place:** a variable, a field access or an array element chain, such as `a`, `p.x`, `grid[i][j]` or `k.list[0].name`. The root variable must be declared with `var` or be an `inout` parameter.
 - **for … in array:** the loop variable is an immutable copy of the element. Modifying the array during the loop is safe, because the loop iterates over the array as it was at the start.
+- **for … in iterator:** when `e` is not an array, `for x in e` means `{ var it = e; while let Some(x) = it.next() { ... } }`; if `e` is a type parameter it needs an `Iterator<T>` bound.
 - **Conditions** must be `bool`.
 - **match arms:** `pattern => { block }` or `pattern => single_statement,`. Arms are tried from top to bottom, and the first match runs.
 - **Semicolons:** simple statements end with `;`; after the last statement of a block it may be left out (`if ok { print(1) }`).
@@ -325,6 +327,7 @@ The methods that take closures are written in alang in the prelude (`impl<T> [T]
 | `Show` | `fn show(self) -> str` | (can't be implemented for `int`, `float`, `bool` or `str`) |
 | `Add`, `Sub`, `Mul`, `Div`, `Rem` | `fn add(self, other: Self) -> Self` (`sub`, `mul`, `div`, `rem`) | number types; `Add`: also `str` |
 | `Neg` | `fn neg(self) -> Self` | `int`, `i8`, `i16`, `i32`, `float` |
+| `Iterator<T>` | `fn next(inout self) -> Option<T>`; provided: `collect() -> [T]`, `count() -> int` | – |
 
 On user types `a + b`, `a - b`, `a * b`, `a / b`, `a % b` and `-a` are rewritten to these methods; compound assignments such as `a += b` are treated as `a = a + b`.
 

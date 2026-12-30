@@ -1319,6 +1319,51 @@ fn main() {
 
 Sayı tipleri (`int`, `i8`…`u64`, `float`) bu trait'lerin hepsini, `str` ise `Add`'i uygular; bu sayede `T: Add` gibi sınırlarla sayılar ve kendi tipleriniz için tek bir generic fonksiyon yazılabilir. `+=`, `-=` gibi bileşik atamalar da aynı metotları kullanır. İki işlenen aynı tipte olmalıdır, sonuç da o tiptedir.
 
+### Yineleyiciler
+
+`next(inout self) -> Option<T>` metodu olan her tip `for` ile gezilebilir: döngü her turda `next()`'i çağırır ve `None` gelince biter. Prelude'daki `Iterator<T>` trait'i bu metodu generic kodda sınır olarak kullanmayı sağlar ve hazır `collect()` ile `count()` metotlarını ekler:
+
+```alang
+struct Geri {
+    n: int,
+}
+
+impl Iterator<int> for Geri {
+    fn next(inout self) -> Option<int> {
+        if self.n == 0 {
+            return None;
+        }
+        self.n -= 1;
+        return Some(self.n + 1);
+    }
+}
+
+fn topla<I: Iterator<int>>(it: I) -> int {
+    var t = 0;
+    for x in it {
+        t += x;
+    }
+    return t;
+}
+
+fn main() {
+    for x in Geri::yeni(3) {
+        write("{x} ");               // 3 2 1
+    }
+    print("");
+    print(topla(Geri::yeni(4)));     // 10
+    print(Geri::yeni(2).collect());  // [2, 1]
+}
+
+impl Geri {
+    fn yeni(n: int) -> Geri {
+        return Geri { n: n };
+    }
+}
+```
+
+`for` yineleyicinin bir kopyasını gezer (değer semantiği): döngüden sonra özgün değişken değişmemiştir. Sonsuz yineleyiciler de yazılabilir; döngüden `break` ile çıkılır.
+
 ### Self ve statik metotlar
 
 Trait içinde `Self`, trait'i uygulayan tipin yerine geçer. `self` almayan metotlar **statiktir**; generic kodda `T::metot()` biçiminde çağrılır. Trait'leri yerleşik tipler (`int`, `float`, `bool`, `str`, `[T]`) için de uygulayabilirsiniz:

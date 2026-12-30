@@ -1847,6 +1847,7 @@ impl Checker {
     }
 
     fn stmt(&mut self, s: &mut Stmt) -> R<()> {
+        let mut replace: Option<Stmt> = None;
         match s {
             Stmt::Let { name, mutable, ty, value, span } => {
                 if let Some(t) = ty {
@@ -1946,12 +1947,30 @@ impl Checker {
                 let elem = match it {
                     Type::Array(t) => *t,
                     Type::Str => return err("metin üzerinde döngü için .chars() kullanın: for c in s.chars() { ... }", iter.span),
-                    other => return err(format!("'for ... in' bir dizi ya da aralık (a..b) ister, '{}' verildi", other), iter.span),
+                    other
+                        if matches!(other, Type::Param(_))
+                            || other.head().is_some_and(|h| {
+                                let k = format!("{}::next", h);
+                                self.fns.contains_key(&k) || self.overloads.contains_key(&k)
+                            }) =>
+                    {
+                        let it_expr = std::mem::replace(iter, Expr::new(ExprKind::Int(0), *span));
+                        replace = Some(self.for_iter(var.clone(), it_expr, std::mem::take(body), other, *span)?);
+                        Type::Void
+                    }
+                    other => {
+                        return err(
+                            format!("'for ... in' bir dizi, aralık (a..b) ya da next(inout self) -> Option<T> metodu olan bir tip ister, '{}' verildi", other),
+                            iter.span,
+                        )
+                    }
                 };
-                self.scopes.push(HashMap::new());
-                self.declare(var, VarInfo { ty: elem, mutable: false, def: Span::default() }, *span)?;
-                self.loop_body(body)?;
-                self.scopes.pop();
+                if replace.is_none() {
+                    self.scopes.push(HashMap::new());
+                    self.declare(var, VarInfo { ty: elem, mutable: false, def: Span::default() }, *span)?;
+                    self.loop_body(body)?;
+                    self.scopes.pop();
+                }
             }
             Stmt::Break(span) | Stmt::Continue(span) => {
                 if self.loops == 0 {
@@ -1962,7 +1981,49 @@ impl Checker {
                 self.check_match(scrutinee, arms, *span, None)?;
             }
         }
+        if let Some(n) = replace {
+            *s = n;
+        }
         Ok(())
+    }
+
+    /// `for x in it` (it: next(inout self) -> Option<T> metodu olan bir tip) =>
+    /// `{ var __itN = it; while true { match __itN.next() { Some(x) => gövde, _ => break } } }`
+    fn for_iter(&mut self, var: String, iter: Expr, body: Vec<Stmt>, it: Type, span: Span) -> R<Stmt> {
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let tmp = format!("__it{}", N.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+        self.scopes.push(HashMap::new());
+        let r = (|| -> R<Stmt> {
+            self.declare(&tmp, VarInfo { ty: it.clone(), mutable: true, def: Span::default() }, span)?;
+            let call = || {
+                let recv = Expr::new(ExprKind::Var(tmp.clone()), span);
+                Expr::new(ExprKind::Call { callee: Callee::Method(Box::new(recv), "next".into()), args: vec![], parens: true }, span)
+            };
+            let mut probe = call();
+            let rt = match self.expr(&mut probe, None) {
+                Err(_) if matches!(it, Type::Param(_)) => {
+                    return err(format!("'for ... in' '{}' tipinde gezinemez; tip parametresine sınır ekleyin: {}: Iterator<Eleman>", it, it), span)
+                }
+                r => r?,
+            };
+            if !matches!(&rt, Type::Named(n, a) if n == "Option" && a.len() == 1) {
+                return err(format!("'for ... in' için '{}' tipinin next() metodu Option<T> döndürmeli ('{}' döndürüyor)", it, rt), span);
+            }
+            let pat = |kind| Pattern { kind, span };
+            let some = pat(PatKind::Variant { enum_name: None, name: "Some".into(), subs: vec![pat(PatKind::Bind(var.clone()))], idx: 0 });
+            let arms = vec![
+                Arm { pats: vec![some], guard: None, body },
+                Arm { pats: vec![pat(PatKind::Wildcard)], guard: None, body: vec![Stmt::Break(span)] },
+            ];
+            let mut cond = Expr::new(ExprKind::Bool(true), span);
+            cond.ty = Type::Bool;
+            let mut w = Stmt::While { cond: cond.clone(), body: vec![Stmt::Match { scrutinee: call(), arms, span }] };
+            self.stmt(&mut w)?;
+            let decl = Stmt::Let { name: tmp.clone(), mutable: true, ty: None, value: iter, span };
+            Ok(Stmt::If { cond, then: vec![decl, w], els: None })
+        })();
+        self.scopes.pop();
+        r
     }
 
     /// Bir `if`/`match` ifadesinin dalı: son `Expr` deyimi dalın değeridir.

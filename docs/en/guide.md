@@ -1324,6 +1324,51 @@ fn main() {
 
 The number types (`int`, `i8`…`u64`, `float`) implement all of these traits and `str` implements `Add`, so a bound such as `T: Add` lets one generic function work for numbers and your own types alike. Compound assignments such as `+=` and `-=` use the same methods. Both operands must have the same type, and so does the result.
 
+### Iterators
+
+Any type with a method `next(inout self) -> Option<T>` can be used in a `for` loop: the loop calls `next()` each time round and stops at `None`. The prelude trait `Iterator<T>` lets generic code use that method as a bound and adds ready-made `collect()` and `count()` methods:
+
+```alang
+struct Down {
+    n: int,
+}
+
+impl Iterator<int> for Down {
+    fn next(inout self) -> Option<int> {
+        if self.n == 0 {
+            return None;
+        }
+        self.n -= 1;
+        return Some(self.n + 1);
+    }
+}
+
+fn total<I: Iterator<int>>(it: I) -> int {
+    var t = 0;
+    for x in it {
+        t += x;
+    }
+    return t;
+}
+
+fn main() {
+    for x in Down::new(3) {
+        write("{x} ");               // 3 2 1
+    }
+    print("");
+    print(total(Down::new(4)));      // 10
+    print(Down::new(2).collect());   // [2, 1]
+}
+
+impl Down {
+    fn new(n: int) -> Down {
+        return Down { n: n };
+    }
+}
+```
+
+`for` walks a copy of the iterator (value semantics): the original variable is unchanged after the loop. Infinite iterators are fine too; leave the loop with `break`.
+
 ### Self and static methods
 
 Inside a trait, `Self` stands for the type that implements it. Methods that don't take `self` are **static**; in generic code they are called as `T::method()`. You can also implement traits for the built-in types (`int`, `float`, `bool`, `str`, `[T]`):

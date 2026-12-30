@@ -99,6 +99,7 @@ loop { ... }                  (while true ile aynı)
 for ad in başlangıç..bitiş { ... }      (bitiş hariç)
 for ad in başlangıç..=bitiş { ... }     (bitiş dahil)
 for ad in dizi { ... }
+for ad in yineleyici { ... }           (next(inout self) -> Option<T> metodu olan tip)
 break;                        continue;
 match ifade { desen => gövde, desen if koşul => gövde, ... }
 let Desen(adlar) = ifade else { ... };
@@ -107,6 +108,7 @@ let Desen(adlar) = ifade else { ... };
 - **Gölgeleme yoktur:** görünür bir adla aynı adda yeni bir değişken tanımlanamaz (kardeş bloklarda aynı ad kullanılabilir).
 - **Yer (place):** değişken, alan erişimi ya da dizi elemanı zinciri olabilir; örneğin `a`, `p.x`, `izgara[i][j]`, `k.liste[0].ad`. Kökteki değişken `var` ile tanımlanmış ya da bir `inout` parametresi olmalıdır.
 - **for … in dizi:** döngü değişkeni elemanın değiştirilemez kopyasıdır. Döngü boyunca diziyi değiştirmek güvenlidir, çünkü döngü başlangıçtaki diziyi gezer.
+- **for … in yineleyici:** `for x in e`, `e` dizi değilse `{ var it = e; while let Some(x) = it.next() { ... } }` anlamına gelir; `e` bir tip parametresiyse `Iterator<T>` sınırı gerekir.
 - **Koşullar** `bool` olmalıdır.
 - **match kolları:** `desen => { blok }` ya da `desen => tek_deyim,`. Kollar yukarıdan aşağıya denenir ve eşleşen ilk kol çalışır.
 - **Noktalı virgül:** basit deyimler `;` ile biter; bloğun son deyiminden sonra yazılmayabilir (`if tamam { print(1) }`).
@@ -325,6 +327,7 @@ Kapanış alan metotlar prelude'da alang ile yazılmıştır (`impl<T> [T]`).
 | `Show` | `fn show(self) -> str` | (`int`, `float`, `bool` ve `str` için uygulanamaz) |
 | `Add`, `Sub`, `Mul`, `Div`, `Rem` | `fn add(self, other: Self) -> Self` (`sub`, `mul`, `div`, `rem`) | sayı tipleri; `Add`: ayrıca `str` |
 | `Neg` | `fn neg(self) -> Self` | `int`, `i8`, `i16`, `i32`, `float` |
+| `Iterator<T>` | `fn next(inout self) -> Option<T>`; hazır: `collect() -> [T]`, `count() -> int` | – |
 
 Kullanıcı tiplerinde `a + b`, `a - b`, `a * b`, `a / b`, `a % b` ve `-a` bu metotlara çevrilir; `a += b` gibi bileşik atamalar `a = a + b` olarak işlenir.
 
