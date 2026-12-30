@@ -480,6 +480,30 @@ pub struct Lambda {
 pub enum Part {
     Lit(String),
     Expr(Expr),
+    /// `{x:.2}` gibi biçim belirteçli ifade; denetleyici bunu `Expr`'e indirger.
+    Fmt(Expr, FmtSpec),
+}
+
+impl Part {
+    pub fn expr_mut(&mut self) -> Option<&mut Expr> {
+        match self {
+            Part::Lit(_) => None,
+            Part::Expr(x) | Part::Fmt(x, _) => Some(x),
+        }
+    }
+}
+
+/// Biçim belirteci: `[[dolgu]hiza][+][0][genişlik][.hassasiyet][tür]`
+#[derive(Debug, Clone, Default)]
+pub struct FmtSpec {
+    pub fill: Option<char>,
+    pub align: Option<char>,
+    pub plus: bool,
+    pub zero: bool,
+    pub width: usize,
+    pub prec: Option<usize>,
+    pub kind: Option<char>,
+    pub text: String,
 }
 
 #[derive(Debug, Clone)]
@@ -680,7 +704,7 @@ pub fn walk_expr(e: &mut Expr, fe: &mut dyn FnMut(&mut Expr), fs: &mut dyn FnMut
     match &mut e.kind {
         ExprKind::Interp(ps) => {
             for p in ps {
-                if let Part::Expr(x) = p {
+                if let Some(x) = p.expr_mut() {
                     walk_expr(x, fe, fs);
                 }
             }

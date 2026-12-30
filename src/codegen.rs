@@ -1743,6 +1743,7 @@ impl<'a> Gen<'a> {
                 for p in parts {
                     match p {
                         Part::Lit(s) => pieces.push(self.lit(s)),
+                        Part::Fmt(..) => unreachable!("biçim belirteci denetleyicide indirgenir"),
                         Part::Expr(x) => {
                             let v = vi.next().unwrap();
                             let b = self.borrowed(v, &x.ty);

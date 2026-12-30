@@ -95,7 +95,8 @@ cargo test                      # tüm testler / all tests
 - **Generic'ler / Generics:** generic fonksiyonlar, struct'lar, enum'lar ve metotlar; tip çıkarımı ve trait sınırlarıyla / generic functions, structs, enums and methods, with type inference and trait bounds
 - **Trait'ler / Traits:** generic trait'ler, varsayılan metotlar, üst trait'ler, `dyn Trait` ile dinamik dağıtım, `Self`, statik metotlar, yerleşik tipler için impl, koşullu impl'ler; `Ord` ve `Show` ile özel sıralama ve gösterim, `Add`/`Sub`/`Mul`/`Div`/`Rem`/`Neg` ile işleç aşırı yükleme / generic traits, default methods, supertraits, dynamic dispatch with `dyn Trait`, `Self`, static methods, impls for built-in types, conditional impls; custom ordering and printing via `Ord` and `Show`, operator overloading via `Add`/`Sub`/`Mul`/`Div`/`Rem`/`Neg`
 - **Kapanışlar / Closures:** `fn(x) => x * 2`, fonksiyon tipleri / function types `fn(int) -> int`, kopyalayarak yakalama / capture by copy; `map`, `filter`, `fold`, `sort_by`...
-- **match:** iç içe desenler ve kapsayıcılık denetimi / nested patterns and exhaustiveness checking
+- **match:** iç içe desenler, tuple ve aralık desenleri (`1..=9`), koşullu kollar (`x if x > 0`), `if let` / `while let`, kapsayıcılık denetimi / nested, tuple and range patterns, guards, `if let` / `while let`, exhaustiveness checking
+- **Metin biçimlendirme / String formatting:** `"{ad} {x:.2} {n:>5} {k:08b}"`
 - **Hata yönetimi / Error handling:** `Option<T>`, `Result<T, E>`, `?` operatörü / operator; `null` ve istisna yok / no null, no exceptions
 - **Metotlar / Methods:** `impl` blokları, `self` / `inout self`
 - **Bellek / Memory:** referans sayımı + copy-on-write, belirlenimci serbest bırakma, çöp toplayıcı yok / reference counting + copy-on-write, deterministic freeing, no GC

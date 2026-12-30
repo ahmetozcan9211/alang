@@ -1397,6 +1397,62 @@ impl Checker {
     }
 
     /// `ty` tipi `tr` trait'ini uyguluyor mu?
+    /// `{x:spec}` ifadesini prelude yardımcılarıyla metin üreten bir ifadeye çevirir.
+    fn lower_fmt(&self, x: Expr, sp: &FmtSpec) -> R<Expr> {
+        let span = x.span;
+        let t = x.ty.clone();
+        let call = |name: &str, args: Vec<Expr>| {
+            let args = args.into_iter().map(|e| Arg { inout: false, span: e.span, expr: e }).collect();
+            Expr::new(ExprKind::Call { callee: Callee::Name(name.into()), args, parens: true }, span)
+        };
+        let int = |n: i64| Expr::new(ExprKind::Int(n), span);
+        let s = |v: String| Expr::new(ExprKind::Str(v), span);
+        let numeric = matches!(t, Type::Int | Type::IntN(_) | Type::Float);
+        let bad = |what: &str| err(format!("':{}' biçimi '{}' tipine uygulanamaz ({})", sp.text, t, what), span);
+        if sp.prec.is_some() && t != Type::Float {
+            return bad("'.n' hassasiyeti yalnızca float içindir");
+        }
+        if sp.prec.is_some_and(|p| p > 17) {
+            return err("hassasiyet en fazla 17 basamak olabilir", span);
+        }
+        if sp.kind.is_some() && !matches!(t, Type::Int | Type::IntN(_)) {
+            return bad("x, X, b ve o yalnızca tamsayılar içindir");
+        }
+        if (sp.plus || sp.zero) && !numeric {
+            return bad("'+' ve '0' yalnızca sayılar içindir");
+        }
+        let mut e = match (sp.prec, sp.kind) {
+            (Some(p), _) => call("__bicim_ondalik", vec![x, int(p as i64)]),
+            (None, Some(k)) => {
+                let base = match k {
+                    'b' => 2,
+                    'o' => 8,
+                    _ => 16,
+                };
+                let up = Expr::new(ExprKind::Bool(k == 'X'), span);
+                if t == Type::IntN(IntW::U64) {
+                    call("__bicim_taban_u", vec![x, int(base), up])
+                } else {
+                    let n = if t == Type::Int { x } else { call("to_int", vec![x]) };
+                    call("__bicim_taban", vec![n, int(base), up])
+                }
+            }
+            (None, None) => Expr::new(ExprKind::Interp(vec![Part::Expr(x)]), span),
+        };
+        if sp.plus {
+            e = call("__bicim_arti", vec![e]);
+        }
+        if sp.width > 0 {
+            e = if sp.zero {
+                call("__bicim_sifir", vec![e, int(sp.width as i64)])
+            } else {
+                let align = sp.align.unwrap_or(if numeric { '>' } else { '<' });
+                call("__bicim_hizala", vec![e, int(sp.width as i64), s(align.to_string()), s(sp.fill.unwrap_or(' ').to_string())])
+            };
+        }
+        Ok(e)
+    }
+
     /// İşleç, kullanıcı tipi için bir operatör trait'ine mi gidiyor? (yerleşik tipler doğrudan)
     fn user_op(&self, ty: &Type, tr: &str) -> bool {
         !matches!(ty, Type::Int | Type::IntN(_) | Type::Float | Type::Str | Type::Bool | Type::Array(_) | Type::Void | Type::Unknown)
@@ -2530,10 +2586,16 @@ impl Checker {
             ExprKind::Str(_) => Type::Str,
             ExprKind::Interp(parts) => {
                 for p in parts.iter_mut() {
-                    if let Part::Expr(x) = p {
+                    if let Some(x) = p.expr_mut() {
                         if self.expr(x, None)? == Type::Void {
                             return err("değeri olmayan bir ifade metne yerleştirilemez", x.span);
                         }
+                    }
+                    if let Part::Fmt(x, sp) = p {
+                        let x = std::mem::replace(x, Expr::new(ExprKind::Int(0), span));
+                        let mut low = self.lower_fmt(x, &sp.clone())?;
+                        self.expr(&mut low, None)?;
+                        *p = Part::Expr(low);
                     }
                 }
                 Type::Str

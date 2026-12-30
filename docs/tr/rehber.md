@@ -294,6 +294,37 @@ Metne yerleştirilen ifade herhangi bir tipte olabilir; diziler, struct'lar ve e
 
 Kaçış dizileri: `\n` (satır sonu), `\t`, `\r`, `\0`, `\\`, `\"`, `\x41` (ASCII karakter, en fazla `\x7F`) ve `\u{1F600}` (herhangi bir Unicode karakteri).
 
+### Biçimlendirme
+
+İfadenin ardından `:` ile bir biçim belirteci yazılabilir:
+
+```alang
+fn main() {
+    let pi = 3.14159;
+    print("{pi:.2}");          // 3.14     (virgülden sonra 2 basamak)
+    print("[{42:5}]");         // [   42]  (5 karakter genişlik; sayılar sağa yaslanır)
+    print("[{"ab":5}]");       // [ab   ]  (metinler sola yaslanır)
+    print("[{"ab":>5}]");      // [   ab]
+    print("[{"ab":*^6}]");     // [**ab**] (ortala, '*' ile doldur)
+    print("{7:03}");           // 007      (sıfırla doldur)
+    print("{5:+}");            // +5       (işareti her zaman yaz)
+    print("{255:x} {255:X} {5:b} {8:o}");   // ff FF 101 10
+}
+```
+
+Belirtecin genel biçimi `[[dolgu]hiza][+][0][genişlik][.hassasiyet][tür]`:
+
+| Parça | Anlamı |
+|---|---|
+| `<`, `>`, `^` | sola, sağa, ortaya yasla; önüne bir dolgu karakteri yazılabilir (`*^9`) |
+| `+` | pozitif sayılarda da işaret yaz |
+| `0` | genişliği işaretten sonra sıfırlarla doldur |
+| genişlik | en az bu kadar karakter (Unicode karakter sayısı) |
+| `.n` | float'larda virgülden sonra `n` basamak (yuvarlanır) |
+| `x`, `X`, `b`, `o` | tamsayıları on altılık, büyük harfli on altılık, ikilik ya da sekizlik tabanda yaz |
+
+Genişlik her tipte kullanılabilir; bir struct ya da dizi de önce metne çevrilip hizalanır.
+
 ### Metin metotları
 
 ```alang

@@ -29,7 +29,7 @@ break continue match true false inout trait extern
 | Mantıksal | `true`, `false` |
 | Metin | `"merhaba"`, `"satır\n"`, `"değer: {x}"` |
 
-Metin kaçış dizileri: `\n` `\t` `\r` `\0` `\\` `\"`, `\xHH` (en fazla `7F` olan bir bayt) ve `\u{H...}` (UTF-8 olarak yazılan bir Unicode kod noktası). Metin içindeki `{ifade}` değeri metne yerleştirir; düz `{` ve `}` için `{{` ve `}}` yazılır. Yerleştirilen ifade metin sabitleri içerebilir: `"{ad.replace("a", "b")}"`.
+Metin kaçış dizileri: `\n` `\t` `\r` `\0` `\\` `\"`, `\xHH` (en fazla `7F` olan bir bayt) ve `\u{H...}` (UTF-8 olarak yazılan bir Unicode kod noktası). Metin içindeki `{ifade}` değeri metne yerleştirir; düz `{` ve `}` için `{{` ve `}}` yazılır. Yerleştirilen ifade metin sabitleri içerebilir: `"{ad.replace("a", "b")}"`. İfadeden sonra `:` ile biçim belirteci gelebilir: `[[dolgu]hiza][+][0][genişlik][.hassasiyet][tür]`; hiza `<` `>` `^`, tür `x` `X` `b` `o` (yalnızca tamsayılar), hassasiyet yalnızca `float` için (en fazla 17). Örnekler: `{x:.2}`, `{n:5}`, `{s:<10}`, `{n:08}`, `{n:x}`, `{s:*^9}`. Hiza yazılmazsa sayılar sağa, diğerleri sola yaslanır; `0` işaretten sonra sıfırla doldurur.
 
 ## 2. Tipler
 

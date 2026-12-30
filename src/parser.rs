@@ -1289,7 +1289,18 @@ fn interp(s: String, span: Span) -> Result<ExprKind, Error> {
             if j >= chars.len() {
                 return Err(Error::new("metinde kapanmamış '{' (düz '{' için '{{' yazın)", span));
             }
-            let inner: String = chars[start..j].iter().collect();
+            let mut inner: String = chars[start..j].iter().collect();
+            let mut spec = None;
+            if let Some(k) = spec_colon(&inner) {
+                let text: String = inner[k + 1..].to_string();
+                spec = Some(parse_spec(&text).ok_or_else(|| {
+                    Error::new(
+                        format!("geçersiz biçim belirteci ':{}' (örnekler: {{x:.2}}, {{n:5}}, {{s:<10}}, {{n:08}}, {{n:x}}, {{s:*^9}})", text),
+                        span,
+                    )
+                })?);
+                inner.truncate(k);
+            }
             let sub_span = Span { col: span.col + 1 + start, ..span };
             let hint = |e: Error| Error::new(format!("{} (metindeki '{{...}}' bir ifade olarak okunur; düz '{{' için '{{{{' yazın)", e.msg), e.span);
             let toks = lex_from(&inner, sub_span).map_err(hint)?;
@@ -1301,7 +1312,10 @@ fn interp(s: String, span: Span) -> Result<ExprKind, Error> {
             if !lit.is_empty() {
                 parts.push(Part::Lit(std::mem::take(&mut lit)));
             }
-            parts.push(Part::Expr(e));
+            parts.push(match spec {
+                Some(sp) => Part::Fmt(e, sp),
+                None => Part::Expr(e),
+            });
             i = j + 1;
         } else {
             lit.push(c);
@@ -1312,4 +1326,86 @@ fn interp(s: String, span: Span) -> Result<ExprKind, Error> {
         parts.push(Part::Lit(lit));
     }
     Ok(ExprKind::Interp(parts))
+}
+
+/// Metin içi ifadede biçim belirtecini ayıran ':' (en dış düzeyde, '::' değil, sondaki).
+fn spec_colon(s: &str) -> Option<usize> {
+    let b = s.as_bytes();
+    let mut depth = 0i32;
+    let mut found = None;
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'"' => {
+                i += 1;
+                while i < b.len() && b[i] != b'"' {
+                    if b[i] == b'\\' {
+                        i += 1;
+                    }
+                    i += 1;
+                }
+            }
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth -= 1,
+            b':' if depth == 0 => {
+                if b.get(i + 1) == Some(&b':') {
+                    i += 1;
+                } else if i == 0 || b[i - 1] != b':' {
+                    found = Some(i);
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    found
+}
+
+/// `[[dolgu]hiza][+][0][genişlik][.hassasiyet][tür]`
+fn parse_spec(text: &str) -> Option<FmtSpec> {
+    let c: Vec<char> = text.chars().collect();
+    let mut sp = FmtSpec { text: text.to_string(), ..Default::default() };
+    let mut i = 0;
+    let is_align = |ch: char| matches!(ch, '<' | '>' | '^');
+    if c.len() >= 2 && is_align(c[1]) {
+        sp.fill = Some(c[0]);
+        sp.align = Some(c[1]);
+        i = 2;
+    } else if !c.is_empty() && is_align(c[0]) {
+        sp.align = Some(c[0]);
+        i = 1;
+    }
+    if c.get(i) == Some(&'+') {
+        sp.plus = true;
+        i += 1;
+    }
+    if c.get(i) == Some(&'0') {
+        sp.zero = true;
+        i += 1;
+    }
+    let mut w = String::new();
+    while i < c.len() && c[i].is_ascii_digit() {
+        w.push(c[i]);
+        i += 1;
+    }
+    if !w.is_empty() {
+        sp.width = w.parse().ok().filter(|&n: &usize| n <= 1000)?;
+    }
+    if c.get(i) == Some(&'.') {
+        i += 1;
+        let mut p = String::new();
+        while i < c.len() && c[i].is_ascii_digit() {
+            p.push(c[i]);
+            i += 1;
+        }
+        sp.prec = Some(p.parse().ok()?);
+    }
+    if let Some(&k) = c.get(i) {
+        if !matches!(k, 'x' | 'X' | 'b' | 'o') {
+            return None;
+        }
+        sp.kind = Some(k);
+        i += 1;
+    }
+    (i == c.len()).then_some(sp)
 }

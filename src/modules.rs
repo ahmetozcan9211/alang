@@ -416,7 +416,7 @@ impl<'a> Ctx<'a> {
             ExprKind::Var(n) => *n = self.value(n),
             ExprKind::Interp(parts) => {
                 for p in parts {
-                    if let Part::Expr(x) = p {
+                    if let Some(x) = p.expr_mut() {
                         self.expr(x);
                     }
                 }

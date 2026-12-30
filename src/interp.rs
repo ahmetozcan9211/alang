@@ -761,6 +761,7 @@ impl<'a, H: Host> Interp<'a, H> {
                 for p in parts {
                     match p {
                         Part::Lit(t) => out.extend_from_slice(t.as_bytes()),
+                        Part::Fmt(..) => unreachable!("biçim belirteci denetleyicide indirgenir"),
                         Part::Expr(x) => {
                             let v = self.eval(env, x)?;
                             self.to_text(&v, &x.ty, &mut out)?;

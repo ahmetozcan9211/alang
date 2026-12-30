@@ -1195,3 +1195,97 @@ impl<A: Ord, B: Ord, C: Ord, D: Ord, E: Ord, F: Ord, G: Ord, H: Ord> Ord for __T
         return self._7.cmp(other._7);
     }
 }
+
+// ---- metin biçimlendirme ("{x:.2}", "{n:>5}", "{n:x}") ----
+
+fn __bicim_ondalik(x: float, p: int) -> str {
+    if x != x {
+        return "NaN";
+    }
+    var k = 1;
+    for _ in 0..p {
+        k *= 10;
+    }
+    let olc = round(abs(x) * to_float(k));
+    if olc >= 9000000000000000000.0 {
+        return to_str(x);
+    }
+    let n = to_int(olc);
+    var s = to_str(n / k);
+    if p > 0 {
+        let ks = to_str(n % k);
+        s = s + "." + "0".repeat(p - ks.len()) + ks;
+    }
+    if x < 0.0 {
+        return "-" + s;
+    }
+    return s;
+}
+
+fn __bicim_rakam(d: int, buyuk: bool) -> str {
+    if d < 10 {
+        return chr(48 + d);
+    }
+    if buyuk {
+        return chr(55 + d);
+    }
+    return chr(87 + d);
+}
+
+fn __bicim_taban(n: int, taban: int, buyuk: bool) -> str {
+    if n < 0 {
+        if n == -9223372036854775807 - 1 {
+            return "-" + __bicim_taban_u(u64(9223372036854775807) + u64(1), taban, buyuk);
+        }
+        return "-" + __bicim_taban(-n, taban, buyuk);
+    }
+    return __bicim_taban_u(u64(n), taban, buyuk);
+}
+
+fn __bicim_taban_u(n: u64, taban: int, buyuk: bool) -> str {
+    if n == u64(0) {
+        return "0";
+    }
+    var ds: [str] = [];
+    var m = n;
+    let b = u64(taban);
+    while m > u64(0) {
+        ds.push(__bicim_rakam(to_int(m % b), buyuk));
+        m = m / b;
+    }
+    ds.reverse();
+    return ds.join("");
+}
+
+fn __bicim_arti(s: str) -> str {
+    if s.starts_with("-") || s == "NaN" {
+        return s;
+    }
+    return "+" + s;
+}
+
+fn __bicim_sifir(s: str, w: int) -> str {
+    let n = s.chars().len();
+    if n >= w {
+        return s;
+    }
+    if s.starts_with("-") || s.starts_with("+") {
+        return s.substr(0, 1) + "0".repeat(w - n) + s.substr(1, s.len());
+    }
+    return "0".repeat(w - n) + s;
+}
+
+fn __bicim_hizala(s: str, w: int, hiza: str, dolgu: str) -> str {
+    let n = s.chars().len();
+    if n >= w {
+        return s;
+    }
+    let bos = w - n;
+    if hiza == "<" {
+        return s + dolgu.repeat(bos);
+    }
+    if hiza == ">" {
+        return dolgu.repeat(bos) + s;
+    }
+    return dolgu.repeat(bos / 2) + s + dolgu.repeat(bos - bos / 2);
+}

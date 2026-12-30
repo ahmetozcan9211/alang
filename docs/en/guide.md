@@ -296,6 +296,37 @@ The interpolated expression can be of any type; arrays, structs and enums are pr
 
 Escape sequences: `\n` (newline), `\t`, `\r`, `\0`, `\\`, `\"`, `\x41` (an ASCII character, up to `\x7F`) and `\u{1F600}` (any Unicode character).
 
+### Formatting
+
+A format spec can follow the expression after a `:`:
+
+```alang
+fn main() {
+    let pi = 3.14159;
+    print("{pi:.2}");          // 3.14     (2 digits after the point)
+    print("[{42:5}]");         // [   42]  (width 5; numbers align right)
+    print("[{"ab":5}]");       // [ab   ]  (strings align left)
+    print("[{"ab":>5}]");      // [   ab]
+    print("[{"ab":*^6}]");     // [**ab**] (centre, fill with '*')
+    print("{7:03}");           // 007      (pad with zeros)
+    print("{5:+}");            // +5       (always print the sign)
+    print("{255:x} {255:X} {5:b} {8:o}");   // ff FF 101 10
+}
+```
+
+The general form of a spec is `[[fill]align][+][0][width][.precision][kind]`:
+
+| Part | Meaning |
+|---|---|
+| `<`, `>`, `^` | align left, right or centre; may be preceded by a fill character (`*^9`) |
+| `+` | print the sign for positive numbers too |
+| `0` | pad to the width with zeros after the sign |
+| width | at least this many characters (counted as Unicode characters) |
+| `.n` | for floats, `n` digits after the point (rounded) |
+| `x`, `X`, `b`, `o` | print integers in hex, upper-case hex, binary or octal |
+
+Width works for any type; a struct or an array is turned into text first and then aligned.
+
 ### String methods
 
 ```alang

@@ -29,7 +29,7 @@ break continue match true false inout trait extern
 | Boolean | `true`, `false` |
 | String | `"hello"`, `"line\n"`, `"value: {x}"` |
 
-String escapes: `\n` `\t` `\r` `\0` `\\` `\"`, `\xHH` (a byte up to `7F`) and `\u{H...}` (a Unicode code point, written as UTF-8). Inside a string, `{expr}` interpolates the value of the expression; write `{{` and `}}` for literal braces. The interpolated expression may contain string literals: `"{name.replace("a", "b")}"`.
+String escapes: `\n` `\t` `\r` `\0` `\\` `\"`, `\xHH` (a byte up to `7F`) and `\u{H...}` (a Unicode code point, written as UTF-8). Inside a string, `{expr}` interpolates the value of the expression; write `{{` and `}}` for literal braces. The interpolated expression may contain string literals: `"{name.replace("a", "b")}"`. A format spec may follow the expression after `:`: `[[fill]align][+][0][width][.precision][kind]`; align is `<` `>` `^`, kind is `x` `X` `b` `o` (integers only), precision is for `float` only (at most 17). Examples: `{x:.2}`, `{n:5}`, `{s:<10}`, `{n:08}`, `{n:x}`, `{s:*^9}`. Without an explicit align, numbers align right and everything else left; `0` pads with zeros after the sign.
 
 ## 2. Types
 
