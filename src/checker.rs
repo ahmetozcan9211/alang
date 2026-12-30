@@ -110,7 +110,23 @@ fn mismatch(expected: &Type, found: &Type, span: Span) -> Error {
     if matches!((expected, found), (Type::Int, Type::Float) | (Type::Float, Type::Int)) {
         msg.push_str(" (dönüştürmek için to_int / to_float kullanın)");
     }
+    msg.push_str(&int_hint(expected, found));
     Error::new(msg, span)
+}
+
+/// Farklı tamsayı tipleri karıştırıldığında dönüşüm önerisi.
+fn int_hint(a: &Type, b: &Type) -> String {
+    let conv = |t: &Type| match t {
+        Type::IntN(w) => Some(format!("{}(x)", w.name())),
+        Type::Int => Some("to_int(x)".to_string()),
+        _ => None,
+    };
+    match (a, b) {
+        (Type::Int | Type::IntN(_), Type::Int | Type::IntN(_)) if a != b => {
+            format!(" (dönüştürmek için {} kullanın)", conv(a).unwrap())
+        }
+        _ => String::new(),
+    }
 }
 
 fn opt(t: Type) -> Type {
@@ -129,6 +145,7 @@ pub fn builtin_fn(name: &str) -> Option<Builtin> {
         "to_str" => ToStr,
         "repr" => Repr,
         "to_int" => ToInt,
+        w if IntW::from_name(w).is_some() => ToW(IntW::from_name(w).unwrap()),
         "to_float" => ToFloat,
         "parse_int" => ParseInt,
         "parse_float" => ParseFloat,
@@ -578,8 +595,8 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
             c.errors.push(Error::new(format!("'{}' sabiti zaten tanımlı", k.name), k.span));
             continue;
         }
-        if !matches!(k.ty, Type::Int | Type::Float | Type::Bool | Type::Str) {
-            c.errors.push(Error::new("sabitler yalnızca int, float, bool ya da str olabilir", k.span));
+        if !matches!(k.ty, Type::Int | Type::IntN(_) | Type::Float | Type::Bool | Type::Str) {
+            c.errors.push(Error::new("sabitler yalnızca tamsayı, float, bool ya da str olabilir", k.span));
             continue;
         }
         let vt = match &k.value.kind {
@@ -594,7 +611,20 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
                 continue;
             }
         };
-        if vt != k.ty {
+        if let (Type::IntN(w), Type::Int) = (&k.ty, &vt) {
+            let v = match &k.value.kind {
+                ExprKind::Int(n) => *n as i128,
+                ExprKind::Unary(_, x) => match x.kind {
+                    ExprKind::Int(n) => -(n as i128),
+                    _ => 0,
+                },
+                _ => 0,
+            };
+            if v < w.lo() || v > w.hi() {
+                c.errors.push(Error::new(format!("{} değeri '{}' tipine sığmıyor ({}..{})", v, w.name(), w.lo(), w.hi()), k.value.span));
+                continue;
+            }
+        } else if vt != k.ty {
             c.errors.push(mismatch(&k.ty, &vt, k.value.span));
             continue;
         }
@@ -618,7 +648,7 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
                 ok = false;
             } else if !crate::sys::param_ok(&p.ty) {
                 c.errors.push(Error::new(
-                    format!("extern fonksiyon parametresi '{}' tipinde olamaz (izin verilenler: int, float, bool, str, [str])", p.ty),
+                    format!("extern fonksiyon parametresi '{}' tipinde olamaz (izin verilenler: int, i8...u64, float, bool, str, [str])", p.ty),
                     p.span,
                 ));
                 ok = false;
@@ -630,7 +660,7 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
         } else if !crate::sys::ret_ok(&f.ret) {
             c.errors.push(Error::new(
                 format!(
-                    "extern fonksiyon '{}' tipini döndüremez (izin verilenler: void, int, float, bool, str, Result<int|float|bool|str, str>)",
+                    "extern fonksiyon '{}' tipini döndüremez (izin verilenler: void, int, i8...u64, float, bool, str, Result<..., str>)",
                     f.ret
                 ),
                 f.span,
@@ -827,7 +857,7 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
 }
 
 fn builtin_head(n: &str) -> bool {
-    matches!(n, "int" | "float" | "bool" | "str" | "[]")
+    matches!(n, "int" | "float" | "bool" | "str" | "[]") || IntW::from_name(n).is_some()
 }
 
 /// Trait metot imzasının okunur hali (hata mesajları için).
@@ -1779,7 +1809,7 @@ impl Checker {
                 self.declare(n, VarInfo { ty: st.clone(), mutable: false, def: Span::default() }, pspan)?;
                 Ok(Cov::All)
             }
-            PatKind::Int(_) if *st != Type::Int => Err(mismatch(st, &Type::Int, pspan)),
+            PatKind::Int(_) if !matches!(st, Type::Int | Type::IntN(_)) => Err(mismatch(st, &Type::Int, pspan)),
             PatKind::Str(_) if *st != Type::Str => Err(mismatch(st, &Type::Str, pspan)),
             PatKind::Bool(_) if *st != Type::Bool => Err(mismatch(st, &Type::Bool, pspan)),
             PatKind::Bool(b) => Ok(Cov::Bool(*b)),
@@ -1876,8 +1906,16 @@ impl Checker {
             if matches!((lt, rt), (Type::Int, Type::Float) | (Type::Float, Type::Int)) {
                 msg.push_str(" (dönüştürmek için to_int / to_float kullanın)");
             }
+            msg.push_str(&int_hint(lt, rt));
             Err(Error::new(msg, span))
         };
+        let same_w = matches!((lt, rt), (Type::IntN(a), Type::IntN(b)) if a == b);
+        match op {
+            Add | Sub | Mul | Div | Mod | BitAnd | BitOr | BitXor if same_w => return Ok(lt.clone()),
+            Shl | Shr if matches!(lt, Type::IntN(_)) && matches!(rt, Type::Int | Type::IntN(_)) => return Ok(lt.clone()),
+            Lt | Le | Gt | Ge if same_w => return Ok(Type::Bool),
+            _ => {}
+        }
         match op {
             Add => match (lt, rt) {
                 (Type::Int, Type::Int) => Ok(Type::Int),
@@ -2087,7 +2125,17 @@ impl Checker {
     fn expr_inner(&mut self, e: &mut Expr, expected: Option<&Type>) -> R<Type> {
         let span = e.span;
         Ok(match &mut e.kind {
-            ExprKind::Int(_) => Type::Int,
+            ExprKind::Int(n) => match expected {
+                // sabitin tipi bağlamdan: `let b: u8 = 200;`
+                Some(Type::IntN(w)) => {
+                    let v = *n as i128;
+                    if v < w.lo() || v > w.hi() {
+                        return err(format!("{} değeri '{}' tipine sığmıyor ({}..{})", v, w.name(), w.lo(), w.hi()), span);
+                    }
+                    Type::IntN(*w)
+                }
+                _ => Type::Int,
+            },
             ExprKind::Float(_) => Type::Float,
             ExprKind::Bool(_) => Type::Bool,
             ExprKind::Str(_) => Type::Str,
@@ -2109,25 +2157,53 @@ impl Checker {
             ExprKind::Lambda(l) => self.lambda(l, expected, span)?,
             ExprKind::Const(n) => self.consts[n.as_str()].clone(),
             ExprKind::Unary(UnOp::Neg, x) => {
+                if let (ExprKind::Int(n), Some(Type::IntN(w))) = (&x.kind, expected) {
+                    if w.signed() {
+                        // negatif sabit: `let x: i8 = -128;`
+                        let v = -(*n as i128);
+                        if v < w.lo() {
+                            return err(format!("{} değeri '{}' tipine sığmıyor ({}..{})", v, w.name(), w.lo(), w.hi()), span);
+                        }
+                        e.kind = ExprKind::Int(v as i64);
+                        return Ok(Type::IntN(*w));
+                    }
+                }
                 let t = self.expr(x, expected)?;
-                if !matches!(t, Type::Int | Type::Float) {
-                    return err(format!("'-' işlemi '{}' tipine uygulanamaz", t), span);
+                match t {
+                    Type::Int | Type::Float => {}
+                    Type::IntN(w) if w.signed() => {}
+                    Type::IntN(w) => return err(format!("'-' işlemi işaretsiz '{}' tipine uygulanamaz", w.name()), span),
+                    _ => return err(format!("'-' işlemi '{}' tipine uygulanamaz", t), span),
                 }
                 t
             }
             ExprKind::Unary(UnOp::Not, x) => {
                 // bool için mantıksal, int için bit düzeyinde değil
-                let t = self.expr(x, expected.filter(|t| matches!(t, Type::Int | Type::Bool)))?;
-                if !matches!(t, Type::Int | Type::Bool) {
+                let t = self.expr(x, expected.filter(|t| matches!(t, Type::Int | Type::IntN(_) | Type::Bool)))?;
+                if !matches!(t, Type::Int | Type::IntN(_) | Type::Bool) {
                     return err(format!("'!' işlemi '{}' tipine uygulanamaz (bool ya da int bekleniyordu)", t), span);
                 }
                 t
             }
             ExprKind::Binary(op, l, r) => {
                 let op = *op;
-                let lt = self.expr(l, None)?;
+                use BinOp::*;
+                let int_lit = |x: &Expr| {
+                    matches!(x.kind, ExprKind::Int(_)) || matches!(&x.kind, ExprKind::Unary(UnOp::Neg, y) if matches!(y.kind, ExprKind::Int(_)))
+                };
+                let arith = matches!(op, Add | Sub | Mul | Div | Mod | BitAnd | BitOr | BitXor | Shl | Shr);
+                let lexp = if arith { expected.filter(|t| matches!(t, Type::IntN(_))).cloned() } else { None };
+                let lt = if lexp.is_some() {
+                    self.expr(l, lexp.as_ref())?
+                } else if int_lit(l) && !int_lit(r) && !matches!(op, Shl | Shr) {
+                    // `1 + x`: sabitin tipi diğer işlenenden (x: u8 ise 1 de u8)
+                    let rt0 = self.expr(r, None)?;
+                    self.expr(l, Some(&rt0).filter(|t| matches!(t, Type::IntN(_))))?
+                } else {
+                    self.expr(l, None)?
+                };
                 if matches!(op, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge)
-                    && !matches!(lt, Type::Int | Type::Float | Type::Str)
+                    && !matches!(lt, Type::Int | Type::IntN(_) | Type::Float | Type::Str)
                     && self.implements(&lt, "Ord", 0)
                 {
                     // a < b  =>  a.cmp(b) < 0
@@ -2435,7 +2511,7 @@ impl Checker {
                 if let Some(b) = builtin_method(&rt, &m) {
                     if b == Builtin::ASort {
                         let Type::Array(elem) = &rt else { unreachable!() };
-                        if !matches!(**elem, Type::Int | Type::Float | Type::Str) {
+                        if !matches!(**elem, Type::Int | Type::IntN(_) | Type::Float | Type::Str) {
                             // Ord uygulayan tiplerin dizileri prelude'daki sıralama ile sıralanır
                             if !self.implements(elem, "Ord", 0) {
                                 return err(
@@ -2850,14 +2926,21 @@ impl Checker {
             }
             ToInt => {
                 let t = self.one_any(args, "to_int", span)?;
-                if !matches!(t, Int | Float) {
-                    return err(format!("to_int int ya da float ister, '{}' verildi (metinler için parse_int kullanın)", t), span);
+                if !matches!(t, Int | IntN(_) | Float) {
+                    return err(format!("to_int bir sayı ister, '{}' verildi (metinler için parse_int kullanın)", t), span);
                 }
                 Int
             }
+            ToW(w) => {
+                let t = self.one_any(args, w.name(), span)?;
+                if !matches!(t, Int | IntN(_)) {
+                    return err(format!("{}(x) bir tamsayı ister, '{}' verildi (float için önce to_int kullanın)", w.name(), t), span);
+                }
+                IntN(w)
+            }
             ToFloat => {
                 let t = self.one_any(args, "to_float", span)?;
-                if !matches!(t, Int | Float) {
+                if !matches!(t, Int | IntN(_) | Float) {
                     return err(format!("to_float int ya da float ister, '{}' verildi (metinler için parse_float kullanın)", t), span);
                 }
                 Float
@@ -3010,7 +3093,7 @@ impl Checker {
             AIndexOf => (vec![elem.clone()], opt(Int)),
             AReverse | AClear => (vec![], Void),
             ASort => {
-                if !matches!(elem, Int | Float | Str) {
+                if !matches!(elem, Int | IntN(_) | Float | Str) {
                     return err(format!("sort() yalnızca int, float ve str dizilerinde çalışır, '{}' verildi", recv), span);
                 }
                 (vec![], Void)

@@ -35,7 +35,9 @@ String escapes: `\n` `\t` `\r` `\0` `\\` `\"`, `\xHH` (a byte up to `7F`) and `\
 
 | Type | Description | C representation |
 |---|---|---|
-| `int` | 64-bit signed integer | `int64_t` |
+| `int` (`i64`) | 64-bit signed integer | `int64_t` |
+| `i8`, `i16`, `i32` | 8/16/32-bit signed integer | `int8_t` ... |
+| `u8`, `u16`, `u32`, `u64` | 8/16/32/64-bit unsigned integer | `uint8_t` ... |
 | `float` | IEEE-754 64-bit | `double` |
 | `bool` | `true` / `false` | `bool` |
 | `str` | immutable UTF-8 text (reference counted) | |
@@ -67,7 +69,7 @@ extern include "file.c";   extern object "file.c" "flags";   extern lib "name";
 
 - **import:** a path ending in `.al` is relative to the importing file's folder. `std/name` loads a standard library module (section 11). A bare name loads the `lib.al` of a project dependency, and `package/file.al` another file of it (section 13). Each file is loaded once. The names of files imported without `as` share one namespace. `import "..." as name;` keeps the module in its own namespace: its names are reached as `name::f()`, `name::Type`, `name::Type::method()`, `name::Variant`, `name::Enum::Variant`, `name::Trait` and `name::CONST` (in types, expressions and patterns) and aren't visible without the prefix. A module name starts with a lowercase letter and can be used once per file. Printed values don't show the module prefix.
 - **extern:** declares a C function and the C code it comes from (section 14).
-- **const:** the type must be `int`, `float`, `bool` or `str`. The value must be a literal (a leading minus sign is allowed).
+- **const:** the type must be an integer type, `float`, `bool` or `str`. The value must be a literal (a leading minus sign is allowed).
 - **struct:** fields are comma-separated; a trailing comma is optional. A struct may not contain itself by value, directly or indirectly (infinite size); use `[T]` instead.
 - **enum:** variants may carry values. Recursive enums go through arrays: `enum Tree { Leaf(int), Node([Tree]) }`.
 - **impl:** attaches methods to a type. The first parameter may be `self` or `inout self`. Functions without `self` are static and called as `Type::name(...)`. You can add an `impl` to any type, including prelude types and the built-in types (`int`, `float`, `bool`, `str`, `[T]`). A type can't have two methods with the same name, and you can't define a method with the same name as a built-in method.
@@ -149,13 +151,13 @@ Operator types:
 | `< <= > >=` | int, float, str | bool |
 | `== !=` | two values of the same type | bool |
 | `&& \|\| !` | bool | bool |
-| `& \| ^` | int (bitwise), bool (not short-circuit) | same type |
-| `<< >>` | int | int |
-| `!x` | int (bitwise complement) | int |
+| `& \| ^` | integers (bitwise), bool (not short-circuit) | same type |
+| `<< >>` | integers (right side `int` or the same type) | left side's type |
+| `!x` | integers (bitwise complement) | same type |
 
 `>>` keeps the sign (arithmetic shift); `<<` doesn't check for overflow (bits shifted out are dropped). A shift amount outside 0–63 panics. Compound assignments: `+= -= *= /= %= &= |= ^=`.
 
-int overflow, division by zero and `-INT_MIN` panic. float arithmetic follows IEEE rules (`1.0 / 0.0` is `inf`).
+Integer overflow, division by zero and `-INT_MIN` panic; going below zero in an unsigned type is overflow too, and `-x` on one is a compile error. Different integer types don't mix in one operation. An untyped integer literal adapts to the expected type or to the other operand's type (`let b: u8 = 200;`, `b + 1`); a literal that doesn't fit is a compile error. Shift amounts are limited by the type's bit width. float arithmetic follows IEEE rules (`1.0 / 0.0` is `inf`).
 
 **Constructing values:**
 - Struct: `Name { field: expr, ... }`. Every field must be given exactly once. In the head of `if`, `while`, `for` and `match`, wrap struct literals in parentheses.
@@ -203,7 +205,7 @@ A panic writes `panik: <message>` to stderr and exits with code **101**. Causes:
 - array index out of bounds, invalid `slice`/`substr` range, `pop` on an empty array
 - `unwrap`/`expect` on `None` or `Err`
 - a failing `assert`, or a call to `panic(message)`
-- `to_int` on a float that doesn't fit in an int
+- `to_int` on a float that doesn't fit in an int (or a `u64` above the `i64` range); conversions like `u8(x)` when the value doesn't fit the target range
 - `split` with an empty separator (`s.split("")`; use `chars()` for characters)
 - a shift amount outside 0–63 (`<<`, `>>`)
 - `byte(i)` out of bounds, `chr` with an invalid code point, `from_byte` outside 0–255
@@ -221,8 +223,9 @@ A panic writes `panik: <message>` to stderr and exits with code **101**. Causes:
 | `print(x: any)` | prints the value followed by a newline |
 | `write(x: any)` | prints without a newline |
 | `to_str(x: any) -> str` | converts a value to a string |
-| `to_int(x: int\|float) -> int` | truncates floats |
-| `to_float(x: int\|float) -> float` | |
+| `to_int(x) -> int` | accepts every integer type and float; truncates floats |
+| `to_float(x) -> float` | accepts every integer type and float |
+| `i8(x)`, `i16(x)`, `i32(x)`, `u8(x)`, `u16(x)`, `u32(x)`, `u64(x)` | conversion from any integer type; panics if it doesn't fit |
 | `parse_int(s: str) -> Option<int>` | `"42"` → `Some(42)`; `None` if invalid |
 | `parse_float(s: str) -> Option<float>` | |
 | `read_line() -> Option<str>` | reads one line from stdin (without the newline); `None` at end of input |
@@ -443,6 +446,7 @@ Paths are relative to the file that contains them; `"std/handles.c"` is the stan
 | alang | C |
 |---|---|
 | `int`, `float`, `bool` | `int64_t`, `double`, `bool` |
+| `i8` ... `u64` | `int8_t` ... `uint64_t` |
 | `str` parameter | `AlStr *`, borrowed (`data` is NUL-terminated, `len` bytes) |
 | `[str]` parameter | `T_As *`, borrowed, may be `NULL` when empty |
 | `str` return | `AlStr *`, owned by the caller (create with `al_str_new`, `al_str_c` or `al_buf_finish`) |
@@ -457,7 +461,7 @@ Paths are relative to the file that contains them; `"std/handles.c"` is the stan
 - Generic trait arguments must be concrete types: you can't write `fn f<U, T: Convert<U>>` or `impl<T> Convert<T> for Box<T>`.
 - A trait (or one instance of a generic trait) can be implemented only once per type head (`impl Show for Box<int>` and `impl Show for Box<str>` can't both exist).
 - A generic function can be used as a value only when its type parameters can be inferred from the expected type (calls like `xs.map(id)` need an annotation, because the result type is unknown).
-- There is one integer type (`int`, 64-bit) and one floating-point type (`float`, 64-bit).
+- There is one floating-point type (`float`, 64-bit). `u64` values above the `i64` range can't be written as literals (build them with expressions like `!0` or `u64(x) << 63`).
 - Strings are indexed by byte (`chars()` gives characters); case conversion is not language-specific (Turkish `i`/`İ` follow the Unicode default).
 - Tasks have no shared mutable state; they communicate through channels, `spawn` captures and `join` results. In the interpreter (and the playground) tasks run one after another on a single thread.
 - Modules imported without `as` share one namespace. There is no separate way to hide names (`pub`/private): every top-level name of a module imported with `as` can be reached with the prefix.

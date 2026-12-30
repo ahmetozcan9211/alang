@@ -123,6 +123,48 @@ static AlStr *al_buf_finish(AlBuf *b) { AlStr *s = al_str_new(b->p ? b->p : "", 
 
 /* ---- metne çevirme ---- */
 static AlStr *al_str_i(int64_t v) { char t[32]; int n = snprintf(t, sizeof t, "%lld", (long long)v); return al_str_new(t, n); }
+
+/* ---- sabit genişlikli tamsayılar (i8 ... u64): denetimli aritmetik ve dönüşümler ---- */
+#define AL_INTW(T, N, MIN, MAX, SIGNED, BITS, SHMSG)                                                              \
+    static inline T al_add_##N(T a, T b) { T r; if (__builtin_add_overflow(a, b, &r)) al_panic("toplama taşması"); return r; } \
+    static inline T al_sub_##N(T a, T b) { T r; if (__builtin_sub_overflow(a, b, &r)) al_panic("çıkarma taşması"); return r; } \
+    static inline T al_mul_##N(T a, T b) { T r; if (__builtin_mul_overflow(a, b, &r)) al_panic("çarpma taşması"); return r; } \
+    static inline T al_div_##N(T a, T b) {                                                                       \
+        if (b == 0) al_panic("sıfıra bölme");                                                                     \
+        if (SIGNED && a == (T)(MIN) && b == (T)-1) al_panic("bölme taşması");                                       \
+        return (T)(a / b);                                                                                         \
+    }                                                                                                              \
+    static inline T al_mod_##N(T a, T b) {                                                                       \
+        if (b == 0) al_panic("sıfıra bölme");                                                                     \
+        if (SIGNED && b == (T)-1) return 0;                                                                        \
+        return (T)(a % b);                                                                                         \
+    }                                                                                                              \
+    static inline T al_neg_##N(T a) { if (a == (T)(MIN)) al_panic("eksi taşması"); return (T)-a; }                \
+    static inline T al_shl_##N(T a, int64_t b) { if (b < 0 || b >= BITS) al_panic(SHMSG); return (T)((uint64_t)a << b); } \
+    static inline T al_shr_##N(T a, int64_t b) { if (b < 0 || b >= BITS) al_panic(SHMSG); return (T)(a >> b); }  \
+    static inline T al_to_##N(int64_t v) {                                                                       \
+        if (v < (int64_t)(MIN) || (BITS < 64 && v > (int64_t)(MAX))) al_panic("değer " #N " aralığına sığmıyor");  \
+        return (T)v;                                                                                               \
+    }                                                                                                              \
+    static inline T al_u64to_##N(uint64_t v) { if (v > (uint64_t)(MAX)) al_panic("değer " #N " aralığına sığmıyor"); return (T)v; } \
+    static AlStr *al_str_##N(T v) { return al_str_i((int64_t)v); }
+AL_INTW(int8_t, i8, INT8_MIN, INT8_MAX, 1, 8, "kaydırma miktarı 0 ile 7 arasında olmalı")
+AL_INTW(int16_t, i16, INT16_MIN, INT16_MAX, 1, 16, "kaydırma miktarı 0 ile 15 arasında olmalı")
+AL_INTW(int32_t, i32, INT32_MIN, INT32_MAX, 1, 32, "kaydırma miktarı 0 ile 31 arasında olmalı")
+AL_INTW(uint8_t, u8, 0, UINT8_MAX, 0, 8, "kaydırma miktarı 0 ile 7 arasında olmalı")
+AL_INTW(uint16_t, u16, 0, UINT16_MAX, 0, 16, "kaydırma miktarı 0 ile 15 arasında olmalı")
+AL_INTW(uint32_t, u32, 0, UINT32_MAX, 0, 32, "kaydırma miktarı 0 ile 31 arasında olmalı")
+static inline uint64_t al_add_u64(uint64_t a, uint64_t b) { uint64_t r; if (__builtin_add_overflow(a, b, &r)) al_panic("toplama taşması"); return r; }
+static inline uint64_t al_sub_u64(uint64_t a, uint64_t b) { uint64_t r; if (__builtin_sub_overflow(a, b, &r)) al_panic("çıkarma taşması"); return r; }
+static inline uint64_t al_mul_u64(uint64_t a, uint64_t b) { uint64_t r; if (__builtin_mul_overflow(a, b, &r)) al_panic("çarpma taşması"); return r; }
+static inline uint64_t al_div_u64(uint64_t a, uint64_t b) { if (b == 0) al_panic("sıfıra bölme"); return a / b; }
+static inline uint64_t al_mod_u64(uint64_t a, uint64_t b) { if (b == 0) al_panic("sıfıra bölme"); return a % b; }
+static inline uint64_t al_shl_u64(uint64_t a, int64_t b) { if (b < 0 || b >= 64) al_panic("kaydırma miktarı 0 ile 63 arasında olmalı"); return a << b; }
+static inline uint64_t al_shr_u64(uint64_t a, int64_t b) { if (b < 0 || b >= 64) al_panic("kaydırma miktarı 0 ile 63 arasında olmalı"); return a >> b; }
+static inline uint64_t al_to_u64(int64_t v) { if (v < 0) al_panic("değer u64 aralığına sığmıyor"); return (uint64_t)v; }
+static inline uint64_t al_u64to_u64(uint64_t v) { return v; }
+static inline int64_t al_u64_to_i(uint64_t v) { if (v > (uint64_t)INT64_MAX) al_panic("değer int aralığına sığmıyor"); return (int64_t)v; }
+static AlStr *al_str_u64(uint64_t v) { char t[32]; int n = snprintf(t, sizeof t, "%llu", (unsigned long long)v); return al_str_new(t, n); }
 static AlStr *al_str_b(bool v) { return v ? al_str_new("true", 4) : al_str_new("false", 5); }
 static AlStr *al_str_f(double v) {
     char t[64];

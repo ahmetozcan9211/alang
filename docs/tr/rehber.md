@@ -248,6 +248,33 @@ Kaydırma miktarı 0 ile 63 arasında olmalıdır; değilse program panikle duru
 
 ---
 
+### Sabit genişlikli tamsayılar
+
+`int` çoğu iş için yeterlidir. Bayt verileri, dosya biçimleri, ağ protokolleri ve C kütüphaneleri için belirli genişlikte tamsayılar da vardır: `i8`, `i16`, `i32`, `u8`, `u16`, `u32` ve `u64` (`i64`, `int`'in diğer adıdır):
+
+```alang
+fn main() {
+    let a: u8 = 200;          // sabitin tipi bağlamdan gelir
+    let b: u8 = 55;
+    print(a + b);             // 255
+    print(a << 1);            // 144 (dışarı kayan bitler atılır)
+    print(!a);                // 55
+    let c: i8 = -128;
+    print(c);                 // -128
+    let d = u16(300);         // int'ten dönüşüm: aralık dışıysa panik
+    print(to_int(d) + 1);     // 301: geri dönüşüm
+    let e: u64 = !0;
+    print(e);                 // 18446744073709551615
+    let xs: [u8] = [104, 105];
+    print(xs);                // [104, 105]
+}
+```
+
+- Farklı tamsayı tipleri karışmaz: `u8 + int` hatadır. Dönüşümü siz yaparsınız: `u8(x)`, `i32(x)`, ... ve `to_int(x)`. Dönüşüm değer sığmıyorsa panik verir.
+- Taşma (`255 + 1` bir `u8` için) ve işaretsiz tiplerde sıfırın altına inmek panik verir. İşaretsiz tiplere `-` uygulanamaz.
+- Sabitler beklenen tipe uyar: `let b: u8 = 200;`, `x + 1` (x bir `u8` ise 1 de `u8`'dir). Sığmayan sabit derleme hatasıdır.
+- Hepsi `Ord` uygular; `min`, `max`, `sort()`, `Map` anahtarı ve C fonksiyonlarıyla (`extern fn`) kullanılabilir.
+
 ## 4. Metinler
 
 ```alang

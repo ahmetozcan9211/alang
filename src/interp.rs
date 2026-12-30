@@ -239,6 +239,34 @@ enum TaskSt<'a> {
     Gone,
 }
 
+/// Sabit genişlikli tamsayının değeri (u64 değerleri i64 bitleri olarak saklanır).
+fn wval(w: IntW, n: i64) -> i128 {
+    if w == IntW::U64 {
+        n as u64 as i128
+    } else {
+        n as i128
+    }
+}
+
+fn wback(w: IntW, v: i128) -> i64 {
+    if w == IntW::U64 {
+        v as u64 as i64
+    } else {
+        v as i64
+    }
+}
+
+/// Değeri tipin bit sayısına keser (işaretli tiplerde işaret genişletilir).
+fn wtrunc(w: IntW, v: i128) -> i128 {
+    let bits = w.bits();
+    let u = (v as u128) & ((1u128 << bits) - 1);
+    if w.signed() && (u >> (bits - 1)) & 1 == 1 {
+        u as i128 - (1i128 << bits)
+    } else {
+        u as i128
+    }
+}
+
 fn panic<'a, T>(msg: impl Into<Vec<u8>>) -> R<'a, T> {
     Err(Stop::Panic(msg.into()))
 }
@@ -732,6 +760,19 @@ impl<'a, H: Host> Interp<'a, H> {
             ExprKind::Const(n) => self.consts[n.as_str()].clone(),
             ExprKind::Unary(op, x) => {
                 let v = self.eval(env, x)?;
+                if let (Type::IntN(w), V::Int(n)) = (&x.ty, &v) {
+                    let w = *w;
+                    let a = wval(w, *n);
+                    return Ok(match op {
+                        UnOp::Neg => {
+                            if -a < w.lo() || -a > w.hi() {
+                                return panic("eksi taşması");
+                            }
+                            V::Int(wback(w, -a))
+                        }
+                        UnOp::Not => V::Int(wback(w, wtrunc(w, !a))),
+                    });
+                }
                 match (op, v) {
                     (UnOp::Neg, V::Int(n)) => match n.checked_neg() {
                         Some(r) => V::Int(r),
@@ -940,6 +981,46 @@ impl<'a, H: Host> Interp<'a, H> {
                     BitOr => x | y,
                     _ => x ^ y,
                 }),
+                (Type::IntN(w), V::Int(x), V::Int(y)) => {
+                    let w = *w;
+                    let (a, b) = (wval(w, x), wval(w, y));
+                    let fit = |r: Option<i128>, msg: &str| -> R<'a, V<'a>> {
+                        match r {
+                            Some(r) if r >= w.lo() && r <= w.hi() => Ok(V::Int(wback(w, r))),
+                            _ => panic(msg.to_string()),
+                        }
+                    };
+                    match op {
+                        Add => fit(a.checked_add(b), "toplama taşması")?,
+                        Sub => fit(a.checked_sub(b), "çıkarma taşması")?,
+                        Mul => fit(a.checked_mul(b), "çarpma taşması")?,
+                        Div | Mod => {
+                            if b == 0 {
+                                return panic("sıfıra bölme");
+                            }
+                            if op == Div {
+                                fit(Some(a / b), "bölme taşması")?
+                            } else {
+                                V::Int(wback(w, if b == -1 { 0 } else { a % b }))
+                            }
+                        }
+                        BitAnd => V::Int(wback(w, a & b)),
+                        BitOr => V::Int(wback(w, a | b)),
+                        BitXor => V::Int(wback(w, a ^ b)),
+                        Shl | Shr => {
+                            // sağ işlenen int ya da aynı tip olabilir
+                            if y < 0 || y >= w.bits() as i64 {
+                                return panic(format!("kaydırma miktarı 0 ile {} arasında olmalı", w.bits() - 1));
+                            }
+                            V::Int(wback(w, if op == Shl { wtrunc(w, a << y) } else { a >> y }))
+                        }
+                        Lt => V::Bool(a < b),
+                        Le => V::Bool(a <= b),
+                        Gt => V::Bool(a > b),
+                        Ge => V::Bool(a >= b),
+                        _ => unreachable!(),
+                    }
+                }
                 (Type::Float, V::Float(x), V::Float(y)) => match op {
                     Add => V::Float(x + y),
                     Sub => V::Float(x - y),
@@ -1003,6 +1084,7 @@ impl<'a, H: Host> Interp<'a, H> {
                 return self.repr(&p[0], &ty, out);
             }
             (Type::Int, V::Int(n)) => out.extend_from_slice(n.to_string().as_bytes()),
+            (Type::IntN(w), V::Int(n)) => out.extend_from_slice(wval(*w, *n).to_string().as_bytes()),
             (Type::Float, V::Float(f)) => out.extend_from_slice(fmt_float(*f).as_bytes()),
             (Type::Bool, V::Bool(b)) => out.extend_from_slice(if *b { b"true" } else { b"false" }),
             (Type::Str, V::Str(b)) => repr_str(b, out),
@@ -1134,6 +1216,7 @@ impl<'a, H: Host> Interp<'a, H> {
                 ASort => {
                     match et {
                         Type::Int => a.sort_by_key(|x| x.int()),
+                        Type::IntN(w) => a.sort_by_key(|x| wval(w, x.int())),
                         Type::Float => a.sort_by(|x, y| x.float().partial_cmp(&y.float()).unwrap_or(std::cmp::Ordering::Equal)),
                         _ => a.sort_by(|x, y| x.bytes().cmp(y.bytes())),
                     }
@@ -1236,6 +1319,7 @@ impl<'a, H: Host> Interp<'a, H> {
                 V::Str(Rc::from(out))
             }
             ToInt => match &a[0] {
+                V::Int(n) if *t0 == Type::IntN(IntW::U64) && *n < 0 => return panic("değer int aralığına sığmıyor"),
                 V::Int(n) => V::Int(*n),
                 V::Float(f) => {
                     if !(*f >= -9223372036854775808.0 && *f < 9223372036854775808.0) {
@@ -1245,7 +1329,20 @@ impl<'a, H: Host> Interp<'a, H> {
                 }
                 _ => unreachable!(),
             },
-            ToFloat => V::Float(a[0].float()),
+            ToFloat => match (t0, &a[0]) {
+                (Type::IntN(IntW::U64), V::Int(n)) => V::Float(*n as u64 as f64),
+                _ => V::Float(a[0].float()),
+            },
+            ToW(w) => {
+                let v = match t0 {
+                    Type::IntN(s) => wval(*s, a[0].int()),
+                    _ => a[0].int() as i128,
+                };
+                if v < w.lo() || v > w.hi() {
+                    return panic(format!("değer {} aralığına sığmıyor", w.name()));
+                }
+                V::Int(wback(w, v))
+            }
             ParseInt => {
                 let t = a[0].bytes();
                 match std::str::from_utf8(t).ok().filter(|x| !x.is_empty() && !is_c_space(t[0])).and_then(|x| x.parse::<i64>().ok()) {

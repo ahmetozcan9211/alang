@@ -350,7 +350,8 @@ impl Parser {
         }
         let args = if self.eat(&Tok::Lt) { self.list(Tok::Gt, |p| p.ty())? } else { vec![] };
         Ok(match (name.as_str(), args.is_empty()) {
-            ("int", true) => Type::Int,
+            ("int", true) | ("i64", true) => Type::Int,
+            (w, true) if IntW::from_name(w).is_some() => Type::IntN(IntW::from_name(w).unwrap()),
             ("float", true) => Type::Float,
             ("bool", true) => Type::Bool,
             ("str", true) => Type::Str,

@@ -1,9 +1,9 @@
 //! C fonksiyonları (FFI): `extern fn` ile bildirilen fonksiyonların çağrı kuralı.
 //!
 //! İzin verilen tipler ve C karşılıkları:
-//! - parametreler: `int` → `int64_t`, `float` → `double`, `bool` → `bool`,
+//! - parametreler: `int` → `int64_t`, `i8`...`u64` → `int8_t`...`uint64_t`, `float` → `double`, `bool` → `bool`,
 //!   `str` → `AlStr *` (ödünç), `[str]` → `T_As *` (ödünç; boş dizi NULL olabilir)
-//! - dönüş: `void`, `int`, `float`, `bool`, `str` (`AlStr *`, yeni ve sahipli)
+//! - dönüş: `void`, `int`, `i8`...`u64`, `float`, `bool`, `str` (`AlStr *`, yeni ve sahipli)
 //! - `Result<T, str>` dönüşü (T: int, float, bool, str):
 //!   `bool f(..., T *out, AlStr **err)`; true dönerse `out`, false dönerse `err` doldurulur.
 //!
@@ -22,7 +22,7 @@ pub struct ExternSig {
 
 pub fn param_ok(t: &Type) -> bool {
     match t {
-        Type::Int | Type::Float | Type::Bool | Type::Str => true,
+        Type::Int | Type::IntN(_) | Type::Float | Type::Bool | Type::Str => true,
         Type::Array(e) => **e == Type::Str,
         _ => false,
     }
@@ -38,14 +38,15 @@ pub fn result_ok_type(t: &Type) -> Option<&Type> {
 
 pub fn ret_ok(t: &Type) -> bool {
     match t {
-        Type::Void | Type::Int | Type::Float | Type::Bool | Type::Str => true,
-        _ => result_ok_type(t).is_some_and(|o| matches!(o, Type::Int | Type::Float | Type::Bool | Type::Str)),
+        Type::Void | Type::Int | Type::IntN(_) | Type::Float | Type::Bool | Type::Str => true,
+        _ => result_ok_type(t).is_some_and(|o| matches!(o, Type::Int | Type::IntN(_) | Type::Float | Type::Bool | Type::Str)),
     }
 }
 
 pub fn ctype(t: &Type) -> &'static str {
     match t {
         Type::Int => "int64_t",
+        Type::IntN(w) => w.ctype(),
         Type::Float => "double",
         Type::Bool => "bool",
         Type::Str => "AlStr *",

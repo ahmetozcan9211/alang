@@ -117,6 +117,90 @@ impl Ord for int {
     }
 }
 
+impl Ord for i8 {
+    fn cmp(self, other: i8) -> int {
+        if self < other {
+            return -1;
+        }
+        if self > other {
+            return 1;
+        }
+        return 0;
+    }
+}
+
+impl Ord for i16 {
+    fn cmp(self, other: i16) -> int {
+        if self < other {
+            return -1;
+        }
+        if self > other {
+            return 1;
+        }
+        return 0;
+    }
+}
+
+impl Ord for i32 {
+    fn cmp(self, other: i32) -> int {
+        if self < other {
+            return -1;
+        }
+        if self > other {
+            return 1;
+        }
+        return 0;
+    }
+}
+
+impl Ord for u8 {
+    fn cmp(self, other: u8) -> int {
+        if self < other {
+            return -1;
+        }
+        if self > other {
+            return 1;
+        }
+        return 0;
+    }
+}
+
+impl Ord for u16 {
+    fn cmp(self, other: u16) -> int {
+        if self < other {
+            return -1;
+        }
+        if self > other {
+            return 1;
+        }
+        return 0;
+    }
+}
+
+impl Ord for u32 {
+    fn cmp(self, other: u32) -> int {
+        if self < other {
+            return -1;
+        }
+        if self > other {
+            return 1;
+        }
+        return 0;
+    }
+}
+
+impl Ord for u64 {
+    fn cmp(self, other: u64) -> int {
+        if self < other {
+            return -1;
+        }
+        if self > other {
+            return 1;
+        }
+        return 0;
+    }
+}
+
 impl Ord for float {
     fn cmp(self, other: float) -> int {
         if self < other {

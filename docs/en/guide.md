@@ -250,6 +250,33 @@ Operator precedence (high to low): `!` and unary `-`, then `* / %`, `+ -`, `<< >
 
 ---
 
+### Fixed-width integers
+
+`int` is enough for most work. For byte data, file formats, network protocols and C libraries there are integers of specific widths too: `i8`, `i16`, `i32`, `u8`, `u16`, `u32` and `u64` (`i64` is another name for `int`):
+
+```alang
+fn main() {
+    let a: u8 = 200;          // the literal takes its type from context
+    let b: u8 = 55;
+    print(a + b);             // 255
+    print(a << 1);            // 144 (bits shifted out are dropped)
+    print(!a);                // 55
+    let c: i8 = -128;
+    print(c);                 // -128
+    let d = u16(300);         // conversion from int: panics if out of range
+    print(to_int(d) + 1);     // 301: converting back
+    let e: u64 = !0;
+    print(e);                 // 18446744073709551615
+    let xs: [u8] = [104, 105];
+    print(xs);                // [104, 105]
+}
+```
+
+- Different integer types don't mix: `u8 + int` is an error. You convert explicitly: `u8(x)`, `i32(x)`, ... and `to_int(x)`. A conversion panics if the value doesn't fit.
+- Overflow (`255 + 1` for a `u8`) and going below zero in an unsigned type panic. `-` can't be applied to unsigned types.
+- Literals adapt to the expected type: `let b: u8 = 200;`, `x + 1` (if x is a `u8`, so is 1). A literal that doesn't fit is a compile error.
+- They all implement `Ord`, and work with `min`, `max`, `sort()`, as `Map` keys and with C functions (`extern fn`).
+
 ## 4. Strings
 
 ```alang

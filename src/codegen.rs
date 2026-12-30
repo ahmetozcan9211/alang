@@ -38,6 +38,7 @@ pub fn mangle_ident(name: &str) -> String {
 fn m(t: &Type) -> String {
     match t {
         Type::Int => "i".into(),
+        Type::IntN(w) => w.name().into(),
         Type::Float => "f".into(),
         Type::Bool => "b".into(),
         Type::Str => "s".into(),
@@ -572,6 +573,7 @@ impl<'a> Gen<'a> {
         self.ensure(t);
         match t {
             Type::Int => "int64_t".into(),
+            Type::IntN(w) => w.ctype().into(),
             Type::Float => "double".into(),
             Type::Bool => "bool".into(),
             Type::Str => "AlStr*".into(),
@@ -602,7 +604,7 @@ impl<'a> Gen<'a> {
 
     fn eq_expr(&mut self, t: &Type, a: &str, b: &str) -> String {
         match t {
-            Type::Int | Type::Float | Type::Bool => format!("({} == {})", a, b),
+            Type::Int | Type::IntN(_) | Type::Float | Type::Bool => format!("({} == {})", a, b),
             _ => {
                 self.ensure(t);
                 format!("al_eq_{}({}, {})", m(t), a, b)
@@ -614,6 +616,7 @@ impl<'a> Gen<'a> {
     fn hash_expr(&mut self, t: &Type, x: &str) -> String {
         match t {
             Type::Int => format!("al_hash_i({})", x),
+            Type::IntN(_) => format!("al_hash_i((int64_t)({}))", x),
             Type::Float => format!("al_hash_f({})", x),
             Type::Bool => format!("al_hash_b({})", x),
             Type::Str => format!("al_hash_s({})", x),
@@ -632,6 +635,7 @@ impl<'a> Gen<'a> {
         }
         match t {
             Type::Int => "al_str_i".into(),
+            Type::IntN(w) => format!("al_str_{}", w.name()),
             Type::Float => "al_str_f".into(),
             Type::Bool => "al_str_b".into(),
             Type::Str => "al_repr_s".into(),
@@ -684,7 +688,7 @@ impl<'a> Gen<'a> {
              static inline uint64_t al_$M_ehash($E x) {{ return {ehash}; }}\n"
         ));
         body.push_str(&sub(ARRAY_BODY));
-        if matches!(e, Type::Int | Type::Float | Type::Str) {
+        if matches!(e, Type::Int | Type::IntN(_) | Type::Float | Type::Str) {
             let cmp = if *e == Type::Str { "al_cmp_s(a, b)" } else { "(a > b) - (a < b)" };
             protos.push_str(&sub("static void al_$M_sort($T **pa);\n"));
             body.push_str(&sub(&format!(
@@ -1617,6 +1621,20 @@ impl<'a> Gen<'a> {
             (Type::Int, Div) => Val::Bor(format!("al_div({a}, {b})")),
             (Type::Int, Mod) => Val::Bor(format!("al_mod({a}, {b})")),
             (Type::Float, Mod) => Val::Bor(format!("fmod({a}, {b})")),
+            (Type::IntN(w), Add | Sub | Mul | Div | Mod | Shl | Shr) => {
+                let f = match op {
+                    Add => "add",
+                    Sub => "sub",
+                    Mul => "mul",
+                    Div => "div",
+                    Mod => "mod",
+                    Shl => "shl",
+                    _ => "shr",
+                };
+                Val::Bor(format!("al_{f}_{}({a}, {b})", w.name()))
+            }
+            (Type::IntN(w), BitAnd | BitOr | BitXor) => Val::Bor(format!("(({})({a} {} {b}))", w.ctype(), op.symbol())),
+            (Type::IntN(_), _) => Val::Bor(format!("({a} {} {b})", op.symbol())),
             (Type::Int, Shl) => Val::Bor(format!("al_shl({a}, {b})")),
             (Type::Int, Shr) => Val::Bor(format!("al_shr({a}, {b})")),
             (Type::Bool, BitAnd | BitOr | BitXor) => Val::Bor(format!("(bool)({a} {} {b})", op.symbol())),
@@ -1675,6 +1693,8 @@ impl<'a> Gen<'a> {
                 let v = self.borrowed(v, &x.ty);
                 match (op, &x.ty) {
                     (UnOp::Neg, Type::Int) => Val::Bor(format!("al_neg({})", v)),
+                    (UnOp::Neg, Type::IntN(w)) => Val::Bor(format!("al_neg_{}({})", w.name(), v)),
+                    (UnOp::Not, Type::IntN(w)) => Val::Bor(format!("(({})~{})", w.ctype(), v)),
                     (UnOp::Neg, _) => Val::Bor(format!("(-{})", v)),
                     (UnOp::Not, Type::Int) => Val::Bor(format!("(~{})", v)),
                     (UnOp::Not, _) => Val::Bor(format!("(!{})", v)),
@@ -2202,13 +2222,16 @@ impl<'a> Gen<'a> {
                     Val::Own(format!("{}({})", f, a[0]))
                 }
             }
-            ToInt => {
-                if t0 == Type::Int {
-                    Val::Bor(a[0].clone())
-                } else {
-                    Val::Bor(format!("al_to_int({})", a[0]))
-                }
-            }
+            ToInt => match t0 {
+                Type::Int => Val::Bor(a[0].clone()),
+                Type::IntN(IntW::U64) => Val::Bor(format!("al_u64_to_i({})", a[0])),
+                Type::IntN(_) => Val::Bor(format!("((int64_t)({}))", a[0])),
+                _ => Val::Bor(format!("al_to_int({})", a[0])),
+            },
+            ToW(w) => match t0 {
+                Type::IntN(IntW::U64) => Val::Bor(format!("al_u64to_{}({})", w.name(), a[0])),
+                _ => Val::Bor(format!("al_to_{}((int64_t)({}))", w.name(), a[0])),
+            },
             ToFloat => Val::Bor(format!("((double)({}))", a[0])),
             ParseInt | ParseFloat => {
                 let (ct, f) = if b == ParseInt { ("int64_t", "al_parse_int") } else { ("double", "al_parse_float") };

@@ -3,9 +3,78 @@
 use crate::error::Span;
 use std::fmt;
 
+/// Sabit genişlikli tamsayı tipleri (`int` 64 bit işaretlidir ve ayrı tutulur).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum IntW {
+    I8,
+    I16,
+    I32,
+    U8,
+    U16,
+    U32,
+    U64,
+}
+
+impl IntW {
+    pub const ALL: [IntW; 7] = [IntW::I8, IntW::I16, IntW::I32, IntW::U8, IntW::U16, IntW::U32, IntW::U64];
+    pub fn name(self) -> &'static str {
+        match self {
+            IntW::I8 => "i8",
+            IntW::I16 => "i16",
+            IntW::I32 => "i32",
+            IntW::U8 => "u8",
+            IntW::U16 => "u16",
+            IntW::U32 => "u32",
+            IntW::U64 => "u64",
+        }
+    }
+    pub fn from_name(s: &str) -> Option<IntW> {
+        IntW::ALL.into_iter().find(|w| w.name() == s)
+    }
+    pub fn signed(self) -> bool {
+        matches!(self, IntW::I8 | IntW::I16 | IntW::I32)
+    }
+    pub fn bits(self) -> u32 {
+        match self {
+            IntW::I8 | IntW::U8 => 8,
+            IntW::I16 | IntW::U16 => 16,
+            IntW::I32 | IntW::U32 => 32,
+            IntW::U64 => 64,
+        }
+    }
+    pub fn lo(self) -> i128 {
+        if self.signed() {
+            -(1i128 << (self.bits() - 1))
+        } else {
+            0
+        }
+    }
+    pub fn hi(self) -> i128 {
+        if self.signed() {
+            (1i128 << (self.bits() - 1)) - 1
+        } else {
+            (1i128 << self.bits()) - 1
+        }
+    }
+    /// C karşılığı
+    pub fn ctype(self) -> &'static str {
+        match self {
+            IntW::I8 => "int8_t",
+            IntW::I16 => "int16_t",
+            IntW::I32 => "int32_t",
+            IntW::U8 => "uint8_t",
+            IntW::U16 => "uint16_t",
+            IntW::U32 => "uint32_t",
+            IntW::U64 => "uint64_t",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Type {
     Int,
+    /// `i8`, `u8`, `i16`, `u16`, `i32`, `u32`, `u64`
+    IntN(IntW),
     Float,
     Bool,
     Str,
@@ -30,6 +99,7 @@ impl Type {
     pub fn head(&self) -> Option<String> {
         Some(match self {
             Type::Int => "int".into(),
+            Type::IntN(w) => w.name().into(),
             Type::Float => "float".into(),
             Type::Bool => "bool".into(),
             Type::Str => "str".into(),
@@ -58,6 +128,7 @@ impl fmt::Display for Type {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
             Type::Int => write!(f, "int"),
+            Type::IntN(w) => write!(f, "{}", w.name()),
             Type::Float => write!(f, "float"),
             Type::Bool => write!(f, "bool"),
             Type::Str => write!(f, "str"),
@@ -426,6 +497,8 @@ pub enum Builtin {
     /// `Task<T>` metotları
     TaskJoin,
     TaskDetach,
+    /// `u8(x)`, `i32(x)`, ...: aralığı denetlenen tamsayı dönüşümü
+    ToW(IntW),
     /// kanallar: `__chan_new()` ve `Chan<T>` metotları
     ChanNew,
     ChanSend,

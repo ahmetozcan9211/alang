@@ -18,3 +18,5 @@ static int64_t ffi_toplam(T_As *xs) {
 }
 static bool ffi_pozitif(double x) { return x > 0; }
 static void ffi_yaz(AlStr *s) { fwrite(s->data, 1, (size_t)s->len, stdout); fputc('\n', stdout); }
+static uint8_t ffi_ters_bayt(uint8_t x) { return (uint8_t)~x; }
+static uint64_t ffi_buyuk(int32_t x) { return (uint64_t)x * 4000000000ULL; }

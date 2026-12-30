@@ -14,6 +14,7 @@ use std::collections::{HashMap, HashSet};
 fn key(t: &Type) -> String {
     match t {
         Type::Int => "int".into(),
+        Type::IntN(w) => w.name().into(),
         Type::Float => "float".into(),
         Type::Bool => "bool".into(),
         Type::Str => "str".into(),

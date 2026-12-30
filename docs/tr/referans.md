@@ -35,7 +35,9 @@ Metin kaçış dizileri: `\n` `\t` `\r` `\0` `\\` `\"`, `\xHH` (en fazla `7F` ol
 
 | Tip | Açıklama | C karşılığı |
 |---|---|---|
-| `int` | 64 bit işaretli tamsayı | `int64_t` |
+| `int` (`i64`) | 64 bit işaretli tamsayı | `int64_t` |
+| `i8`, `i16`, `i32` | 8/16/32 bit işaretli tamsayı | `int8_t` ... |
+| `u8`, `u16`, `u32`, `u64` | 8/16/32/64 bit işaretsiz tamsayı | `uint8_t` ... |
 | `float` | IEEE-754 64 bit | `double` |
 | `bool` | `true` / `false` | `bool` |
 | `str` | değiştirilemez UTF-8 metin (referans sayımlı) | |
@@ -67,7 +69,7 @@ extern include "dosya.c";   extern object "dosya.c" "bayraklar";   extern lib "a
 
 - **import:** `.al` ile biten yol, içeren dosyanın klasörüne göredir. `std/ad` bir standart kütüphane modülünü yükler (bölüm 11). Yalın bir ad projenin bir bağımlılığının `lib.al` dosyasını, `paket/dosya.al` ise paketin başka bir dosyasını yükler (bölüm 13). Her dosya bir kez yüklenir. `as` olmadan içe aktarılan dosyaların adları ortak bir alanı paylaşır. `import "..." as ad;` ise modülü kendi ad alanında tutar: adlarına `ad::f()`, `ad::Tip`, `ad::Tip::metot()`, `ad::Varyant`, `ad::Enum::Varyant`, `ad::Trait`, `ad::SABIT` ile (tiplerde, ifadelerde ve desenlerde) ulaşılır ve öneksiz görünmezler. Modül adı küçük harfle başlar ve bir dosyada bir kez kullanılabilir. Yazdırılan değerlerde modül öneki gösterilmez.
 - **extern:** bir C fonksiyonunu ve geldiği C kodunu bildirir (bölüm 14).
-- **const:** tip `int`, `float`, `bool` ya da `str` olmalıdır. Değer doğrudan yazılmış bir sabit olmalıdır (eksi işaretine izin verilir).
+- **const:** tip bir tamsayı tipi, `float`, `bool` ya da `str` olmalıdır. Değer doğrudan yazılmış bir sabit olmalıdır (eksi işaretine izin verilir).
 - **struct:** alanlar virgülle ayrılır; sondaki virgül isteğe bağlıdır. Bir struct kendini doğrudan ya da dolaylı olarak değer olarak içeremez (sonsuz boyut); bunun yerine `[T]` kullanılır.
 - **enum:** varyantlar değer taşıyabilir. Özyinelemeli enum'lar dizi üzerinden kurulur: `enum Agac { Yaprak(int), Dal([Agac]) }`.
 - **impl:** metotları bir tipe bağlar. İlk parametre `self` ya da `inout self` olabilir. `self` almayan fonksiyonlar statiktir ve `Tip::ad(...)` biçiminde çağrılır. Prelude tipleri ve yerleşik tipler (`int`, `float`, `bool`, `str`, `[T]`) dahil her tipe `impl` eklenebilir. Bir tipte aynı adda iki metot olamaz; yerleşik bir metotla aynı ada sahip metot tanımlanamaz.
@@ -149,13 +151,13 @@ let Desen(adlar) = ifade else { ... };
 | `< <= > >=` | int, float, str | bool |
 | `== !=` | aynı tipte iki değer | bool |
 | `&& \|\| !` | bool | bool |
-| `& \| ^` | int (bit düzeyinde), bool (kısa devresiz) | aynı tip |
-| `<< >>` | int | int |
-| `!x` | int (bitlerin tersi) | int |
+| `& \| ^` | tamsayılar (bit düzeyinde), bool (kısa devresiz) | aynı tip |
+| `<< >>` | tamsayılar (sağ taraf `int` ya da aynı tip) | sol tarafın tipi |
+| `!x` | tamsayılar (bitlerin tersi) | aynı tip |
 
 `>>` işaretini korur (aritmetik kaydırma); `<<` taşmayı denetlemez (dışarı kayan bitler atılır). Kaydırma miktarı 0–63 dışındaysa panik oluşur. Bileşik atamalar: `+= -= *= /= %= &= |= ^=`.
 
-int işlemlerinde taşma, sıfıra bölme ve `-INT_MIN` panik üretir. float işlemleri IEEE kurallarına uyar (`1.0 / 0.0` sonucu `inf`).
+Tamsayı işlemlerinde taşma, sıfıra bölme ve `-INT_MIN` panik üretir; işaretsiz tiplerde sıfırın altına inmek de taşmadır, `-x` ise derleme hatasıdır. Farklı tamsayı tipleri aynı işlemde karışmaz. Tipsiz bir tamsayı sabiti, beklenen tipe ya da işlemin diğer tarafının tipine uyar (`let b: u8 = 200;`, `b + 1`); sığmıyorsa derleme hatası verilir. Kaydırmada sınır, tipin bit sayısıdır. float işlemleri IEEE kurallarına uyar (`1.0 / 0.0` sonucu `inf`).
 
 **Değer oluşturma:**
 - Struct: `Ad { alan: ifade, ... }`. Her alan tam olarak bir kez verilmelidir. `if`, `while`, `for` ve `match` başlıklarında struct değeri parantez içinde yazılmalıdır.
@@ -203,7 +205,7 @@ Panik, stderr'e `panik: <mesaj>` yazar ve programı **101** çıkış koduyla so
 - dizi indeksi sınır dışı, geçersiz `slice`/`substr` aralığı, boş diziden `pop`
 - `unwrap`/`expect` çağrısının `None` ya da `Err` üzerinde yapılması
 - `assert` başarısızlığı, `panic(mesaj)` çağrısı
-- `to_int` ile int'e sığmayan bir float'ın dönüştürülmesi
+- `to_int` ile int'e sığmayan bir float'ın (ya da `i64` aralığını aşan bir `u64`'ün) dönüştürülmesi; `u8(x)` gibi dönüşümlerde değerin hedef aralığa sığmaması
 - `split` metoduna boş ayraç verilmesi (`s.split("")`; karakterler için `chars()` kullanın)
 - 0–63 dışında bir kaydırma miktarı (`<<`, `>>`)
 - sınır dışı `byte(i)`, geçersiz kod noktasıyla `chr`, 0–255 dışında `from_byte`
@@ -221,8 +223,9 @@ Panik, stderr'e `panik: <mesaj>` yazar ve programı **101** çıkış koduyla so
 | `print(x: herhangi)` | değeri yazar ve satır sonuna geçer |
 | `write(x: herhangi)` | satır sonu eklemeden yazar |
 | `to_str(x: herhangi) -> str` | değeri metne çevirir |
-| `to_int(x: int\|float) -> int` | float'ın kesirli kısmını atar |
-| `to_float(x: int\|float) -> float` | |
+| `to_int(x) -> int` | her tamsayı tipini ve float'ı kabul eder; float'ın kesirli kısmını atar |
+| `to_float(x) -> float` | her tamsayı tipini ve float'ı kabul eder |
+| `i8(x)`, `i16(x)`, `i32(x)`, `u8(x)`, `u16(x)`, `u32(x)`, `u64(x)` | herhangi bir tamsayı tipinden dönüşüm; sığmıyorsa panik |
 | `parse_int(s: str) -> Option<int>` | `"42"` → `Some(42)`; geçersizse `None` |
 | `parse_float(s: str) -> Option<float>` | |
 | `read_line() -> Option<str>` | stdin'den bir satır okur (satır sonu hariç); giriş bittiyse `None` |
@@ -443,6 +446,7 @@ Yollar, bulundukları dosyaya göredir; `"std/handles.c"` standart tutamaç tabl
 | alang | C |
 |---|---|
 | `int`, `float`, `bool` | `int64_t`, `double`, `bool` |
+| `i8` ... `u64` | `int8_t` ... `uint64_t` |
 | `str` parametre | `AlStr *`, ödünç (`data` NUL ile biter, `len` bayt) |
 | `[str]` parametre | `T_As *`, ödünç, boşsa `NULL` olabilir |
 | `str` dönüş | `AlStr *`, sahipliği çağırana geçer (`al_str_new`, `al_str_c` ya da `al_buf_finish` ile oluşturulur) |
@@ -457,7 +461,7 @@ Yollar, bulundukları dosyaya göredir; `"std/handles.c"` standart tutamaç tabl
 - Generic trait argümanları somut tipler olmalıdır: `fn f<U, T: Donustur<U>>` ve `impl<T> Donustur<T> for Kutu<T>` yazılamaz.
 - Bir trait (ya da generic bir trait'in bir örneği), aynı tip başı için yalnızca bir kez uygulanabilir (`impl Show for Kutu<int>` ve `impl Show for Kutu<str>` birlikte yazılamaz).
 - Generic fonksiyonlar yalnızca tip parametreleri beklenen tipten çıkarılabiliyorsa değer olarak kullanılabilir (`xs.map(id)` gibi çağrılarda dönüş tipi bilinmediği için tip notu gerekir).
-- Tek tamsayı tipi vardır (`int`, 64 bit) ve tek ondalıklı tip vardır (`float`, 64 bit).
+- Tek ondalıklı tip vardır (`float`, 64 bit). `i64` aralığını aşan `u64` değerleri sabit olarak yazılamaz (`!0`, `u64(x) << 63` gibi ifadelerle kurulur).
 - Metinler bayt tabanlı indekslenir (karakterler için `chars()`); harf dönüşümü dile özgü değildir (Türkçe `i`/`İ` Unicode varsayılanını izler).
 - Görevler arasında paylaşılan değişebilir durum yoktur; iletişim kanallar, `spawn` yakalamaları ve `join` sonuçları üzerindendir. Yorumlayıcıda (ve playground'da) görevler tek thread'de sırayla çalışır.
 - `as` olmadan içe aktarılan modüller ortak ad alanını paylaşır; adları gizlemenin (`pub`/özel) ayrı bir yolu yoktur, `as` ile içe aktarılan modülün bütün üst düzey adlarına önekle ulaşılabilir.

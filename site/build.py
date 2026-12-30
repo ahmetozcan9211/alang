@@ -66,7 +66,7 @@ AL_KEYWORDS = {
     "if", "else", "while", "for", "in", "break", "continue", "match", "inout",
 }
 AL_CONSTS = {"true", "false", "self"}
-AL_TYPES = {"int", "float", "bool", "str", "void"}
+AL_TYPES = {"int", "float", "bool", "str", "void", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64"}
 
 AL_TOKEN = re.compile(
     r"(?P<lcom>//[^\n]*)"
