@@ -152,6 +152,8 @@ struct Gen<'a> {
     emitted: HashSet<Type>,
     lit_map: HashMap<String, String>,
     drop_memo: RefCell<HashMap<Type, bool>>,
+    /// döngüsel (kendini değer olarak içeren) enum'lar: yığında, sayaçlı düğüm olarak tutulur
+    boxed_memo: RefCell<HashMap<Type, bool>>,
     // fonksiyon başına
     out: String,
     indent: usize,
@@ -213,6 +215,7 @@ pub fn generate_full(ch: &Checked) -> Output {
         emitted: HashSet::new(),
         lit_map: HashMap::new(),
         drop_memo: RefCell::new(HashMap::new()),
+        boxed_memo: RefCell::new(HashMap::new()),
         out: String::new(),
         indent: 1,
         scopes: vec![],
@@ -554,9 +557,61 @@ static AlStr *al_str_$M($T *a) {
 impl<'a> Gen<'a> {
     // ---- tipler ----
 
+    /// Değer bileşenleri (struct alanları, varyant yükleri; dizi ve fonksiyon içleri hariç).
+    fn components(&self, t: &Type) -> Vec<Type> {
+        if let Some(fs) = self.env.struct_fields(t) {
+            fs.into_iter().map(|(_, ft)| ft).collect()
+        } else if let Some(vs) = self.env.enum_variants(t) {
+            vs.into_iter().flat_map(|(_, ts)| ts).collect()
+        } else {
+            vec![]
+        }
+    }
+
+    /// Enum bir değer döngüsünün üzerinde mi (kendine değer olarak ulaşıyor mu)? Öyleyse C'de
+    /// sayaçlı bir yığın düğümüne işaretçi olarak tutulur (enum yükleri değişmez, paylaşım güvenli).
+    fn is_boxed(&self, t: &Type) -> bool {
+        if !matches!(t, Type::Named(..)) {
+            return false;
+        }
+        if let Some(&b) = self.boxed_memo.borrow().get(t) {
+            return b;
+        }
+        let r = self.env.enum_variants(t).is_some() && {
+            let mut seen: HashSet<Type> = HashSet::new();
+            let mut stack = self.components(t);
+            let mut found = false;
+            while let Some(c) = stack.pop() {
+                if !matches!(c, Type::Named(..)) {
+                    continue;
+                }
+                if c == *t {
+                    found = true;
+                    break;
+                }
+                if seen.insert(c.clone()) {
+                    stack.extend(self.components(&c));
+                }
+            }
+            found
+        };
+        self.boxed_memo.borrow_mut().insert(t.clone(), r);
+        r
+    }
+
+    /// Enum alanlarına erişim işleci: kutulu enum'larda `->`.
+    fn acc(&self, t: &Type) -> &'static str {
+        if self.is_boxed(t) {
+            "->"
+        } else {
+            "."
+        }
+    }
+
     fn needs_drop(&self, t: &Type) -> bool {
         match t {
             Type::Str | Type::Array(_) | Type::Fn(..) | Type::Dyn(_) => true,
+            Type::Named(..) if self.is_boxed(t) => true,
             Type::Named(..) => {
                 if let Some(&b) = self.drop_memo.borrow().get(t) {
                     return b;
@@ -585,6 +640,7 @@ impl<'a> Gen<'a> {
             Type::Str => "AlStr*".into(),
             Type::Void => "void".into(),
             Type::Array(_) => format!("{}*", sname(t)),
+            Type::Named(..) if self.is_boxed(t) => format!("{}*", sname(t)),
             Type::Named(..) | Type::Fn(..) | Type::Dyn(_) => sname(t),
             Type::Param(_) | Type::Unknown => unreachable!("somut olmayan tip: {}", t),
         }
@@ -834,7 +890,11 @@ impl<'a> Gen<'a> {
             writeln!(d, "    {} {};", ct, n).unwrap();
         }
         d.push_str("};\n");
-        let deps = cfields.iter().filter(|(_, _, ft)| matches!(ft, Type::Named(..) | Type::Fn(..))).map(|(_, _, ft)| sname(ft)).collect();
+        let deps = cfields
+            .iter()
+            .filter(|(_, _, ft)| matches!(ft, Type::Named(..) | Type::Fn(..)) && !self.is_boxed(ft))
+            .map(|(_, _, ft)| sname(ft))
+            .collect();
         self.defs.push((sn.clone(), d, deps));
 
         let nd = self.needs_drop(t);
@@ -905,6 +965,9 @@ impl<'a> Gen<'a> {
     fn gen_enum(&mut self, t: &Type, variants: Vec<(String, Vec<Type>)>) {
         let sn = sname(t);
         let mm = m(t);
+        let boxed = self.is_boxed(t);
+        let ct = if boxed { format!("{}*", sn) } else { sn.clone() };
+        let a = self.acc(t);
         let cvars: Vec<(String, String, Vec<(String, Type)>)> = variants
             .iter()
             .map(|(vn, ts)| {
@@ -912,12 +975,16 @@ impl<'a> Gen<'a> {
                 (vn.clone(), format!("v_{}", mangle_ident(vn)), fields)
             })
             .collect();
-        let mut d = format!("struct {} {{\n    int32_t tag;\n    union {{\n", sn);
+        let mut d = format!("struct {} {{\n", sn);
+        if boxed {
+            d.push_str("    int64_t rc;\n");
+        }
+        d.push_str("    int32_t tag;\n    union {\n");
         for (_, mem, fs) in &cvars {
             if !fs.is_empty() {
                 d.push_str("        struct { ");
-                for (k, (ct, _)) in fs.iter().enumerate() {
-                    write!(d, "{} _{}; ", ct, k).unwrap();
+                for (k, (fct, _)) in fs.iter().enumerate() {
+                    write!(d, "{} _{}; ", fct, k).unwrap();
                 }
                 writeln!(d, "}} {};", mem).unwrap();
             }
@@ -926,14 +993,38 @@ impl<'a> Gen<'a> {
         let deps = cvars
             .iter()
             .flat_map(|(_, _, fs)| fs.iter())
-            .filter(|(_, ft)| matches!(ft, Type::Named(..) | Type::Fn(..)))
+            .filter(|(_, ft)| matches!(ft, Type::Named(..) | Type::Fn(..)) && !self.is_boxed(ft))
             .map(|(_, ft)| sname(ft))
             .collect();
         self.defs.push((sn.clone(), d, deps));
 
         let nd = self.needs_drop(t);
         let mut body = String::new();
-        if nd {
+        if boxed {
+            writeln!(
+                self.protos,
+                "static {ct} al_copy_{mm}({ct} v);\nstatic void al_drop_{mm}({ct} v);\nstatic {ct} al_box_{mm}(struct {sn} v);"
+            )
+            .unwrap();
+            writeln!(body, "static {ct} al_box_{mm}(struct {sn} v) {{ {ct} p = malloc(sizeof *p); if (!p) al_oom(); *p = v; return p; }}").unwrap();
+            writeln!(body, "static {ct} al_copy_{mm}({ct} v) {{ v->rc++; return v; }}").unwrap();
+            writeln!(body, "static void al_free_{mm}(void *p);").unwrap();
+            writeln!(body, "static void al_drop_{mm}({ct} v) {{ if (--v->rc == 0) al_defer_free(v, al_free_{mm}); }}").unwrap();
+            let mut dr = format!("static void al_free_{mm}(void *p) {{\n    {ct} v = p;\n    switch (v->tag) {{\n");
+            for (i, (_, mem, fs)) in cvars.iter().enumerate() {
+                let mut dl = String::new();
+                for (k, (_, ft)) in fs.iter().enumerate() {
+                    if let Some(ds) = self.drop_stmt(ft, &format!("v->u.{}._{}", mem, k)) {
+                        write!(dl, " {}", ds).unwrap();
+                    }
+                }
+                if !dl.is_empty() {
+                    writeln!(dr, "    case {}:{} break;", i, dl).unwrap();
+                }
+            }
+            dr.push_str("    default: break;\n    }\n    free(v);\n}\n");
+            body.push_str(&dr);
+        } else if nd {
             writeln!(self.protos, "static {sn} al_copy_{mm}({sn} v);\nstatic void al_drop_{mm}({sn} v);").unwrap();
             let mut c = format!("static {sn} al_copy_{mm}({sn} v) {{\n    {sn} r = v;\n    switch (v.tag) {{\n");
             let mut dr = format!("static void al_drop_{mm}({sn} v) {{\n    switch (v.tag) {{\n");
@@ -961,25 +1052,26 @@ impl<'a> Gen<'a> {
         }
         writeln!(
             self.protos,
-            "static bool al_eq_{mm}({sn} a, {sn} b);\nstatic AlStr *al_str_{mm}({sn} v);\nstatic uint64_t al_hash_{mm}({sn} v);"
+            "static bool al_eq_{mm}({ct} a, {ct} b);\nstatic AlStr *al_str_{mm}({ct} v);\nstatic uint64_t al_hash_{mm}({ct} v);"
         )
         .unwrap();
-        let mut hs = format!("static uint64_t al_hash_{mm}({sn} v) {{\n    uint64_t h = al_hash_i(v.tag);\n    switch (v.tag) {{\n");
+        let mut hs = format!("static uint64_t al_hash_{mm}({ct} v) {{\n    uint64_t h = al_hash_i(v{a}tag);\n    switch (v{a}tag) {{\n");
         for (i, (_, mem, fs)) in cvars.iter().enumerate() {
             if fs.is_empty() {
                 continue;
             }
             write!(hs, "    case {}:", i).unwrap();
             for (k, (_, ft)) in fs.iter().enumerate() {
-                let he = self.hash_expr(ft, &format!("v.u.{}._{}", mem, k));
+                let he = self.hash_expr(ft, &format!("v{a}u.{}._{}", mem, k));
                 write!(hs, " h = al_hash_comb(h, {});", he).unwrap();
             }
             hs.push_str(" break;\n");
         }
         hs.push_str("    default: break;\n    }\n    return h;\n}\n");
         body.push_str(&hs);
-        let mut e = format!("static bool al_eq_{mm}({sn} a, {sn} b) {{\n    if (a.tag != b.tag) return false;\n    switch (a.tag) {{\n");
-        let mut s = format!("static AlStr *al_str_{mm}({sn} v) {{\n    AlBuf b = {{0}};\n    switch (v.tag) {{\n");
+        let same = if boxed { "    if (a == b) return true;\n" } else { "" };
+        let mut e = format!("static bool al_eq_{mm}({ct} a, {ct} b) {{\n{same}    if (a{a}tag != b{a}tag) return false;\n    switch (a{a}tag) {{\n");
+        let mut s = format!("static AlStr *al_str_{mm}({ct} v) {{\n    AlBuf b = {{0}};\n    switch (v{a}tag) {{\n");
         for (i, (vn, mem, fs)) in cvars.iter().enumerate() {
             if fs.is_empty() {
                 writeln!(s, "    case {}: return al_str_c({});", i, c_string(print_name(vn))).unwrap();
@@ -987,7 +1079,7 @@ impl<'a> Gen<'a> {
             }
             let mut conj = vec![];
             for (k, (_, ft)) in fs.iter().enumerate() {
-                conj.push(self.eq_expr(ft, &format!("a.u.{}._{}", mem, k), &format!("b.u.{}._{}", mem, k)));
+                conj.push(self.eq_expr(ft, &format!("a{a}u.{}._{}", mem, k), &format!("b{a}u.{}._{}", mem, k)));
             }
             writeln!(e, "    case {}: return {};", i, conj.join(" && ")).unwrap();
             writeln!(s, "    case {}:\n        al_buf_cstr(&b, {});", i, c_string(&format!("{}(", print_name(vn)))).unwrap();
@@ -996,7 +1088,7 @@ impl<'a> Gen<'a> {
                     s.push_str("        al_buf_cstr(&b, \", \");\n");
                 }
                 let r = self.repr_fn(ft);
-                writeln!(s, "        al_buf_own(&b, {}(v.u.{}._{}));", r, mem, k).unwrap();
+                writeln!(s, "        al_buf_own(&b, {}(v{a}u.{}._{}));", r, mem, k).unwrap();
             }
             s.push_str("        al_buf_cstr(&b, \")\");\n        return al_buf_finish(&b);\n");
         }
@@ -1042,6 +1134,16 @@ impl<'a> Gen<'a> {
         let Type::Named(en, _) = ty else { unreachable!() };
         let idx = self.env.variant_index(en, vname);
         let ct = self.ctype(ty);
+        if self.is_boxed(ty) {
+            let mm = m(ty);
+            let sn = sname(ty);
+            return if payload.is_empty() {
+                format!("al_box_{}((struct {}){{ .rc = 1, .tag = {} }})", mm, sn, idx)
+            } else {
+                let inits: Vec<String> = payload.iter().enumerate().map(|(k, p)| format!("._{} = {}", k, p)).collect();
+                format!("al_box_{}((struct {}){{ .rc = 1, .tag = {}, .u.v_{} = {{ {} }} }})", mm, sn, idx, mangle_ident(vname), inits.join(", "))
+            };
+        }
         if payload.is_empty() {
             format!("(({}){{ .tag = {} }})", ct, idx)
         } else {
@@ -1669,9 +1771,10 @@ impl<'a> Gen<'a> {
             }
             PatKind::Variant { name, subs, idx, .. } => {
                 let payload = self.env.enum_variants(ty).unwrap()[*idx].1.clone();
-                let mut cs = vec![format!("({}.tag == {})", x, idx)];
+                let a = self.acc(ty);
+                let mut cs = vec![format!("({}{a}tag == {})", x, idx)];
                 for (k, (sp, t)) in subs.iter().zip(&payload).enumerate() {
-                    let c = self.pat_cond(sp, &format!("{}.u.v_{}._{}", x, mangle_ident(name), k), t);
+                    let c = self.pat_cond(sp, &format!("{}{a}u.v_{}._{}", x, mangle_ident(name), k), t);
                     if c != "1" {
                         cs.push(c);
                     }
@@ -1711,8 +1814,9 @@ impl<'a> Gen<'a> {
             }
             PatKind::Variant { name, subs, idx, .. } => {
                 let payload = self.env.enum_variants(ty).unwrap()[*idx].1.clone();
+                let a = self.acc(ty);
                 for (k, (sp, t)) in subs.iter().zip(&payload).enumerate() {
-                    self.pat_bind(sp, &format!("{}.u.v_{}._{}", x, mangle_ident(name), k), t);
+                    self.pat_bind(sp, &format!("{}{a}u.v_{}._{}", x, mangle_ident(name), k), t);
                 }
             }
             PatKind::Tuple(subs) => {
@@ -2022,6 +2126,32 @@ impl<'a> Gen<'a> {
         };
         let ret_ty = self.current_ret();
         let rct = self.ctype(&ret_ty);
+        if self.is_boxed(&it) {
+            // kutulu Option/Result: yükü kopyala, düğümü bırak
+            let (bad, good) = if fam == "Option" { ("None", "Some") } else { ("Err", "Ok") };
+            let bad_i = self.env.variant_index(fam, bad);
+            self.line(&format!("if ({}->tag == {}) {{", tn, bad_i));
+            self.indent += 1;
+            let r = self.new_tmp();
+            let lit = if fam == "Option" {
+                self.variant_lit(&ret_ty, "None", &[])
+            } else {
+                let c = self.copy_expr(&args[1], &format!("{}->u.v_Err._0", tn));
+                self.variant_lit(&ret_ty, "Err", &[c])
+            };
+            self.line(&format!("{} {} = {};", rct, r, lit));
+            let d = self.drop_stmt(&it, &tn).unwrap();
+            self.line(&d);
+            self.emit_exit_drops(false);
+            self.line(&format!("return {};", r));
+            self.indent -= 1;
+            self.line("}");
+            let c = self.copy_expr(&args[0], &format!("{}->u.v_{}._0", tn, good));
+            let pv = self.temp_nodrop(&args[0], &c);
+            let d = self.drop_stmt(&it, &tn).unwrap();
+            self.line(&d);
+            return Val::Own(pv);
+        }
         if fam == "Option" {
             let none = self.env.variant_index("Option", "None");
             self.line(&format!("if ({}.tag == {}) {{", tn, none));
@@ -2201,6 +2331,25 @@ impl<'a> Gen<'a> {
     return v;
 "),
             Type::Dyn(_) => b.push_str("    v.b = v.b->clone(v.b);\n    return v;\n"),
+            _ if self.is_boxed(t) => {
+                // kutulu enum: yeni düğüm, yük derin kopyalanır
+                write!(b, "    {ct} r = al_box_{mm}(*v);\n    r->rc = 1;\n    switch (v->tag) {{\n").unwrap();
+                let vs = self.env.enum_variants(t).unwrap();
+                for (i, (vn, ts)) in vs.iter().enumerate() {
+                    let mem = format!("v_{}", mangle_ident(vn));
+                    let mut body = String::new();
+                    for (k, ft) in ts.iter().enumerate() {
+                        if self.needs_drop(ft) {
+                            let d = self.deep_expr(ft, &format!("v->u.{}._{}", mem, k));
+                            write!(body, " r->u.{}._{} = {};", mem, k, d).unwrap();
+                        }
+                    }
+                    if !body.is_empty() {
+                        writeln!(b, "    case {}:{} break;", i, body).unwrap();
+                    }
+                }
+                b.push_str("    default: break;\n    }\n    return r;\n");
+            }
             _ => {
                 b.push_str(&format!("    {ct} r = v;
 "));

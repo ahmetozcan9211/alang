@@ -39,6 +39,28 @@ static _Noreturn void al_panic_s(AlStr *s) {
     exit(101);
 }
 static _Noreturn void al_oom(void) { al_panic("bellek yetersiz"); }
+
+/* Kutulu (özyinelemeli) enum düğümlerinin bırakılması: uzun zincirlerde C yığını taşmasın diye
+   iç içe bırakmalar özyineleme yerine bir iş yığınıyla yapılır. */
+typedef struct { void *p; void (*f)(void *); } AlPend;
+static _Thread_local AlPend *al_pend;
+static _Thread_local int64_t al_pend_n, al_pend_cap;
+static _Thread_local bool al_pend_on;
+static void al_defer_free(void *p, void (*f)(void *)) {
+    if (al_pend_on) {
+        if (al_pend_n == al_pend_cap) {
+            al_pend_cap = al_pend_cap ? al_pend_cap * 2 : 64;
+            al_pend = realloc(al_pend, sizeof(AlPend) * (size_t)al_pend_cap);
+            if (!al_pend) al_oom();
+        }
+        al_pend[al_pend_n++] = (AlPend){ p, f };
+        return;
+    }
+    al_pend_on = true;
+    f(p);
+    while (al_pend_n) { AlPend x = al_pend[--al_pend_n]; x.f(x.p); }
+    al_pend_on = false;
+}
 static _Noreturn void al_index_panic(int64_t i, int64_t n) {
     char m[160];
     snprintf(m, sizeof m, "indeks sınır dışı: indeks %lld, uzunluk %lld", (long long)i, (long long)n);

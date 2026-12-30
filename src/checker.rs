@@ -1296,7 +1296,7 @@ impl Checker {
         } else {
             err(
                 format!(
-                    "'{}' tipi kendini (doğrudan ya da dolaylı) değer olarak içeriyor; boyutu sonsuz olurdu. Dizi ([T]) kullanarak dolaylı hale getirin",
+                    "'{}' tipi kendini (doğrudan ya da dolaylı) değer olarak içeriyor; boyutu sonsuz olurdu. Döngü bir enum'dan geçmeli (örn. 'next: Option<Dugum>') ya da dizi ([T]) kullanılmalı",
                     t
                 ),
                 span,
@@ -1308,7 +1308,11 @@ impl Checker {
         if !matches!(t, Type::Named(..)) {
             return true;
         }
-        if stack.contains(t) || stack.len() > 64 {
+        if let Some(pos) = stack.iter().position(|s| s == t) {
+            // döngü bir enum'dan geçiyorsa o enum yığında tutulur (sonlu); yalnızca struct'lardan oluşan döngü sonsuzdur
+            return stack[pos..].iter().any(|s| self.env.enum_variants(s).is_some());
+        }
+        if stack.len() > 64 {
             return false;
         }
         stack.push(t.clone());

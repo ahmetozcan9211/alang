@@ -44,6 +44,9 @@ static void *al_task_main(void *p) {
         t->state = AL_T_DONE;
         al_spin_unlock(&al_tlock);
     }
+    free(al_pend); /* bu thread'in bırakma iş yığını */
+    al_pend = NULL;
+    al_pend_cap = 0;
     return 0;
 }
 

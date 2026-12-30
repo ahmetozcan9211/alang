@@ -1,0 +1,18 @@
+(2 + 3 * -4)
+-10
+Topla(Sayi(2), Carp(Sayi(3), Eksi(Sayi(4))))
+true
+false
+true
+Some("ilk")
+Dugum(1, Dugum(2, Dugum(3, Bos)))
+3
+1
+10
+Some(2)
+None
+None
+50005000
+-7
+4
+3

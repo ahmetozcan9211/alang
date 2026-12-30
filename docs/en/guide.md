@@ -939,6 +939,40 @@ fn main() {
 
 Guarded arms don't count towards exhaustiveness: the compiler can't know when the condition holds, so an unguarded arm (or `_`) is still required.
 
+### Recursive enums
+
+An enum can contain itself, so trees, lists and expression trees are written directly:
+
+```alang
+enum Expr {
+    Num(int),
+    Add(Expr, Expr),
+    Mul(Expr, Expr),
+}
+
+fn eval(e: Expr) -> int {
+    return match e {
+        Num(n) => n,
+        Add(a, b) => eval(a) + eval(b),
+        Mul(a, b) => eval(a) * eval(b),
+    };
+}
+
+struct Cell {
+    value: int,
+    next: Option<Cell>,         // linked list: the cycle goes through Option
+}
+
+fn main() {
+    let e = Add(Num(2), Mul(Num(3), Num(4)));
+    print(eval(e));             // 14
+    let l = Cell { value: 1, next: Some(Cell { value: 2, next: None }) };
+    print(l.next);              // Some(Cell { value: 2, next: None })
+}
+```
+
+The compiler stores such enums on the heap as reference-counted nodes, so copying them is cheap. A type that contains itself only through structs (`struct A { b: B }`, `struct B { a: A }`) would have infinite size and is an error.
+
 ---
 
 ## 10. Error handling: Option, Result and ?

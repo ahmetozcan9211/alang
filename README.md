@@ -91,7 +91,7 @@ cargo test                      # tüm testler / all tests
 
 ## Özellikler / Features
 
-- **Tipler / Types:** `int`, `float`, `bool`, `str`, dinamik diziler `[T]` / growable arrays, `struct`, `enum` (veri taşıyan varyantlarla / with data-carrying variants)
+- **Tipler / Types:** `int`, `float`, `bool`, `str`, dinamik diziler `[T]` / growable arrays, `struct`, `enum` (veri taşıyan varyantlarla, özyinelemeli olabilir / with data-carrying variants, may be recursive), tuple'lar / tuples, sabit genişlikli tamsayılar / fixed-width integers (`i8`…`u64`)
 - **Generic'ler / Generics:** generic fonksiyonlar, struct'lar, enum'lar ve metotlar; tip çıkarımı ve trait sınırlarıyla / generic functions, structs, enums and methods, with type inference and trait bounds
 - **Trait'ler / Traits:** generic trait'ler, varsayılan metotlar, üst trait'ler, `dyn Trait` ile dinamik dağıtım, `Self`, statik metotlar, yerleşik tipler için impl, koşullu impl'ler, `Iterator<T>` ile `for` döngüsünde gezilebilen tipler; `Ord` ve `Show` ile özel sıralama ve gösterim, `Add`/`Sub`/`Mul`/`Div`/`Rem`/`Neg` ile işleç aşırı yükleme / generic traits, default methods, supertraits, dynamic dispatch with `dyn Trait`, `Self`, static methods, impls for built-in types, conditional impls, user iterators for `for` loops via `Iterator<T>`; custom ordering and printing via `Ord` and `Show`, operator overloading via `Add`/`Sub`/`Mul`/`Div`/`Rem`/`Neg`
 - **Kapanışlar / Closures:** `fn(x) => x * 2`, fonksiyon tipleri / function types `fn(int) -> int`, kopyalayarak yakalama / capture by copy; `map`, `filter`, `fold`, `sort_by`...

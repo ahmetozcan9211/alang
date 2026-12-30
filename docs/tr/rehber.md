@@ -936,6 +936,40 @@ fn main() {
 
 Koşullu kollar kapsayıcılık hesabına katılmaz: derleyici koşulun ne zaman doğru olacağını bilemez, bu yüzden koşulsuz bir kol (ya da `_`) yine gerekir.
 
+### Özyinelemeli enum'lar
+
+Bir enum kendini içerebilir; ağaçlar, listeler ve ifade ağaçları doğrudan yazılır:
+
+```alang
+enum Ifade {
+    Sayi(int),
+    Topla(Ifade, Ifade),
+    Carp(Ifade, Ifade),
+}
+
+fn hesapla(e: Ifade) -> int {
+    return match e {
+        Sayi(n) => n,
+        Topla(a, b) => hesapla(a) + hesapla(b),
+        Carp(a, b) => hesapla(a) * hesapla(b),
+    };
+}
+
+struct Hucre {
+    deger: int,
+    sonraki: Option<Hucre>,     // bağlı liste: döngü Option'dan geçer
+}
+
+fn main() {
+    let e = Topla(Sayi(2), Carp(Sayi(3), Sayi(4)));
+    print(hesapla(e));          // 14
+    let l = Hucre { deger: 1, sonraki: Some(Hucre { deger: 2, sonraki: None }) };
+    print(l.sonraki);           // Some(Hucre { deger: 2, sonraki: None })
+}
+```
+
+Derleyici böyle enum'ları yığında, referans sayılan düğümler olarak saklar; kopyalamak ucuzdur. Kendini yalnızca struct'lar üzerinden içeren bir tip (`struct A { b: B }`, `struct B { a: A }`) ise sonsuz boyutlu olacağından hatadır.
+
 ---
 
 ## 10. Hata yönetimi: Option, Result ve ?
