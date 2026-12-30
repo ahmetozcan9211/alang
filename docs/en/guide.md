@@ -1418,7 +1418,35 @@ fn main() {
 }
 ```
 
-- In bounds and in `dyn`, trait arguments must still be concrete types: `fn f<U, T: Convert<U>>` can't be written yet.
+- In bounds, trait arguments may contain the function's type parameters. `T` is then inferred from the trait the given type implements:
+
+```alang
+trait Source<T> {
+    fn get(self) -> T;
+}
+
+struct Holder<T> {
+    v: T,
+}
+
+impl<T> Source<T> for Holder<T> {
+    fn get(self) -> T {
+        return self.v;
+    }
+}
+
+fn pull<T, S: Source<T>>(s: S) -> [T] {
+    return [s.get(), s.get()];
+}
+
+fn main() {
+    print(pull(Holder { v: 5 }));      // [5, 5]: S = Holder<int>, so T = int
+    print(pull(Holder { v: "a" }));    // ["a", "a"]
+}
+```
+
+- If the type implements the same trait with several arguments, `T` is taken from the result's type annotation (`let x: int = pull(s);`); without one, the compiler asks for it.
+- In `dyn` types, trait arguments must be concrete: write `dyn Source<int>`, not `dyn Source<T>`.
 
 **Exercise 12.1:** Define an `Animal` trait with methods `sound(self) -> str` and `name(self) -> str`. Implement it for `Cat` and `Dog`. Write a generic `choir` function that prints `"<name> says <sound>"` for each animal in an array.
 

@@ -1413,7 +1413,35 @@ fn main() {
 }
 ```
 
-- Sınırlarda ve `dyn`'da trait argümanları hâlâ somut tipler olmalıdır: `fn f<U, T: Donustur<U>>` henüz yazılamaz.
+- Sınırlarda trait argümanı, fonksiyonun tip parametrelerini içerebilir. `T` o zaman, verilen tipin uyguladığı trait'ten çıkarılır:
+
+```alang
+trait Kaynak<T> {
+    fn al(self) -> T;
+}
+
+struct Kutu<T> {
+    v: T,
+}
+
+impl<T> Kaynak<T> for Kutu<T> {
+    fn al(self) -> T {
+        return self.v;
+    }
+}
+
+fn cek<T, K: Kaynak<T>>(k: K) -> [T] {
+    return [k.al(), k.al()];
+}
+
+fn main() {
+    print(cek(Kutu { v: 5 }));       // [5, 5]: K = Kutu<int>, dolayısıyla T = int
+    print(cek(Kutu { v: "a" }));     // ["a", "a"]
+}
+```
+
+- Tip aynı trait'i birden fazla argümanla uyguluyorsa `T` sonucun tip notundan çıkarılır (`let x: int = cek(s);`); not yoksa derleyici sorar.
+- `dyn` tiplerinde trait argümanları somut olmalıdır: `dyn Kaynak<int>` yazılır, `dyn Kaynak<T>` yazılamaz.
 
 **Alıştırma 12.1:** `ses(self) -> str` ve `ad(self) -> str` metotları olan bir `Hayvan` trait'i tanımlayın. `Kedi` ve `Kopek` için uygulayın. Bir dizideki her hayvan için `"<ad> der ki <ses>"` yazdıran generic bir `koro` fonksiyonu yazın.
 

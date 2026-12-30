@@ -175,6 +175,10 @@ pub struct Program {
     pub trait_templates: Vec<String>,
     /// trait'in varsayılan gövdesinden kopyalanan metotlar (görünürlük denetlenmez)
     pub default_copies: Vec<String>,
+    /// generic trait örnekleri: (örnek adı, trait, argümanlar); açık örneklerde argümanlar `T'` içerir
+    pub trait_insts: Vec<(String, String, Vec<Type>)>,
+    /// şablon impl'ler: (trait, argümanlar, impl'in tip parametreleri, tip)
+    pub trait_tmpl: Vec<(String, Vec<Type>, Vec<String>, Type)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

@@ -36,6 +36,16 @@ fn key(t: &Type) -> String {
     }
 }
 
+/// Açık örnek argümanı mı (`T'` içeriyor)?
+fn is_open(t: &Type) -> bool {
+    match t {
+        Type::Named(n, a) => n.ends_with('\'') || a.iter().any(is_open),
+        Type::Array(e) => is_open(e),
+        Type::Fn(ps, r) => ps.iter().any(is_open) || is_open(r),
+        _ => false,
+    }
+}
+
 fn mentions(t: &Type, tps: &[String]) -> Option<String> {
     match t {
         Type::Named(n, a) => {
@@ -82,6 +92,8 @@ struct Expander {
     insts: Vec<(String, Vec<Type>, String)>,
     /// trait'in varsayılan gövdesinden kopyalanan şablon metotları
     defaults: Vec<String>,
+    /// sınırlarda tip parametresine bağlı argümanlara izin var mı (`K: Kaynak<T>`)
+    open_ok: bool,
     generic: HashMap<String, TraitDef>,
     made: HashSet<String>,
     out: Vec<TraitDef>,
@@ -111,10 +123,17 @@ impl Expander {
         for t in &mut a {
             self.ty(t, ctx, subst, sp);
         }
+        if self.open_ok && a.iter().any(|t| mentions(t, ctx).is_some()) {
+            // açık örnek: `T` yerine soyut denetimdeki adı `T'` konur (denetleyici bunu tip parametresi sayar)
+            let open: HashMap<String, Type> = ctx.iter().map(|p| (p.clone(), Type::Named(format!("{p}'"), vec![]))).collect();
+            for t in &mut a {
+                self.ty(t, &[], Some(&open), sp);
+            }
+        }
         if let Some(p) = a.iter().find_map(|t| mentions(t, ctx)) {
             self.errors.push(Error::new(
                 format!(
-                    "generic trait argümanı olarak tip parametresi ('{}') kullanılamaz; somut bir tip yazın (örn. {}<int>)",
+                    "'dyn' tipinde trait argümanı tip parametresi ('{}') olamaz; somut bir tip yazın (örn. dyn {}<int>) ya da bir trait sınırı kullanın",
                     p,
                     user_name(&base)
                 ),
@@ -251,7 +270,9 @@ impl Expander {
     fn bounds(&mut self, b: &mut [(String, Vec<String>)], ctx: &[String], span: Span) {
         for (_, trs) in b.iter_mut() {
             for t in trs.iter_mut() {
+                self.open_ok = true;
                 *t = self.resolve(t, ctx, None, span);
+                self.open_ok = false;
             }
         }
     }
@@ -416,7 +437,7 @@ pub fn expand(p: &mut Program) -> Vec<Error> {
             generic.insert(t.name.clone(), t);
         }
     }
-    let mut ex = Expander { args, insts: vec![], defaults: vec![], generic, made: HashSet::new(), out: vec![], errors: vec![], depth: 0 };
+    let mut ex = Expander { args, insts: vec![], defaults: vec![], open_ok: false, generic, made: HashSet::new(), out: vec![], errors: vec![], depth: 0 };
     for t in &mut plain {
         let span = t.span;
         for s in &mut t.supers {
@@ -473,6 +494,9 @@ pub fn expand(p: &mut Program) -> Vec<Error> {
     while done < ex.insts.len() {
         let (base, args, name) = ex.insts[done].clone();
         done += 1;
+        if args.iter().any(is_open) {
+            continue;
+        }
         for t in templates.iter().filter(|t| t.base == base) {
             if let Some(imp) = ex.apply(t, &args, &name) {
                 p.impls.push(imp);
@@ -480,6 +504,8 @@ pub fn expand(p: &mut Program) -> Vec<Error> {
         }
     }
     p.default_copies = std::mem::take(&mut ex.defaults);
+    p.trait_insts = ex.insts.iter().map(|(b, a, n)| (n.clone(), b.clone(), a.clone())).collect();
+    p.trait_tmpl = templates.iter().map(|t| (t.base.clone(), t.args.clone(), t.imp.tparams.clone(), t.imp.self_ty.clone())).collect();
     plain.extend(ex.out);
     p.traits = plain;
     ex.errors

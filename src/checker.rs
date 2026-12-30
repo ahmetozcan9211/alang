@@ -260,6 +260,10 @@ struct Checker {
     /// şablondan üretilmiş impl'lerin metotları (doğrudan çağrılarda şablonun kendi metodu kullanılır)
     derived: HashSet<String>,
     trait_templates: Vec<String>,
+    /// generic trait örneği → (trait, argümanlar); açık örneklerin argümanlarında `T'` tip parametreleri vardır
+    inst_info: HashMap<String, (String, Vec<Type>)>,
+    /// şablon impl'ler: (trait, argümanlar, tip)
+    tmpl_info: Vec<(String, Vec<Type>, Type)>,
     vtables: Vec<VTable>,
     vt_index: HashMap<(String, Type), usize>,
     /// `pub` olmayan tanımlar → tanımlandıkları dosya
@@ -340,6 +344,8 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
         trait_names: HashSet::new(),
         derived: HashSet::new(),
         trait_templates: vec![],
+        inst_info: HashMap::new(),
+        tmpl_info: vec![],
         vtables: vec![],
         vt_index: HashMap::new(),
         private: HashMap::new(),
@@ -349,7 +355,7 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
     };
     let mut prog = prog;
     c.errors.extend(crate::traitgen::expand(&mut prog));
-    let Program { structs, enums, mut fns, consts, traits, impls, externs, natives, modules: _, trait_args: _, trait_templates, default_copies } = prog;
+    let Program { structs, enums, mut fns, consts, traits, impls, externs, natives, modules: _, trait_args: _, trait_templates, default_copies, trait_insts, trait_tmpl } = prog;
     c.trait_templates = trait_templates;
     c.defaults.extend(default_copies);
     {
@@ -384,6 +390,16 @@ pub fn analyze(prog: Program, index: bool) -> (Result<Checked, Vec<Error>>, Vec<
     }
 
     c.trait_names = traits.iter().map(|t| t.name.clone()).collect();
+    for (name, base, mut args) in trait_insts {
+        if args.iter_mut().all(|t| c.resolve_type(t, &[], Span::default()).is_ok()) {
+            c.inst_info.insert(name, (base, args));
+        }
+    }
+    for (base, mut args, tps, mut st) in trait_tmpl {
+        if args.iter_mut().all(|t| c.resolve_type(t, &tps, Span::default()).is_ok()) && c.resolve_type(&mut st, &tps, Span::default()).is_ok() {
+            c.tmpl_info.push((base, args, st));
+        }
+    }
 
     // 2. struct ve enum gövdeleri
     for mut s in structs {
@@ -1140,7 +1156,8 @@ impl Checker {
                 self.resolve_type(r, tps, span)
             }
             Type::Named(n, args) => {
-                if args.is_empty() && tps.contains(n) {
+                // açık trait örneklerinde soyut tip parametresi (`T'`)
+                if args.is_empty() && (tps.contains(n) || n.ends_with('\'')) {
                     let p = n.clone();
                     *ty = Type::Param(p);
                     return Ok(());
@@ -1399,10 +1416,99 @@ impl Checker {
         out
     }
 
+    /// `ty` tipinin uyguladığı `base` generic trait'inin argüman listeleri (somut örnekler, şablonlar,
+    /// soyut gövdede sınırlar, `dyn`).
+    fn bound_cands(&self, ty: &Type, base: &str) -> Vec<Vec<Type>> {
+        let mut out: Vec<Vec<Type>> = vec![];
+        let mut names: Vec<String> = match ty {
+            Type::Param(p) => self.cur_bounds.get(p).cloned().unwrap_or_default(),
+            Type::Dyn(d) => std::iter::once(d.clone()).chain(self.super_closure(d)).collect(),
+            _ => self.inst_info.keys().filter(|n| self.implements(ty, n, 0)).cloned().collect(),
+        };
+        names.sort();
+        for n in names {
+            if let Some((b, a)) = self.inst_info.get(&n) {
+                if b == base && !out.contains(a) {
+                    out.push(a.clone());
+                }
+            }
+        }
+        if !matches!(ty, Type::Param(_) | Type::Dyn(_)) {
+            for (b, a, st) in &self.tmpl_info {
+                let mut map = HashMap::new();
+                if b == base && unify(st, ty, &mut map) {
+                    let a: Vec<Type> = a.iter().map(|x| subst(x, &map)).collect();
+                    if a.iter().all(is_concrete) && !out.contains(&a) {
+                        out.push(a);
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Açık bir sınırın (`K: Kaynak<T>`) argümanlarından çağrının tip parametrelerini çıkarır.
+    fn infer_from_bounds(&self, bounds: &[(String, Vec<String>)], map: &mut HashMap<String, Type>, span: Span) -> R<()> {
+        for (tp, bs) in bounds {
+            for b in bs {
+                let Some(t) = map.get(tp).cloned() else { continue };
+                let Some((base, oargs)) = self.inst_info.get(b) else { continue };
+                let pat: Vec<Type> = oargs.iter().map(unprime).collect();
+                let mut vars = vec![];
+                for p in &pat {
+                    params_in(p, &mut vars);
+                }
+                if vars.iter().all(|v| map.contains_key(v)) {
+                    continue;
+                }
+                let mut sols: Vec<HashMap<String, Type>> = vec![];
+                for c in self.bound_cands(&t, base) {
+                    let mut m2 = map.clone();
+                    if pat.iter().zip(&c).all(|(p, a)| unify(p, a, &mut m2)) && !sols.contains(&m2) {
+                        sols.push(m2);
+                    }
+                }
+                match sols.len() {
+                    0 => {
+                        let shown = format!("{}<{}>", user_name(base), pat.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(", "));
+                        return err(format!("'{}' tipi '{}' trait'ini uygulamıyor ({}: {} gerekli)", t, user_name(base), tp, shown), span);
+                    }
+                    1 => *map = sols.pop().unwrap(),
+                    _ => {
+                        let shown: Vec<String> = vars.iter().filter(|v| !map.contains_key(*v)).cloned().collect();
+                        return err(
+                            format!(
+                                "'{}' tipi '{}' trait'ini birden fazla argümanla uyguluyor; '{}' çıkarılamıyor, tip notuyla belirtin",
+                                t,
+                                user_name(base),
+                                shown.join(", ")
+                            ),
+                            span,
+                        );
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn check_bounds(&self, name: &str, bounds: &[(String, Vec<String>)], map: &HashMap<String, Type>, span: Span) -> R<()> {
         for (tp, bs) in bounds {
             let Some(t) = map.get(tp) else { continue };
             for b in bs {
+                if let Some((base, oargs)) = self.inst_info.get(b).filter(|(_, a)| a.iter().any(has_rigid)) {
+                    // açık sınır: argümanlar çağrının tip argümanlarıyla somutlaşır
+                    let want: Vec<Type> = oargs.iter().map(|x| subst(&unprime(x), map)).collect();
+                    if !self.bound_cands(t, base).contains(&want) {
+                        let n = name.split('<').next().unwrap_or(name);
+                        let shown = format!("{}<{}>", user_name(base), want.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(", "));
+                        return err(
+                            format!("'{}' tipi '{}' trait'ini uygulamıyor ('{}' için {}: {} gerekli)", t, shown, n, tp, shown),
+                            span,
+                        );
+                    }
+                    continue;
+                }
                 if !self.implements(t, b, 0) {
                     let n = name.split('<').next().unwrap_or(name);
                     let hint = if b == "Show" && matches!(t, Type::Int | Type::Float | Type::Bool | Type::Str) {
@@ -2814,6 +2920,7 @@ impl Checker {
                 return Err(mismatch(exp, &fty, span));
             }
         }
+        self.infer_from_bounds(&bounds, &mut map, span)?;
         let targs = self.bind_all(&tparams, &map, name, span)?;
         self.check_bounds(name, &bounds, &map, span)?;
         let key = self.instantiate(name, targs, span)?;
@@ -2994,6 +3101,7 @@ impl Checker {
                 }
             }
         }
+        self.infer_from_bounds(&bounds, &mut map, span)?;
         let targs = self.bind_all(&tparams, &map, name, span)?;
         self.check_bounds(name, &bounds, &map, span)?;
         let key = self.instantiate(name, targs, span)?;
@@ -3248,5 +3356,43 @@ fn base_name(n: &str) -> String {
     match out.split_once('@') {
         Some((a, _)) => a.to_string(),
         None => out,
+    }
+}
+
+/// Açık örnek argümanındaki soyut tip parametrelerini (`T'`) çağrının tip değişkenlerine (`T`) çevirir.
+fn unprime(t: &Type) -> Type {
+    match t {
+        Type::Param(p) => Type::Param(p.trim_end_matches('\'').to_string()),
+        Type::Array(e) => Type::Array(Box::new(unprime(e))),
+        Type::Named(n, a) => Type::Named(n.clone(), a.iter().map(unprime).collect()),
+        Type::Fn(ps, r) => Type::Fn(ps.iter().map(unprime).collect(), Box::new(unprime(r))),
+        t => t.clone(),
+    }
+}
+
+fn has_rigid(t: &Type) -> bool {
+    match t {
+        Type::Param(p) => crate::types::is_rigid(p),
+        Type::Array(e) => has_rigid(e),
+        Type::Named(_, a) => a.iter().any(has_rigid),
+        Type::Fn(ps, r) => ps.iter().any(has_rigid) || has_rigid(r),
+        _ => false,
+    }
+}
+
+fn params_in(t: &Type, out: &mut Vec<String>) {
+    match t {
+        Type::Param(p) => {
+            if !out.contains(p) {
+                out.push(p.clone())
+            }
+        }
+        Type::Array(e) => params_in(e, out),
+        Type::Named(_, a) => a.iter().for_each(|x| params_in(x, out)),
+        Type::Fn(ps, r) => {
+            ps.iter().for_each(|x| params_in(x, out));
+            params_in(r, out)
+        }
+        _ => {}
     }
 }

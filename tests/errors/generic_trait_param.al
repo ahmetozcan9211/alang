@@ -1,4 +1,4 @@
-// beklenen: generic trait argümanı olarak tip parametresi ('U') kullanılamaz
+// beklenen: 'dyn' tipinde trait argümanı tip parametresi ('U') olamaz
 trait D<T> {
     fn d(self) -> T;
 }
@@ -19,7 +19,7 @@ impl D<int> for M {
     }
 }
 
-fn f<U, T: D<U>>(x: T) {
+fn f<U>(x: dyn D<U>) {
 }
 
 fn main() {
