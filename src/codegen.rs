@@ -165,6 +165,7 @@ struct Gen<'a> {
     lam_caps: Vec<(usize, Vec<(String, Type)>)>,
     deep_emitted: HashSet<Type>,
     task_emitted: HashSet<Type>,
+    slot_emitted: HashSet<Type>,
     vtables: &'a [crate::checker::VTable],
     dyn_slots: &'a HashMap<String, Vec<crate::checker::DynSlot>>,
     vt_emitted: HashSet<usize>,
@@ -218,6 +219,7 @@ pub fn generate_full(ch: &Checked) -> Output {
         lam_caps: vec![],
         deep_emitted: HashSet::new(),
         task_emitted: HashSet::new(),
+        slot_emitted: HashSet::new(),
         vtables: &ch.vtables,
         dyn_slots: &ch.dyn_slots,
         vt_emitted: HashSet::new(),
@@ -2137,6 +2139,17 @@ impl<'a> Gen<'a> {
         fm
     }
 
+    /// Kanal yuvası için bırakıcı: `al_slotfree_{m}(p)` yuvadaki değeri ve yuvayı bırakır.
+    fn ensure_slot_free(&mut self, t: &Type) -> String {
+        let tm = m(t);
+        if self.slot_emitted.insert(t.clone()) {
+            let tc = self.ctype(t);
+            let d = self.drop_stmt(t, &format!("*({} *)s", tc)).unwrap_or_default();
+            writeln!(self.helpers, "static void al_slotfree_{tm}(void *s) {{ {d} free(s); }}").unwrap();
+        }
+        tm
+    }
+
     fn current_ret(&self) -> Type {
         self.cur_ret.clone()
     }
@@ -2290,6 +2303,41 @@ impl<'a> Gen<'a> {
             CpuCount => {
                 self.threads = true;
                 Val::Bor(self.temp_nodrop(&Type::Int, "al_cpu_count()"))
+            }
+            ChanNew => {
+                self.threads = true;
+                Val::Bor(self.temp_nodrop(&Type::Int, "al_chan_new()"))
+            }
+            ChanSend => {
+                self.threads = true;
+                let Type::Named(_, ta) = &t0 else { unreachable!() };
+                let et = ta[0].clone();
+                let ec = self.ctype(&et);
+                let fm = self.ensure_slot_free(&et);
+                let d = self.deep_expr(&et, &a[1]);
+                let p = self.new_tmp();
+                self.line(&format!("{ec} *{p} = malloc(sizeof({ec})); if (!{p}) al_oom(); *{p} = {d};"));
+                self.line(&format!("al_chan_send(({}).f_id, {p}, al_slotfree_{fm});", a[0]));
+                Val::Bor(String::new())
+            }
+            ChanRecv | ChanTryRecv => {
+                self.threads = true;
+                let Type::Named(_, ta) = &t0 else { unreachable!() };
+                let et = ta[0].clone();
+                let ec = self.ctype(&et);
+                let sl = self.new_tmp();
+                let wait = if b == ChanRecv { "true" } else { "false" };
+                self.line(&format!("void *{sl} = al_chan_recv(({}).f_id, {wait});", a[0]));
+                let some = self.variant_lit(ty, "Some", &[format!("*({ec} *){sl}")]);
+                let none = self.variant_lit(ty, "None", &[]);
+                let v = self.call_result(ty, format!("{sl} ? {some} : {none}"));
+                self.line(&format!("free({sl});"));
+                v
+            }
+            ChanClose => {
+                self.threads = true;
+                self.line(&format!("al_chan_close(({}).f_id);", a[0]));
+                Val::Bor(String::new())
             }
             Extern(i) => {
                 let sig = &self.externs[i as usize];

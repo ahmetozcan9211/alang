@@ -8,7 +8,7 @@
 
 use crate::ast::*;
 use crate::checker::Checked;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 
 // ---------------------------------------------------------------- değerler
@@ -232,6 +232,13 @@ pub enum Outcome {
 
 type R<'a, T> = Result<T, Stop<'a>>;
 
+enum TaskSt<'a> {
+    Pending(V<'a>),
+    Running,
+    Done(V<'a>),
+    Gone,
+}
+
 fn panic<'a, T>(msg: impl Into<Vec<u8>>) -> R<'a, T> {
     Err(Stop::Panic(msg.into()))
 }
@@ -283,9 +290,12 @@ pub struct Interp<'a, H: Host> {
     fields: HashMap<&'a str, HashMap<&'a str, usize>>,
     consts: HashMap<&'a str, V<'a>>,
     rng: u64,
-    /// Görev sonuçları: yorumlayıcı görevleri spawn anında sırayla çalıştırır
-    /// (görevler değer paylaşmadığından sonuçlar aynıdır).
-    tasks: Vec<Option<V<'a>>>,
+    /// Görevler: yorumlayıcı görevleri tek thread'de, sonuçları gerektiğinde (join, detach
+    /// ya da boş bir kanaldan okuma) sırayla çalıştırır. Görevler değer paylaşmadığından
+    /// sonuçlar aynıdır; yalnızca çıktıların sırası farklı olabilir.
+    tasks: Vec<TaskSt<'a>>,
+    /// Kanallar: kuyruk ve kapalı bayrağı
+    chans: Vec<(VecDeque<V<'a>>, bool)>,
     steps: u64,
     max_steps: u64,
     depth: usize,
@@ -311,6 +321,7 @@ pub fn run<H: Host>(ch: &Checked, host: &mut H, max_steps: u64, max_depth: usize
         consts: HashMap::new(),
         rng: 0,
         tasks: vec![],
+        chans: vec![],
         steps: 0,
         max_steps,
         depth: 0,
@@ -392,6 +403,13 @@ impl<'a, H: Host> Interp<'a, H> {
     }
 
     #[inline(never)]
+    fn run_task(&mut self, i: usize) -> R<'a, ()> {
+        let TaskSt::Pending(f) = std::mem::replace(&mut self.tasks[i], TaskSt::Running) else { unreachable!() };
+        let r = self.call_value(&f, vec![])?;
+        self.tasks[i] = TaskSt::Done(r);
+        Ok(())
+    }
+
     fn call_value(&mut self, f: &V<'a>, args: Vec<V<'a>>) -> R<'a, V<'a>> {
         let V::Fn(fv) = f else { unreachable!("fonksiyon değeri bekleniyordu") };
         match &**fv {
@@ -1119,18 +1137,67 @@ impl<'a, H: Host> Interp<'a, H> {
         let t0 = args.first().map(|x| &x.expr.ty).unwrap_or(&Type::Void);
         Ok(match b {
             Spawn => {
-                let r = self.call_value(&a[0], vec![])?;
-                self.tasks.push(Some(r));
+                self.tasks.push(TaskSt::Pending(a[0].clone()));
                 V::Rec(Rc::new(vec![V::Int(self.tasks.len() as i64)]))
             }
             TaskJoin | TaskDetach => {
                 let V::Rec(f) = &a[0] else { unreachable!() };
                 let id = f[0].int();
-                let slot = if id >= 1 && id as usize <= self.tasks.len() { self.tasks[id as usize - 1].take() } else { return panic("geçersiz görev") };
-                match slot {
-                    None => return panic("görev zaten beklendi ya da bırakıldı (join/detach bir kez çağrılabilir)"),
-                    Some(v) if b == TaskJoin => v,
-                    Some(_) => V::Void,
+                if id < 1 || id as usize > self.tasks.len() {
+                    return panic("geçersiz görev");
+                }
+                let i = id as usize - 1;
+                if matches!(self.tasks[i], TaskSt::Pending(_)) {
+                    self.run_task(i)?;
+                }
+                match std::mem::replace(&mut self.tasks[i], TaskSt::Gone) {
+                    TaskSt::Done(v) => if b == TaskJoin { v } else { V::Void },
+                    TaskSt::Running => return panic("kilitlenme: görev kendi sonucunu bekliyor"),
+                    _ => return panic("görev zaten beklendi ya da bırakıldı (join/detach bir kez çağrılabilir)"),
+                }
+            }
+            ChanNew => {
+                self.chans.push((VecDeque::new(), false));
+                V::Int(self.chans.len() as i64)
+            }
+            ChanSend | ChanRecv | ChanTryRecv | ChanClose => {
+                let V::Rec(f) = &a[0] else { unreachable!() };
+                let id = f[0].int();
+                if id < 1 || id as usize > self.chans.len() {
+                    return panic("geçersiz kanal");
+                }
+                let c = id as usize - 1;
+                match b {
+                    ChanSend => {
+                        if self.chans[c].1 {
+                            return panic("kapalı bir kanala send() yapılamaz");
+                        }
+                        self.chans[c].0.push_back(a[1].clone());
+                        V::Void
+                    }
+                    ChanClose => {
+                        if self.chans[c].1 {
+                            return panic("kanal zaten kapalı (close() bir kez çağrılabilir)");
+                        }
+                        self.chans[c].1 = true;
+                        V::Void
+                    }
+                    _ => {
+                        // kuyruk boşsa, bekleyen görevleri ona yazana ya da kanal kapanana dek çalıştır
+                        while self.chans[c].0.is_empty() && !self.chans[c].1 {
+                            match self.tasks.iter().position(|t| matches!(t, TaskSt::Pending(_))) {
+                                Some(i) => self.run_task(i)?,
+                                None if b == ChanRecv => {
+                                    return panic("kilitlenme: boş kanaldan recv() bekleniyor ama ona yazabilecek çalışmamış görev yok")
+                                }
+                                None => break,
+                            }
+                        }
+                        match self.chans[c].0.pop_front() {
+                            Some(v) => V::Enum(self.some_tag, Rc::new(vec![v])),
+                            None => V::Enum(self.none_tag, Rc::new(vec![])),
+                        }
+                    }
                 }
             }
             CpuCount => V::Int(self.host.cpu_count()),

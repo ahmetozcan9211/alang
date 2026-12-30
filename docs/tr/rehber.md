@@ -1996,6 +1996,47 @@ fn main() {
 - Bir görevde panik olursa tüm program `panik: ...` mesajıyla sonlanır.
 - Aynı anda yazdıran görevlerin satırları birbirine karışmaz, ama hangi satırın önce geleceği belli değildir.
 
+### Kanallar
+
+Görevlerin çalışırken birbirine değer göndermesi için **kanal** kullanılır. `Chan<T>` sınırsız bir kuyruktur: `send` ile gönderilen değerler, gönderildikleri sırayla `recv` ile alınır. `recv`, bir değer gelene dek bekler; kanal `close` ile kapatılıp boşaldığında `None` döndürür:
+
+```alang
+fn main() {
+    let isler: Chan<int> = Chan::new();
+    let sonuclar: Chan<str> = Chan::new();
+    var iscler: [Task<void>] = [];
+    for w in 0..3 {
+        iscler.push(spawn(fn() {
+            while true {
+                let Some(n) = isler.recv() else { break };
+                sonuclar.send("{n} * {n} = {n * n}");
+            }
+        }));
+    }
+    for n in 1..6 {
+        isler.send(n);
+    }
+    isler.close();          // işçiler kuyruk boşalınca döngüden çıkar
+    for t in iscler {
+        t.join();
+    }
+    sonuclar.close();
+    var satirlar: [str] = [];
+    while true {
+        let Some(s) = sonuclar.recv() else { break };
+        satirlar.push(s);
+    }
+    satirlar.sort();
+    print(satirlar.len());  // 5
+    print(satirlar[0]);     // 1 * 1 = 1
+}
+```
+
+- Kanal bir **tanıtıcıdır**: kopyaları (örneğin görevlerin yakaladığı kopyalar) aynı kanalı gösterir. Kanaldan geçen *değerler* ise `spawn` yakalamaları gibi kopyalanır; alıcı gönderenle hiçbir şey paylaşmaz.
+- `try_recv()` beklemez: hazır bir değer yoksa hemen `None` döndürür.
+- Kapalı bir kanala `send` ya da ikinci bir `close` panik verir.
+- Değer döndürmeyen görevlerin tipi `Task<void>`'dir.
+
 ### Paralel HTTP sunucusu
 
 `HttpServer::serve_parallel` her bağlantıyı ayrı bir görevde işler; yavaş bir istemci diğerlerini bekletmez:
@@ -2013,7 +2054,7 @@ fn main() {
 }
 ```
 
-> **Yorumlayıcıda** (`alang interp` ve playground) görevler `spawn` anında sırayla çalışır. Görevler değer paylaşmadığı için sonuçlar aynıdır; yalnızca birbirini bekleyen görevler (örneğin aynı programdaki bir sunucu ve istemcisi) yorumlayıcıda çalışmaz. Gerçek eşzamanlılık için `alang run` ya da `alang build` kullanın.
+> **Yorumlayıcıda** (`alang interp` ve playground) görevler tek thread'de, sonuçları gerektiğinde (`join`, `detach` ya da boş bir kanaldan `recv`) sırayla çalışır. Görevler değer paylaşmadığı için sonuçlar aynıdır, yalnızca çıktı sırası değişebilir. Karşılıklı olarak birbirini bekleyen görevler (örneğin aynı programdaki bir sunucu ve istemcisi) yorumlayıcıda çalışmaz. Gerçek eşzamanlılık için `alang run` ya da `alang build` kullanın.
 
 ---
 

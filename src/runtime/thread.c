@@ -137,3 +137,116 @@ static int64_t al_cpu_count(void) {
     return n > 0 ? (int64_t)n : 1;
 #endif
 }
+
+/* ===== kanallar =====
+   Kanal, görevler arasında değer taşıyan sınırsız bir FIFO kuyruğudur. Gönderen değeri
+   derin kopyalayıp yığında bir yuvaya koyar; alan yuvayı sahiplenir. Böylece kanaldan geçen
+   değerler de thread'ler arasında hiçbir referans sayacını paylaşmaz. */
+typedef struct AlMsg {
+    struct AlMsg *next;
+    void *p;
+} AlMsg;
+typedef struct {
+    AlMsg *head, *tail;
+    bool closed;
+#ifdef _WIN32
+    CRITICAL_SECTION mu;
+    CONDITION_VARIABLE cv;
+#else
+    pthread_mutex_t mu;
+    pthread_cond_t cv;
+#endif
+} AlChan;
+static AlChan **al_chans;
+static int64_t al_cn, al_ccap;
+static AlSpin al_clock;
+
+#ifdef _WIN32
+#define AL_MU_LOCK(c) EnterCriticalSection(&(c)->mu)
+#define AL_MU_UNLOCK(c) LeaveCriticalSection(&(c)->mu)
+#define AL_CV_WAIT(c) SleepConditionVariableCS(&(c)->cv, &(c)->mu, INFINITE)
+#define AL_CV_WAKE(c) WakeAllConditionVariable(&(c)->cv)
+#else
+#define AL_MU_LOCK(c) pthread_mutex_lock(&(c)->mu)
+#define AL_MU_UNLOCK(c) pthread_mutex_unlock(&(c)->mu)
+#define AL_CV_WAIT(c) pthread_cond_wait(&(c)->cv, &(c)->mu)
+#define AL_CV_WAKE(c) pthread_cond_broadcast(&(c)->cv)
+#endif
+
+static int64_t al_chan_new(void) {
+    AlChan *c = calloc(1, sizeof *c);
+    if (!c) al_oom();
+#ifdef _WIN32
+    InitializeCriticalSection(&c->mu);
+    InitializeConditionVariable(&c->cv);
+#else
+    pthread_mutex_init(&c->mu, NULL);
+    pthread_cond_init(&c->cv, NULL);
+#endif
+    al_spin_lock(&al_clock);
+    if (al_cn == al_ccap) {
+        al_ccap = al_ccap ? al_ccap * 2 : 16;
+        al_chans = realloc(al_chans, (size_t)al_ccap * sizeof *al_chans);
+        if (!al_chans) al_oom();
+    }
+    al_chans[al_cn] = c;
+    int64_t id = ++al_cn;
+    al_spin_unlock(&al_clock);
+    return id;
+}
+
+static AlChan *al_chan_get(int64_t id) {
+    al_spin_lock(&al_clock);
+    AlChan *c = (id >= 1 && id <= al_cn) ? al_chans[id - 1] : NULL;
+    al_spin_unlock(&al_clock);
+    if (!c) al_panic("geçersiz kanal");
+    return c;
+}
+
+/* p: derin kopyalanmış değeri tutan yığın yuvası; free_p kanal kapalıysa yuvayı bırakır. */
+static void al_chan_send(int64_t id, void *p, void (*free_p)(void *)) {
+    AlChan *c = al_chan_get(id);
+    AlMsg *m = malloc(sizeof *m);
+    if (!m) al_oom();
+    m->next = NULL;
+    m->p = p;
+    AL_MU_LOCK(c);
+    if (c->closed) {
+        AL_MU_UNLOCK(c);
+        free(m);
+        free_p(p);
+        al_panic("kapalı bir kanala send() yapılamaz");
+    }
+    if (c->tail) c->tail->next = m; else c->head = m;
+    c->tail = m;
+    AL_CV_WAKE(c);
+    AL_MU_UNLOCK(c);
+}
+
+/* Bir değer gelene ya da kanal kapanana dek bekler. wait=false ise beklemez.
+   Değer yoksa NULL döner. */
+static void *al_chan_recv(int64_t id, bool wait) {
+    AlChan *c = al_chan_get(id);
+    AL_MU_LOCK(c);
+    while (wait && !c->head && !c->closed) AL_CV_WAIT(c);
+    AlMsg *m = c->head;
+    void *p = NULL;
+    if (m) {
+        c->head = m->next;
+        if (!c->head) c->tail = NULL;
+        p = m->p;
+    }
+    AL_MU_UNLOCK(c);
+    free(m);
+    return p;
+}
+
+static void al_chan_close(int64_t id) {
+    AlChan *c = al_chan_get(id);
+    AL_MU_LOCK(c);
+    bool was = c->closed;
+    c->closed = true;
+    AL_CV_WAKE(c);
+    AL_MU_UNLOCK(c);
+    if (was) al_panic("kanal zaten kapalı (close() bir kez çağrılabilir)");
+}

@@ -150,6 +150,7 @@ pub fn builtin_fn(name: &str) -> Option<Builtin> {
         "from_byte" => FromByte,
         "spawn" => Spawn,
         "cpu_count" => CpuCount,
+        "__chan_new" => ChanNew,
         _ => return None,
     })
 }
@@ -173,6 +174,10 @@ fn builtin_method(recv: &Type, name: &str) -> Option<Builtin> {
         (Type::Str, "byte") => SByte,
         (Type::Named(n, _), "join") if n == "Task" => TaskJoin,
         (Type::Named(n, _), "detach") if n == "Task" => TaskDetach,
+        (Type::Named(n, _), "send") if n == "Chan" => ChanSend,
+        (Type::Named(n, _), "recv") if n == "Chan" => ChanRecv,
+        (Type::Named(n, _), "try_recv") if n == "Chan" => ChanTryRecv,
+        (Type::Named(n, _), "close") if n == "Chan" => ChanClose,
         (Type::Array(_), "len") => ALen,
         (Type::Array(_), "push") => APush,
         (Type::Array(_), "pop") => APop,
@@ -973,6 +978,11 @@ impl Checker {
                     _ => {}
                 }
                 for a in args.iter_mut() {
+                    // değer döndürmeyen görevler: Task<void>
+                    if n == "Task" && matches!(a, Type::Named(v, va) if v == "void" && va.is_empty()) {
+                        *a = Type::Void;
+                        continue;
+                    }
                     self.resolve_type(a, tps, span)?;
                 }
                 Ok(())
@@ -2720,6 +2730,10 @@ impl Checker {
                 self.args_typed(args, &[], "cpu_count", span)?;
                 Int
             }
+            ChanNew => {
+                self.args_typed(args, &[], "__chan_new", span)?;
+                Int
+            }
             ReadLine => {
                 self.args_typed(args, &[], "read_line", span)?;
                 opt(Str)
@@ -2812,6 +2826,18 @@ impl Checker {
                 _ => Unknown,
             }),
             TaskDetach => (vec![], Void),
+            ChanSend | ChanRecv | ChanTryRecv => {
+                let t = match recv {
+                    Named(_, ta) => ta[0].clone(),
+                    _ => Unknown,
+                };
+                if matches!(b, ChanSend) {
+                    (vec![t], Void)
+                } else {
+                    (vec![], opt(t))
+                }
+            }
+            ChanClose => (vec![], Void),
             ALen => (vec![], Int),
             APush => (vec![elem.clone()], Void),
             APop => (vec![], elem.clone()),

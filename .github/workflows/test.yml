@@ -57,7 +57,7 @@ jobs:
           done
           $A interp tests/std/ag.al | tr -d '\r' | diff - tests/std/ag.out
           # görevler (thread'ler); yazdırma sırası belirsiz olduğundan satırlar sıralanır
-          for f in tests/bellek/gorevler.al tests/gorev/stres.al tests/gorev/sunucu.al; do
+          for f in tests/bellek/gorevler.al tests/bellek/kanallar.al tests/gorev/stres.al tests/gorev/sunucu.al tests/gorev/kanal_yuk.al; do
             $A run "$f" | tr -d '\r' | sort | diff - <(sort "${f%.al}.out")
           done
           cd tests/sqlite_proje && $A run | tr -d '\r' | diff - main.out && $A test

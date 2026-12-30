@@ -197,6 +197,8 @@ Panik, stderr'e `panik: <mesaj>` yazar ve programı **101** çıkış koduyla so
 - `split` metoduna boş ayraç verilmesi (`s.split("")`; karakterler için `chars()` kullanın)
 - sınır dışı `byte(i)`, geçersiz kod noktasıyla `chr`, 0–255 dışında `from_byte`
 - aynı görev için `join`/`detach` çağrısının iki kez yapılması
+- kapalı bir kanala `send`, bir kanalın iki kez `close` edilmesi
+- yorumlayıcıda kilitlenme: boş bir kanaldan `recv` beklenirken ona yazabilecek görev kalmaması
 - bellek yetersizliği
 
 ## 11. Standart kütüphane
@@ -342,7 +344,18 @@ Tekrarsız elemanlar kümesi (`Map<T, bool>` üzerine kuruludur). Yazdırıldı�
 | `join()` | `T`: görevi bekler ve sonucunu döndürür |
 | `detach()` | görevi beklemeden bırakır; sonucu atılır |
 
-`join` ya da `detach` her görev için bir kez çağrılabilir (`Task` değerinin kopyaları üzerinden de); ikinci çağrı panik verir. Herhangi bir görevdeki panik programı sonlandırır. `main` bittiğinde bitmemiş görevler de durur. Yorumlayıcıda görevler `spawn` anında sonuna kadar çalışır.
+`join` ya da `detach` her görev için bir kez çağrılabilir (`Task` değerinin kopyaları üzerinden de); ikinci çağrı panik verir. Herhangi bir görevdeki panik programı sonlandırır. `main` bittiğinde bitmemiş görevler de durur. Değer döndürmeyen görevlerin tipi `Task<void>`'dir. Yorumlayıcıda görevler tek thread'de, sonuçları gerektiğinde (`join`, `detach` ya da boş bir kanaldan okuma) çalışır.
+
+### Chan&lt;T&gt;
+
+`Chan::new()` ile oluşturulan, görevler arasında değer taşıyan sınırsız FIFO kuyruğu. Kanal bir tanıtıcıdır (kopyaları aynı kanalı gösterir); gönderilen değerler derin kopyalanır.
+
+| Metot | Sonuç |
+|---|---|
+| `send(v: T)` | değeri kuyruğun sonuna ekler; kanal kapalıysa panik |
+| `recv()` | `Option<T>`: bir değer gelene dek bekler; kanal kapalı ve boşsa `None` |
+| `try_recv()` | `Option<T>`: beklemez; hazır değer yoksa `None` |
+| `close()` | kanalı kapatır (bekleyen `recv`'ler uyanır); ikinci çağrı panik verir |
 
 ### Standart modüller
 
@@ -435,5 +448,5 @@ Yollar, bulundukları dosyaya göredir; `"std/handles.c"` standart tutamaç tabl
 - Generic fonksiyonlar yalnızca tip parametreleri beklenen tipten çıkarılabiliyorsa değer olarak kullanılabilir (`xs.map(id)` gibi çağrılarda dönüş tipi bilinmediği için tip notu gerekir).
 - Tek tamsayı tipi vardır (`int`, 64 bit) ve tek ondalıklı tip vardır (`float`, 64 bit).
 - Metinler bayt tabanlı indekslenir (karakterler için `chars()`); harf dönüşümü dile özgü değildir (Türkçe `i`/`İ` Unicode varsayılanını izler).
-- Görevler yalnızca `spawn` yakalamaları ve `join` sonuçları üzerinden iletişim kurar; kanal ya da paylaşılan durum yoktur. Yorumlayıcıda (ve playground'da) görevler sırayla çalışır.
+- Görevler arasında paylaşılan değişebilir durum yoktur; iletişim kanallar, `spawn` yakalamaları ve `join` sonuçları üzerindendir. Yorumlayıcıda (ve playground'da) görevler tek thread'de sırayla çalışır.
 - Modüllerin ayrı ad alanları yoktur; paketler programla ortak ad alanını paylaşır (std modülleri iç adlarda `__` öneki kullanır).

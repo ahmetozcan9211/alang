@@ -508,6 +508,19 @@ struct Task<T> {
     id: int,
 }
 
+// Görevler arasında değer taşıyan kanal: send ile gönderilen değerler gönderildikleri sırayla
+// recv ile alınır. recv bir değer gelene dek bekler; kanal kapatılıp boşaldığında None döner.
+// Kanal bir tanıtıcıdır: kopyaları aynı kanalı gösterir. Gönderilen değer kopyalanır.
+struct Chan<T> {
+    id: int,
+}
+
+impl<T> Chan<T> {
+    fn new() -> Chan<T> {
+        return Chan { id: __chan_new() };
+    }
+}
+
 // f'yi dizinin her elemanına paralel uygular (işlemci sayısı kadar görevle); sıra korunur.
 fn par_map<T, U>(xs: [T], f: fn(T) -> U) -> [U] {
     let n = xs.len();

@@ -395,6 +395,12 @@ pub enum Builtin {
     /// `Task<T>` metotları
     TaskJoin,
     TaskDetach,
+    /// kanallar: `__chan_new()` ve `Chan<T>` metotları
+    ChanNew,
+    ChanSend,
+    ChanRecv,
+    ChanTryRecv,
+    ChanClose,
     // str metotları
     SLen,
     SSubstr,

@@ -197,6 +197,8 @@ A panic writes `panik: <message>` to stderr and exits with code **101**. Causes:
 - `split` with an empty separator (`s.split("")`; use `chars()` for characters)
 - `byte(i)` out of bounds, `chr` with an invalid code point, `from_byte` outside 0–255
 - `join`/`detach` called twice for the same task
+- `send` on a closed channel, or closing a channel twice
+- deadlock in the interpreter: `recv` waits on an empty channel that no remaining task can write to
 - out of memory
 
 ## 11. Standard library
@@ -342,7 +344,18 @@ Returned by `spawn`. The closure given to `spawn` is **deep-copied** first (no r
 | `join()` | `T`: waits for the task and returns its result |
 | `detach()` | lets the task run on without waiting; its result is discarded |
 
-`join` or `detach` may be called once per task (also through copies of the `Task` value); a second call panics. A panic in any task ends the program. Unfinished tasks stop when `main` returns. In the interpreter, tasks run to completion when spawned.
+`join` or `detach` may be called once per task (also through copies of the `Task` value); a second call panics. A panic in any task ends the program. Unfinished tasks stop when `main` returns. A task that returns no value has type `Task<void>`. In the interpreter, tasks run on a single thread when their results are needed (`join`, `detach`, or a read from an empty channel).
+
+### Chan&lt;T&gt;
+
+An unbounded FIFO queue that carries values between tasks, created with `Chan::new()`. A channel is a handle (its copies refer to the same channel); values sent through it are deep-copied.
+
+| Method | Result |
+|---|---|
+| `send(v: T)` | appends the value to the queue; panics if the channel is closed |
+| `recv()` | `Option<T>`: waits until a value arrives; `None` once the channel is closed and empty |
+| `try_recv()` | `Option<T>`: doesn't wait; `None` if no value is ready |
+| `close()` | closes the channel (waiting `recv` calls wake up); a second call panics |
 
 ### Standard modules
 
@@ -435,6 +448,6 @@ Paths are relative to the file that contains them; `"std/handles.c"` is the stan
 - A generic function can be used as a value only when its type parameters can be inferred from the expected type (calls like `xs.map(id)` need an annotation, because the result type is unknown).
 - There is one integer type (`int`, 64-bit) and one floating-point type (`float`, 64-bit).
 - Strings are indexed by byte (`chars()` gives characters); case conversion is not language-specific (Turkish `i`/`İ` follow the Unicode default).
-- Tasks communicate only through `spawn` captures and `join` results; there are no channels or shared state. In the interpreter (and the playground) tasks run one after another.
+- Tasks have no shared mutable state; they communicate through channels, `spawn` captures and `join` results. In the interpreter (and the playground) tasks run one after another on a single thread.
 - Modules don't have separate namespaces; packages share one namespace with the program (std modules use the `__` prefix for internal names).
 - Compiler messages are in Turkish.

@@ -112,6 +112,7 @@ fn bellek_hatasi_yok() {
 fn veri_yarisi_yok() {
     let mut files = al_files("tests/gorev");
     files.push(root().join("tests/bellek/gorevler.al"));
+    files.push(root().join("tests/bellek/kanallar.al"));
     // görevlerin yazdırma sırası belirsizdir: satırlar sıralanarak karşılaştırılır (satırlar bütün kalmalı)
     let sorted = |s: &str| {
         let mut v: Vec<String> = s.lines().map(String::from).collect();

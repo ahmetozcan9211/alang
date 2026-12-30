@@ -2004,6 +2004,47 @@ fn main() {
 - If a task panics, the whole program ends with a `panik: ...` message.
 - Lines printed by tasks at the same time don't get mixed up, but which line comes first is not determined.
 
+### Channels
+
+To let tasks send values to each other while they run, use a **channel**. `Chan<T>` is an unbounded queue: values passed to `send` come out of `recv` in the order they were sent. `recv` waits until a value arrives; once the channel has been closed with `close` and is empty, it returns `None`:
+
+```alang
+fn main() {
+    let jobs: Chan<int> = Chan::new();
+    let results: Chan<str> = Chan::new();
+    var workers: [Task<void>] = [];
+    for w in 0..3 {
+        workers.push(spawn(fn() {
+            while true {
+                let Some(n) = jobs.recv() else { break };
+                results.send("{n} * {n} = {n * n}");
+            }
+        }));
+    }
+    for n in 1..6 {
+        jobs.send(n);
+    }
+    jobs.close();           // workers leave the loop once the queue is empty
+    for t in workers {
+        t.join();
+    }
+    results.close();
+    var lines: [str] = [];
+    while true {
+        let Some(s) = results.recv() else { break };
+        lines.push(s);
+    }
+    lines.sort();
+    print(lines.len());     // 5
+    print(lines[0]);        // 1 * 1 = 1
+}
+```
+
+- A channel is a **handle**: its copies (for example the ones tasks capture) all refer to the same channel. The *values* that pass through it are copied, just like `spawn` captures, so the receiver shares nothing with the sender.
+- `try_recv()` doesn't wait: if no value is ready it returns `None` at once.
+- `send` on a closed channel, or a second `close`, panics.
+- A task that returns no value has type `Task<void>`.
+
 ### A parallel HTTP server
 
 `HttpServer::serve_parallel` handles each connection in its own task, so a slow client doesn't hold up the others:
@@ -2021,7 +2062,7 @@ fn main() {
 }
 ```
 
-> **In the interpreter** (`alang interp` and the playground) tasks run one after another, when they are spawned. Because tasks share no values the results are the same; only tasks that wait for each other (for example a server and its client in the same program) don't work in the interpreter. Use `alang run` or `alang build` for real concurrency.
+> **In the interpreter** (`alang interp` and the playground) tasks run one after another on a single thread, when their results are needed (`join`, `detach`, or `recv` on an empty channel). Because tasks share no values the results are the same; only the order of output may differ. Tasks that wait for each other in turn (for example a server and its client in the same program) don't work in the interpreter. Use `alang run` or `alang build` for real concurrency.
 
 ---
 
