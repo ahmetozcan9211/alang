@@ -442,7 +442,7 @@ alang version
 
 Inside a project (a directory with `alang.toml`, or below one) the file argument can be left out; the project's `main` file is used.
 
-Environment variables: `CC` (the C compiler, e.g. `clang` or `zig cc`; if unset, `cc`, `gcc` and `clang` are tried in order), `ALANG_CFLAGS` (extra C compiler flags) and `ALANG_CACHE` (the cache directory for packages and compiled C objects).
+Environment variables: `CC` (the C compiler, e.g. `clang` or `zig cc`; if unset, `cc`, `gcc` and `clang` are tried in order), `ALANG_CFLAGS` (extra C compiler flags), `ALANG_CACHE` (the cache directory for packages and compiled C objects) and `ALANG_LANG` (message language: `tr` by default, `en` for English; the `--lang en|tr` flag works with every command too).
 
 Compiler exit codes: `0` success, `1` compile error, `2` usage error. `run` returns the program's own exit code.
 

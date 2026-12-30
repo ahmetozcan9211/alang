@@ -2216,6 +2216,15 @@ Aynı yorumlayıcı WebAssembly'ye derlenerek [playground](https://ahmetozcan921
 ALANG_CFLAGS="-g -fsanitize=address" alang run program.al
 ```
 
+- `ALANG_LANG`: mesaj dili, `tr` (varsayılan) ya da `en`. Derleyici hataları, komut çıktıları ve panik mesajları İngilizce olur. Aynı şeyi komut satırında `--lang en` da yapar:
+
+```sh
+alang --lang en check program.al
+# error: type mismatch: expected 'int', found 'bool'
+```
+
+Programın kendi verisi değişmez: `panic("...")` ile yazdığınız metinler ve kütüphanelerin `Err(...)` ile döndürdüğü metinler (örneğin JSON ayrıştırma hataları) olduğu gibi kalır; böylece programın davranışı ortam değişkenine bağlı olmaz. VS Code eklentisinde dil `alang.language` ayarıyla seçilir (`auto` editörün dilini izler); playground ise sayfanın dilini kullanır.
+
 ---
 
 ## 19. Standart kütüphane: ağ, HTTP, JSON, süreçler, dosyalar

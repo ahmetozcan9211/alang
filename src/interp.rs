@@ -1386,7 +1386,7 @@ impl<'a, H: Host> Interp<'a, H> {
                 }
             }
             ToInt => match &a[0] {
-                V::Int(n) if *t0 == Type::IntN(IntW::U64) && *n < 0 => return panic("değer int aralığına sığmıyor"),
+                V::Int(n) if *t0 == Type::IntN(IntW::U64) && *n < 0 => return panic("değer u64 aralığına sığmıyor"),
                 V::Int(n) => V::Int(*n),
                 V::Float(f) => {
                     if !(*f >= -9223372036854775808.0 && *f < 9223372036854775808.0) {

@@ -4,6 +4,8 @@
   var root = document.querySelector(".pg");
   if (!root) return;
   var L = JSON.parse(document.getElementById("pg-strings").textContent);
+  var LANG = document.documentElement.lang === "en" ? "en" : "tr";
+  var PANIC = LANG === "en" ? "panic: " : "panik: ";
   var EXAMPLES = JSON.parse(document.getElementById("pg-examples").textContent);
   var workerUrl = root.dataset.worker;
 
@@ -214,7 +216,7 @@
 
   function check() {
     seq++;
-    checker.postMessage({ type: "check", id: seq, src: ta.value });
+    checker.postMessage({ type: "check", id: seq, src: ta.value, lang: LANG });
   }
   function onCheck(m) {
     if (m.type !== "done") return;
@@ -275,7 +277,7 @@
     runner = runner || makeWorker(onRun);
     running = id;
     runner._slow = slow;
-    runner.postMessage({ type: "run", id: id, src: ta.value, input: inputEl.value });
+    runner.postMessage({ type: "run", id: id, src: ta.value, input: inputEl.value, lang: LANG });
     // derleme hataları için de editör işaretlerini güncelle
     checkTimer = setTimeout(check, 0);
     void started;
@@ -296,17 +298,17 @@
     }
     if (r.crashed) {
       appendOut((outEl.textContent && !/\n$/.test(outEl.textContent) ? "\n" : "") +
-        "panik: " + (r.overflow ? L.overflow : L.crashed + " " + r.message) + "\n", "err");
+        PANIC + (r.overflow ? L.overflow : L.crashed + " " + r.message) + "\n", "err");
       return setStatus(L.panicked + " · " + ms, "err");
     }
     var nl = outEl.textContent && !/\n$/.test(outEl.textContent) ? "\n" : "";
     if (r.truncated) appendOut(nl + L.truncated + "\n", "warn");
     if (r.limit) {
-      appendOut(nl + "panik: " + L.limit + "\n", "err");
+      appendOut(nl + PANIC + L.limit + "\n", "err");
       return setStatus(L.stopped_limit + " · " + ms, "err");
     }
     if (r.panic != null) {
-      appendOut(nl + "panik: " + r.panic + "\n", "err");
+      appendOut(nl + PANIC + r.panic + "\n", "err");
       return setStatus(L.panicked + " · " + ms, "err");
     }
     if (!outEl.textContent) appendOut(L.no_output, "muted");
@@ -400,7 +402,7 @@
   stopBtn.addEventListener("click", function () { stop(false); });
   cBtn.addEventListener("click", function () {
     seq++;
-    checker.postMessage({ type: "emit_c", id: seq, src: ta.value });
+    checker.postMessage({ type: "emit_c", id: seq, src: ta.value, lang: LANG });
   });
 
   var hash = location.hash.match(/[#&]kod=([^&]+)/);

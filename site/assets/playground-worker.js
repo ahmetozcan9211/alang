@@ -43,10 +43,11 @@ function put(s) {
   return [p, b.length];
 }
 
-function call(kind, src, input, steps) {
+function call(kind, src, input, steps, lang) {
   var a = put(src);
   var b = put(input || "");
   try {
+    if (w.set_lang) w.set_lang(lang === "en" ? 1 : 0);
     var r = kind === "run" ? w.run(a[0], a[1], b[0], b[1], steps) : w[kind](a[0], a[1]);
     var out = JSON.parse(decoder.decode(new Uint8Array(w.memory.buffer, r, w.result_len())));
     w.dealloc(a[0], a[1]);
@@ -66,7 +67,7 @@ self.onmessage = function (ev) {
   var m = ev.data;
   ready = ready.then(function () { return w ? null : instantiate(); }).then(function () {
     var t0 = performance.now();
-    var res = call(m.type, m.src, m.input, m.steps || 3e8);
+    var res = call(m.type, m.src, m.input, m.steps || 3e8, m.lang);
     pending += decoder.decode();
     flush(true);
     res.ms = performance.now() - t0;

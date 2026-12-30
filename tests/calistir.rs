@@ -6,6 +6,7 @@ fn alang() -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_alang"));
     // tests/std/surec_unix.al bu değişkeni okur
     c.env("ALANG_TEST_DEGISKENI", "değer");
+    c.env_remove("ALANG_LANG");
     c
 }
 
@@ -70,6 +71,27 @@ fn calisma_zamani_hatalari_panik_verir() {
         let out = alang().arg("run").arg(&p).output().unwrap();
         assert_eq!(out.status.code(), Some(101), "{}", p.display());
         assert!(String::from_utf8_lossy(&out.stderr).contains("panik:"), "{}", p.display());
+    }
+}
+
+/// ALANG_LANG=en ile derleyici ve çalışma zamanı mesajları İngilizce olmalı.
+#[test]
+fn ingilizce_mesajlar() {
+    const TR: &[&str] = &["hata:", "bekleniyordu", "bulundu", "değil", "ekleyin", "kullanın", "yazın", "olmalı", "tanımsız", "panik"];
+    for p in al_files("tests/errors") {
+        let out = alang().env("ALANG_LANG", "en").arg("check").arg(&p).output().unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let first = stderr.lines().next().unwrap_or("");
+        assert!(first.starts_with("error: "), "{}: {}", p.display(), first);
+        for w in TR {
+            assert!(!first.contains(w), "{}: çevrilmemiş mesaj: {}", p.display(), first);
+        }
+        assert!(stderr.contains("found; compilation stopped."), "{}", p.display());
+    }
+    for p in al_files("tests/panik") {
+        let out = alang().env("ALANG_LANG", "en").arg("interp").arg(&p).output().unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains("panic: ") && !stderr.contains("panik"), "{}: {}", p.display(), stderr);
     }
 }
 

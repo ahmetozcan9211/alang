@@ -266,9 +266,9 @@ pub fn generate_full(ch: &Checked) -> Output {
         o.push_str("#if defined(__linux__) && !defined(_GNU_SOURCE)\n#define _GNU_SOURCE\n#endif\n");
         o.push_str("#ifdef _WIN32\n#ifndef _WIN32_WINNT\n#define _WIN32_WINNT 0x0601\n#endif\n#define WIN32_LEAN_AND_MEAN\n#define NOMINMAX\n#endif\n");
     }
-    o.push_str(RUNTIME_CORE);
+    o.push_str(&crate::i18n::runtime_c(RUNTIME_CORE));
     if g.threads {
-        o.push_str(RUNTIME_THREAD);
+        o.push_str(&crate::i18n::runtime_c(RUNTIME_THREAD));
     }
     o.push_str("\n/* ===== tipler ===== */\n");
     o.push_str(&g.decls);
@@ -276,7 +276,7 @@ pub fn generate_full(ch: &Checked) -> Output {
     o.push_str("\n/* ===== yardımcı fonksiyon bildirimleri ===== */\n");
     o.push_str(&g.protos);
     o.push('\n');
-    o.push_str(RUNTIME_STRARR);
+    o.push_str(&crate::i18n::runtime_c(RUNTIME_STRARR));
     if g.case_used {
         o.push_str(&case_runtime());
     }
@@ -734,7 +734,7 @@ impl<'a> Gen<'a> {
         let mm = m(t);
         let ce = self.ctype(e);
         self.defs.push((sn.clone(), format!("struct {} {{ int64_t rc, len, cap; {} *data; }};\n", sn, ce), vec![]));
-        let sub = |s: &str| s.replace("$M", &mm).replace("$T", &sn).replace("$E", &ce);
+        let sub = |s: &str| crate::i18n::runtime_c(&s.replace("$M", &mm).replace("$T", &sn).replace("$E", &ce));
         let mut protos = sub(ARRAY_PROTOS);
         // eleman yardımcıları
         let ecopy = self.copy_expr(e, "x");
@@ -1186,7 +1186,7 @@ impl<'a> Gen<'a> {
             self.pop_scope();
         } else {
             self.scopes.pop();
-            self.line("al_panic(\"ulaşılamaz kod\");");
+            self.line(crate::i18n::pick("al_panic(\"ulaşılamaz kod\");", "al_panic(\"unreachable code\");"));
         }
         let sig = self.signature(f);
         let body = std::mem::take(&mut self.out);
@@ -2262,7 +2262,7 @@ impl<'a> Gen<'a> {
             self.pop_scope();
         } else {
             self.scopes.pop();
-            self.line("al_panic(\"ulaşılamaz kod\");");
+            self.line(crate::i18n::pick("al_panic(\"ulaşılamaz kod\");", "al_panic(\"unreachable code\");"));
         }
         let body = std::mem::replace(&mut self.out, saved_out);
         self.indent = saved_indent;
@@ -2558,7 +2558,7 @@ impl<'a> Gen<'a> {
                 Val::Bor(String::new())
             }
             Assert => {
-                let msg = if a.len() > 1 { a[1].clone() } else { self.lit(&format!("assert başarısız (satır {})", line)) };
+                let msg = if a.len() > 1 { a[1].clone() } else { self.lit(&crate::i18n::t(&format!("assert başarısız (satır {})", line))) };
                 self.line(&format!("if (!({})) al_panic_s({});", a[0], msg));
                 Val::Bor(String::new())
             }

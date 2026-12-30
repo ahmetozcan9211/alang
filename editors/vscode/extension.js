@@ -16,7 +16,9 @@ class Client {
     this.pending = new Map();
     this.buffer = Buffer.alloc(0);
     this.diagnostics = vscode.languages.createDiagnosticCollection("alang");
-    this.proc = cp.spawn(command, ["lsp"], { stdio: ["pipe", "pipe", "pipe"] });
+    const cfg = vscode.workspace.getConfiguration("alang").get("language", "auto");
+    const lang = cfg === "auto" ? (vscode.env.language.startsWith("tr") ? "tr" : "en") : cfg;
+    this.proc = cp.spawn(command, ["lsp"], { stdio: ["pipe", "pipe", "pipe"], env: Object.assign({}, process.env, { ALANG_LANG: lang }) });
     this.proc.on("error", (e) => {
       vscode.window.showErrorMessage(
         `alang dil sunucusu başlatılamadı (${command}): ${e.message}. ` +

@@ -11,6 +11,7 @@ pub mod lsp;
 pub mod modules;
 pub mod parser;
 pub mod fmt;
+pub mod i18n;
 pub mod pkg;
 pub mod sys;
 pub mod traitgen;
@@ -133,6 +134,7 @@ fn load_module(
     seen: &mut Seen,
     ld: &Loader,
 ) -> Result<(), Error> {
+    let src = if path == "<prelude>" || path.starts_with("<std>/") { i18n::runtime_c(&src) } else { src };
     let idx = sm.add(path.clone(), src.clone());
     let toks = lexer::lex(&src, idx)?;
     let parsed = parser::parse(toks)?;
@@ -164,7 +166,7 @@ fn load_module(
                 let Some((_, c)) = STD_C.iter().find(|(f, _)| *f == n.name) else {
                     return Err(Error::new(format!("standart kütüphanede '{}' yok", n.name), n.span));
                 };
-                n.content = c.to_string();
+                n.content = i18n::runtime_c(c);
                 n.name = format!("<std>/{}", n.name);
             } else {
                 let target = dir.join(&n.name);

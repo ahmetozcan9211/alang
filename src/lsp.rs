@@ -527,7 +527,7 @@ impl Server {
                 ("range", range_for(&fsrc, e.span)),
                 ("severity", n(1)),
                 ("source", s("alang")),
-                ("message", s(e.msg.clone())),
+                ("message", s(crate::i18n::t(&e.msg))),
             ]));
         }
         let now: HashSet<String> = by_file.keys().cloned().collect();

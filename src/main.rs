@@ -11,7 +11,51 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// Seçili dile çevrilmiş `eprintln!` / `println!`.
+macro_rules! say_err {
+    ($($a:tt)*) => { eprintln!("{}", alang::i18n::t(&format!($($a)*))) };
+}
+macro_rules! say {
+    ($($a:tt)*) => { println!("{}", alang::i18n::t(&format!($($a)*))) };
+}
+
+const USAGE_EN: &str = "alang {VERSION}: a systems programming language with memory safety and no lifetimes
+
+usage:
+  alang run [file.al] [args...]          compile and run
+  alang build [file.al] [-o output]      build an executable
+  alang check [file.al]                  only check for errors
+  alang test [file.al]                   run the functions whose names start with test_
+  alang fmt [files...] [--check]         format code (--check: only check)
+  alang emit-c [file.al]                 print the generated C code
+  alang interp [file.al] [args...]       run with the interpreter, without a C compiler
+  alang lsp                              start the language server (for editors)
+  alang version                          print the version
+
+  Without a file, the entry file of the project with alang.toml is used.
+  --lang en|tr (or ALANG_LANG=en) selects the language of messages.
+
+projects and packages:
+  alang new <name>                       create a new project folder
+  alang init                             make this folder a project (alang.toml)
+  alang add <name> --git <url> [--tag t | --branch b | --rev r] [--dir folder]
+  alang add <name> --path <folder>       add a dependency
+  alang remove <name>                    remove a dependency
+  alang fetch                            download dependencies (per alang.lock)
+  alang update [name...]                 update dependencies to their latest versions
+
+environment variables:
+  CC            the C compiler to use (default: cc, gcc, clang in order)
+  ALANG_CACHE   cache folder (compiled C objects, downloaded packages)
+  ALANG_CFLAGS  extra flags for the C compiler (e.g. -g -fsanitize=address)
+  ALANG_LANG    message language: en or tr (default tr)
+";
+
 fn usage() -> ! {
+    if alang::i18n::english() {
+        eprint!("{}", USAGE_EN.replace("{VERSION}", VERSION));
+        process::exit(2);
+    }
     eprint!(
         "alang {VERSION}: lifetime'sız bellek güvenliği olan sistem programlama dili
 
@@ -27,6 +71,7 @@ kullanım:
   alang version                          sürümü yazdır
 
   Dosya verilmezse alang.toml bulunan projenin giriş dosyası kullanılır.
+  --lang tr|en (ya da ALANG_LANG=en) mesaj dilini seçer.
 
 projeler ve paketler:
   alang new <ad>                         yeni proje klasörü oluştur
@@ -41,13 +86,14 @@ ortam değişkenleri:
   CC            kullanılacak C derleyicisi (varsayılan: sırayla cc, gcc, clang)
   ALANG_CACHE   önbellek klasörü (derlenmiş C nesneleri, indirilen paketler)
   ALANG_CFLAGS  C derleyicisine eklenecek bayraklar (örn. -g -fsanitize=address)
+  ALANG_LANG    mesaj dili: tr ya da en (varsayılan tr)
 "
     );
     process::exit(2);
 }
 
 fn fail(msg: impl std::fmt::Display) -> ! {
-    eprintln!("hata: {msg}");
+    say_err!("hata: {msg}");
     process::exit(1);
 }
 
@@ -62,7 +108,7 @@ fn valid_name(n: &str) -> bool {
 
 fn write_new(path: &Path, content: &str) {
     if path.exists() {
-        eprintln!("  atlandı (zaten var): {}", path.display());
+        say_err!("  atlandı (zaten var): {}", path.display());
         return;
     }
     if let Err(e) = fs::write(path, content) {
@@ -102,7 +148,7 @@ fn ensure_fetched(entry: &Path) {
         pkg::Source::Path(_) => false,
     }) || lock.iter().any(|l| !pkg::git_pkg_dir(l).join("lib.al").is_file());
     if missing {
-        eprintln!("bağımlılıklar indiriliyor...");
+        say_err!("bağımlılıklar indiriliyor...");
         fetch_or_fail(&root, false, &[]);
     }
 }
@@ -120,14 +166,14 @@ fn package_command(cmd: &str, args: &[String]) {
             }
             fs::create_dir_all(&dir).unwrap_or_else(|e| fail(e));
             init_project(&dir, name);
-            eprintln!("oluşturuldu: {name}/ (çalıştırmak için: cd {name} && alang run)");
+            say_err!("oluşturuldu: {name}/ (çalıştırmak için: cd {name} && alang run)");
         }
         "init" => {
             let cwd = env::current_dir().unwrap_or_else(|e| fail(e));
             let name = cwd.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "proje".into());
             let name: String = name.chars().map(|c| if c.is_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect();
             init_project(&cwd, &name);
-            eprintln!("oluşturuldu: alang.toml");
+            say_err!("oluşturuldu: alang.toml");
         }
         "add" => {
             let Some(name) = args.first() else { usage() };
@@ -158,14 +204,14 @@ fn package_command(cmd: &str, args: &[String]) {
             );
             pkg::set_dependency(&root, name, Some(&spec)).unwrap_or_else(|e| fail(e));
             fetch_or_fail(&root, true, std::slice::from_ref(name));
-            eprintln!("eklendi: {name} (kullanmak için: import \"{name}\";)");
+            say_err!("eklendi: {name} (kullanmak için: import \"{name}\";)");
         }
         "remove" => {
             let Some(name) = args.first() else { usage() };
             let root = project_root();
             pkg::set_dependency(&root, name, None).unwrap_or_else(|e| fail(e));
             fetch_or_fail(&root, false, &[]);
-            eprintln!("kaldırıldı: {name}");
+            say_err!("kaldırıldı: {name}");
         }
         "fetch" => fetch_or_fail(&project_root(), false, &[]),
         "update" => fetch_or_fail(&project_root(), true, args),
@@ -174,7 +220,22 @@ fn package_command(cmd: &str, args: &[String]) {
 }
 
 fn main() {
-    let args: Vec<String> = env::args().skip(1).collect();
+    alang::i18n::init_from_env();
+    let mut args: Vec<String> = env::args().skip(1).collect();
+    // --lang en|tr: her yerde verilebilir
+    if let Some(i) = args.iter().position(|a| a == "--lang" || a.starts_with("--lang=")) {
+        let v = if let Some(v) = args[i].strip_prefix("--lang=") {
+            let v = v.to_string();
+            args.remove(i);
+            v
+        } else {
+            args.remove(i);
+            if i < args.len() { args.remove(i) } else { String::new() }
+        };
+        alang::i18n::set_english(v.to_ascii_lowercase().starts_with("en"));
+        // alt süreçler (C derleyici çıktısı, test süreçleri) aynı dili görsün
+        env::set_var("ALANG_LANG", if alang::i18n::english() { "en" } else { "tr" });
+    }
     let Some(cmd) = args.first() else { usage() };
     if cmd == "lsp" {
         lsp::run();
@@ -219,7 +280,7 @@ fn main() {
     let code = codegen::generate_full(&checked);
 
     match cmd.as_str() {
-        "check" => eprintln!("hata yok: {}", file),
+        "check" => say_err!("hata yok: {}", file),
         "emit-c" => print!("{}", code.c),
         "build" => {
             let mut output: Option<PathBuf> = None;
@@ -229,7 +290,7 @@ fn main() {
                     output = Some(PathBuf::from(&rest[i + 1]));
                     i += 2;
                 } else {
-                    eprintln!("bilinmeyen argüman: {}", rest[i]);
+                    say_err!("bilinmeyen argüman: {}", rest[i]);
                     process::exit(2);
                 }
             }
@@ -242,7 +303,7 @@ fn main() {
                 out.set_extension(env::consts::EXE_EXTENSION);
             }
             cc(&code, &out);
-            eprintln!("derlendi: {}", out.display());
+            say_err!("derlendi: {}", out.display());
         }
         _ => {
             let mut exe = env::temp_dir().join(format!("alang-run-{}", process::id()));
@@ -253,7 +314,7 @@ fn main() {
             match status {
                 Ok(s) => process::exit(s.code().unwrap_or(1)),
                 Err(e) => {
-                    eprintln!("program çalıştırılamadı: {e}");
+                    say_err!("program çalıştırılamadı: {e}");
                     process::exit(1);
                 }
             }
@@ -291,7 +352,7 @@ fn report(sm: &SourceMap, errors: &[Error]) -> ! {
     for e in errors {
         eprint!("{}", sm.render(e));
     }
-    eprintln!("\n{} hata bulundu; derleme durduruldu.", errors.len());
+    eprintln!("\n{}", alang::i18n::summary(errors.len()));
     process::exit(1);
 }
 
@@ -316,17 +377,17 @@ fn format_command(args: &[String]) -> i32 {
         match (toks(&src), toks(&out)) {
             (Ok(a), Ok(b)) if a == b => {}
             (Err(_), _) => {
-                eprintln!("atlandı (sözcük hatası var, önce 'alang check'): {}", f.display());
+                say_err!("atlandı (sözcük hatası var, önce 'alang check'): {}", f.display());
                 continue;
             }
             _ => fail(format!("iç hata: biçimlendirme {} dosyasının anlamını değiştirirdi; lütfen bildirin", f.display())),
         }
         changed += 1;
         if check {
-            println!("biçimsiz: {}", f.display());
+            say!("biçimsiz: {}", f.display());
         } else {
             fs::write(f, out).unwrap_or_else(|e| fail(format!("{}: {}", f.display(), e)));
-            println!("biçimlendirildi: {}", f.display());
+            say!("biçimlendirildi: {}", f.display());
         }
     }
     if check && changed > 0 {
@@ -404,7 +465,7 @@ fn run_tests(entry: &str, project: bool) -> i32 {
         exe.set_extension(env::consts::EXE_EXTENSION);
         cc(&code, &exe);
         let shown = env::current_dir().ok().and_then(|c| Path::new(file).strip_prefix(&c).ok().map(|p| p.display().to_string())).unwrap_or_else(|| file.clone());
-        eprintln!("{} ({} test)", shown, tests.len());
+        eprintln!("{} ({} {})", shown, tests.len(), if alang::i18n::english() && tests.len() != 1 { "tests" } else { "test" });
         for t in &tests {
             let t0 = std::time::Instant::now();
             let out = Command::new(&exe).arg(t).output();
@@ -412,11 +473,11 @@ fn run_tests(entry: &str, project: bool) -> i32 {
             match out {
                 Ok(o) if o.status.success() => {
                     passed += 1;
-                    eprintln!("  ok          {t} ({ms} ms)");
+                    say_err!("  ok          {t} ({ms} ms)");
                 }
                 Ok(o) => {
                     failed += 1;
-                    eprintln!("  BAŞARISIZ   {t} ({ms} ms)");
+                    say_err!("  BAŞARISIZ   {t} ({ms} ms)");
                     for line in String::from_utf8_lossy(&o.stdout).lines().chain(String::from_utf8_lossy(&o.stderr).lines()) {
                         eprintln!("      {line}");
                     }
@@ -427,10 +488,10 @@ fn run_tests(entry: &str, project: bool) -> i32 {
         let _ = fs::remove_file(&exe);
     }
     if passed + failed == 0 {
-        eprintln!("test bulunamadı (test_ ile başlayan, parametresiz fonksiyonlar)");
+        say_err!("test bulunamadı (test_ ile başlayan, parametresiz fonksiyonlar)");
         return 0;
     }
-    eprintln!("\nsonuç: {passed} başarılı, {failed} başarısız");
+    say_err!("\nsonuç: {passed} başarılı, {failed} başarısız");
     if failed > 0 { 1 } else { 0 }
 }
 
@@ -505,11 +566,11 @@ fn run_interp(checked: checker::Checked, args: &[String]) -> i32 {
             match r {
                 interp::Outcome::Exit(n) => n as i32,
                 interp::Outcome::Panic(m) => {
-                    eprintln!("panik: {}", m);
+                    say_err!("panik: {}", m);
                     101
                 }
                 interp::Outcome::Limit => {
-                    eprintln!("panik: adım sınırı aşıldı");
+                    say_err!("panik: adım sınırı aşıldı");
                     101
                 }
             }
@@ -543,12 +604,22 @@ fn find_cc() -> Vec<String> {
             return words;
         }
     }
-    eprintln!(
-        "hata: C derleyicisi bulunamadı (denenen: {}). Bir C derleyicisi kurun (GCC, Clang ya da zig cc) \
-         ve gerekirse CC ortam değişkeniyle belirtin; C derleyicisi olmadan çalıştırmak için: alang interp {}",
-        candidates.join(", "),
-        env::args().nth(2).unwrap_or_else(|| "<dosya.al>".into())
-    );
+    let file = env::args().nth(2).unwrap_or_else(|| alang::i18n::pick("<dosya.al>", "<file.al>").into());
+    if alang::i18n::english() {
+        eprintln!(
+            "error: no C compiler found (tried: {}). Install a C compiler (GCC, Clang or zig cc) \
+             and name it with the CC environment variable if needed; to run without a C compiler: alang interp {}",
+            candidates.join(", "),
+            file
+        );
+    } else {
+        eprintln!(
+            "hata: C derleyicisi bulunamadı (denenen: {}). Bir C derleyicisi kurun (GCC, Clang ya da zig cc) \
+             ve gerekirse CC ortam değişkeniyle belirtin; C derleyicisi olmadan çalıştırmak için: alang interp {}",
+            candidates.join(", "),
+            file
+        );
+    }
     process::exit(1);
 }
 
@@ -577,10 +648,10 @@ fn object_file(words: &[String], name: &str, content: &str, flags: &str) -> Path
         return obj;
     }
     if content.len() > 1 << 20 {
-        eprintln!("{} derleniyor (yalnızca ilk kullanımda)...", Path::new(name).file_name().map(|f| f.to_string_lossy()).unwrap_or_default());
+        say_err!("{} derleniyor (yalnızca ilk kullanımda)...", Path::new(name).file_name().map(|f| f.to_string_lossy()).unwrap_or_default());
     }
     if let Err(e) = fs::create_dir_all(&dir) {
-        eprintln!("hata: önbellek klasörü oluşturulamadı ({}): {e}", dir.display());
+        say_err!("hata: önbellek klasörü oluşturulamadı ({}): {e}", dir.display());
         process::exit(1);
     }
     let tmp_o = dir.join(format!("{}-{}.tmp.o", stem, process::id()));
@@ -592,7 +663,7 @@ fn object_file(words: &[String], name: &str, content: &str, flags: &str) -> Path
     } else {
         let t = dir.join(format!("{}-{}.c", stem, process::id()));
         if let Err(e) = fs::write(&t, content) {
-            eprintln!("hata: {} yazılamadı: {e}", t.display());
+            say_err!("hata: {} yazılamadı: {e}", t.display());
             process::exit(1);
         }
         (t.clone(), Some(t))
@@ -604,11 +675,11 @@ fn object_file(words: &[String], name: &str, content: &str, flags: &str) -> Path
     match status {
         Ok(s) if s.success() => {}
         Ok(_) => {
-            eprintln!("hata: {} derlenemedi", name);
+            say_err!("hata: {} derlenemedi", name);
             process::exit(1);
         }
         Err(e) => {
-            eprintln!("hata: C derleyicisi '{}' çalıştırılamadı: {e}", words.join(" "));
+            say_err!("hata: C derleyicisi '{}' çalıştırılamadı: {e}", words.join(" "));
             process::exit(1);
         }
     }
@@ -637,7 +708,7 @@ fn cc(code: &codegen::Output, out: &Path) {
     let objects: Vec<PathBuf> = code.objects.iter().map(|(n, c, f)| object_file(&words, n, c, f)).collect();
     let c_path = env::temp_dir().join(format!("alang-{}.c", process::id()));
     if let Err(e) = fs::write(&c_path, &code.c) {
-        eprintln!("hata: geçici C dosyası yazılamadı: {e}");
+        say_err!("hata: geçici C dosyası yazılamadı: {e}");
         process::exit(1);
     }
     let extra: Vec<String> = env::var("ALANG_CFLAGS")
@@ -655,15 +726,12 @@ fn cc(code: &codegen::Output, out: &Path) {
             let _ = fs::remove_file(&c_path);
         }
         Ok(_) => {
-            eprintln!(
-                "hata: C derleyicisi başarısız oldu (bu bir alang derleyici hatasıdır; C kodu: {})",
-                c_path.display()
-            );
+            say_err!("hata: C derleyicisi başarısız oldu (bu bir alang derleyici hatasıdır; C kodu: {})", c_path.display());
             process::exit(1);
         }
         Err(e) => {
             let _ = fs::remove_file(&c_path);
-            eprintln!("hata: C derleyicisi '{}' çalıştırılamadı: {e}", words.join(" "));
+            say_err!("hata: C derleyicisi '{}' çalıştırılamadı: {e}", words.join(" "));
             process::exit(1);
         }
     }

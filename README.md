@@ -107,7 +107,7 @@ cargo test                      # tüm testler / all tests
 - **C arayüzü / C interface (FFI):** `extern fn`, `extern include/object/lib` ile C kütüphanelerini sarmalama / wrap C libraries
 - **Görevler / Tasks:** `spawn`, `join`, `par_map`, `Chan<T>` kanalları / channels; değer semantiği sayesinde veri yarışsız eşzamanlılık / data-race-free concurrency thanks to value semantics
 - **Testler / Tests:** `alang test`, `test_*` fonksiyonlarını ayrı süreçlerde çalıştırır / runs `test_*` functions in separate processes
-- **Araçlar / Tooling:** birden fazla hatayı birlikte raporlayan Türkçe hata mesajları / multi-error reporting with precise locations, biçimlendirici / formatter `alang fmt`, dil sunucusu / language server `alang lsp` (anlık hatalar, hover, tanıma git, tamamlama, biçimlendirme / live errors, hover, go to definition, completion, formatting), VS Code eklentisi / extension (`editors/vscode`)
+- **Araçlar / Tooling:** birden fazla hatayı birlikte raporlayan Türkçe ya da İngilizce hata mesajları / multi-error reporting in Turkish or English (`--lang en`, `ALANG_LANG=en`) with precise locations, biçimlendirici / formatter `alang fmt`, dil sunucusu / language server `alang lsp` (anlık hatalar, hover, tanıma git, tamamlama, biçimlendirme / live errors, hover, go to definition, completion, formatting), VS Code eklentisi / extension (`editors/vscode`)
 - **Playground:** tarayıcıda çalıştırma / run alang in the browser — [ahmetozcan9211.github.io/alang/tr/playground.html](https://ahmetozcan9211.github.io/alang/tr/playground.html) (WebAssembly'ye derlenmiş yorumlayıcı / an interpreter compiled to WebAssembly); aynı yorumlayıcı komut satırında / the same interpreter on the command line: `alang interp`
 
 ## Ana fikir / The core idea

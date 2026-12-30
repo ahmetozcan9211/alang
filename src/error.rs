@@ -46,8 +46,13 @@ impl SourceMap {
             .map(|c| if c == '\t' { '\t' } else { ' ' })
             .collect();
         format!(
-            "hata: {}\n{pad}--> {}:{}:{}\n{pad} |\n{num} | {}\n{pad} | {caret_pad}^\n",
-            e.msg, path, e.span.line, e.span.col, line_text
+            "{}: {}\n{pad}--> {}:{}:{}\n{pad} |\n{num} | {}\n{pad} | {caret_pad}^\n",
+            crate::i18n::pick("hata", "error"),
+            crate::i18n::t(&e.msg),
+            path,
+            e.span.line,
+            e.span.col,
+            line_text
         )
     }
 }

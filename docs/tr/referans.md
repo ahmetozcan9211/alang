@@ -442,7 +442,7 @@ alang version
 
 Bir projenin içinde (`alang.toml` bulunan dizinde ya da altında) dosya argümanı yazılmayabilir; projenin `main` dosyası kullanılır.
 
-Ortam değişkenleri: `CC` (C derleyicisi, örn. `clang` ya da `zig cc`; verilmemişse `cc`, `gcc`, `clang` sırayla denenir), `ALANG_CFLAGS` (ek C derleyici bayrakları) ve `ALANG_CACHE` (paketlerin ve derlenmiş C nesnelerinin önbellek dizini).
+Ortam değişkenleri: `CC` (C derleyicisi, örn. `clang` ya da `zig cc`; verilmemişse `cc`, `gcc`, `clang` sırayla denenir), `ALANG_CFLAGS` (ek C derleyici bayrakları), `ALANG_CACHE` (paketlerin ve derlenmiş C nesnelerinin önbellek dizini) ve `ALANG_LANG` (mesaj dili: `tr` varsayılan, `en` İngilizce; her komutta `--lang en|tr` bayrağı da kullanılabilir).
 
 Derleyici çıkış kodları: `0` başarı, `1` derleme hatası, `2` kullanım hatası. `run` komutu programın kendi çıkış kodunu döndürür.
 

@@ -103,12 +103,12 @@ fn errors_json(sm: &SourceMap, errs: &[Error]) -> (Json, Json) {
             list.push(obj(vec![
                 ("line", Json::Num(e.span.line as f64)),
                 ("col", Json::Num(e.span.col as f64)),
-                ("msg", st(e.msg.clone())),
+                ("msg", st(crate::i18n::t(&e.msg))),
             ]));
         }
     }
     if !errs.is_empty() {
-        txt.push_str(&format!("\n{} hata bulundu; derleme durduruldu.\n", errs.len()));
+        txt.push_str(&format!("\n{}\n", crate::i18n::summary(errs.len())));
     }
     (st(txt), Json::Arr(list))
 }
@@ -160,10 +160,10 @@ impl Host for WebHost {
         unsafe { (al_random() * 9007199254740992.0) as u64 ^ (al_now() as u64).wrapping_mul(0x9E3779B97F4A7C15) }
     }
     fn sys(&mut self, name: &str, _args: &[crate::sys::Arg]) -> Result<crate::sys::Val, String> {
-        Err(format!(
+        Err(crate::i18n::t(&format!(
             "playground'da ağ, süreç, dosya sistemi ve C kütüphaneleri kullanılamaz ({}); programı bilgisayarınızda 'alang run' ile çalıştırın",
             name
-        ))
+        )))
     }
 }
 
@@ -188,7 +188,7 @@ pub unsafe extern "C" fn run(src: *const u8, src_len: usize, input: *const u8, i
     let outcome = interp::run(&checked, &mut host, max_steps as u64, 100_000);
     let (exit, panic, limit) = match outcome {
         Outcome::Exit(n) => (n, Json::Null, false),
-        Outcome::Panic(m) => (101, st(m), false),
+        Outcome::Panic(m) => (101, st(crate::i18n::t(&m)), false),
         Outcome::Limit => (101, Json::Null, true),
     };
     finish(obj(vec![
@@ -198,6 +198,12 @@ pub unsafe extern "C" fn run(src: *const u8, src_len: usize, input: *const u8, i
         ("panic", panic),
         ("limit", Json::Bool(limit)),
     ]))
+}
+
+/// Mesaj dili: 1 İngilizce, 0 Türkçe.
+#[no_mangle]
+pub extern "C" fn set_lang(en: u32) {
+    crate::i18n::set_english(en != 0);
 }
 
 /// Yalnızca denetler (editördeki hata işaretleri için).

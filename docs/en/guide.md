@@ -2224,6 +2224,15 @@ The same interpreter, compiled to WebAssembly, powers the [playground](https://a
 ALANG_CFLAGS="-g -fsanitize=address" alang run program.al
 ```
 
+- `ALANG_LANG`: message language, `tr` (the default) or `en`. Compiler errors, command output and panic messages switch to English. `--lang en` on the command line does the same:
+
+```sh
+alang --lang en check program.al
+# error: type mismatch: expected 'int', found 'bool'
+```
+
+The program's own data does not change: strings you write in `panic("...")` and strings that libraries return in `Err(...)` (JSON parse errors, for example) stay as they are, so a program never behaves differently depending on the environment. In the VS Code extension the language is chosen with the `alang.language` setting (`auto` follows the editor's language); the playground uses the language of the page.
+
 ---
 
 ## 19. The standard library: networking, HTTP, JSON, processes, files
