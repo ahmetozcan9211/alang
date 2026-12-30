@@ -1968,7 +1968,11 @@ impl Checker {
             self.scopes.push(HashMap::new());
             let multi = arm.pats.len() > 1;
             for pat in arm.pats.iter_mut() {
-                match self.check_pattern(pat, &st, multi)? {
+                let cov = self.check_pattern(pat, &st, multi)?;
+                if arm.guard.is_some() {
+                    continue;
+                }
+                match cov {
                     Cov::All => catch_all = true,
                     Cov::Variant(i) => {
                         covered.insert(i);
@@ -1976,6 +1980,12 @@ impl Checker {
                     Cov::Bool(true) => t_cov = true,
                     Cov::Bool(false) => f_cov = true,
                     Cov::Partial => {}
+                }
+            }
+            if let Some(g) = &mut arm.guard {
+                if let Err(e) = self.expect_ty(g, &Type::Bool) {
+                    self.scopes.pop();
+                    return Err(e);
                 }
             }
             let r = match value {
@@ -1997,7 +2007,8 @@ impl Checker {
         }
         let _ = (&variants, &covered, catch_all, t_cov, f_cov);
         // kapsayıcılık: eşleşmeyen bir değer örneği aranır (Maranget'in "usefulness" algoritması)
-        let rows: Vec<Vec<Pat>> = arms.iter().flat_map(|a| a.pats.iter().map(|p| vec![Pat::of(p)])).collect();
+        // korumalı (`if`) kollar kapsayıcılığa sayılmaz
+        let rows: Vec<Vec<Pat>> = arms.iter().filter(|a| a.guard.is_none()).flat_map(|a| a.pats.iter().map(|p| vec![Pat::of(p)])).collect();
         if let Some(w) = self.witness(&rows, std::slice::from_ref(&st), 0) {
             let shown = self.show_pat(&w[0], &st);
             return err(format!("match tüm durumları kapsamıyor (eksik: {}); eksikleri ekleyin ya da '_' kolu kullanın", shown), span);
@@ -2125,6 +2136,8 @@ impl Checker {
             PatKind::Bool(_) if *st != Type::Bool => Err(mismatch(st, &Type::Bool, pspan)),
             PatKind::Bool(b) => Ok(Cov::Bool(*b)),
             PatKind::Int(_) | PatKind::Str(_) => Ok(Cov::Partial),
+            PatKind::Range(..) if !matches!(st, Type::Int | Type::IntN(_)) => Err(mismatch(st, &Type::Int, pspan)),
+            PatKind::Range(..) => Ok(Cov::Partial),
             PatKind::Variant { enum_name, name, subs, idx } => {
                 let Some(vs) = &variants else {
                     return err(format!("'{}' tipi bir enum değil; varyant deseni kullanılamaz", st), pspan);
@@ -3574,6 +3587,7 @@ impl Pat {
         match &p.kind {
             PatKind::Wildcard | PatKind::Bind(_) | PatKind::Ident(_) => Pat::Wild,
             PatKind::Int(n) => Pat::Ctor(Ctor::Lit(n.to_string()), vec![]),
+            PatKind::Range(a, b) => Pat::Ctor(Ctor::Lit(format!("{a}..={b}")), vec![]),
             PatKind::Str(s) => Pat::Ctor(Ctor::Lit(format!("{:?}", s)), vec![]),
             PatKind::Bool(b) => Pat::Ctor(Ctor::Bool(*b), vec![]),
             PatKind::Variant { subs, idx, .. } => Pat::Ctor(Ctor::Variant(*idx), subs.iter().map(Pat::of).collect()),

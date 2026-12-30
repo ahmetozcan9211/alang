@@ -48,6 +48,8 @@ pub enum Tok {
     Semi,
     Dot,
     DotDot,
+    /// `..=`
+    DotDotEq,
     Arrow,
     FatArrow,
     Amp,
@@ -124,6 +126,7 @@ impl Tok {
             Tok::Semi => ";",
             Tok::Dot => ".",
             Tok::DotDot => "..",
+            Tok::DotDotEq => "..=",
             Tok::Arrow => "->",
             Tok::FatArrow => "=>",
             Tok::Amp => "&",
@@ -292,7 +295,10 @@ pub fn lex_from(src: &str, start: Span) -> Result<Vec<Token>, Error> {
                 ';' => Tok::Semi,
                 '?' => Tok::Question,
                 ':' => lx.follow(':', Tok::ColonColon, Tok::Colon),
-                '.' => lx.follow('.', Tok::DotDot, Tok::Dot),
+                '.' => match lx.follow('.', Tok::DotDot, Tok::Dot) {
+                    Tok::DotDot => lx.follow('=', Tok::DotDotEq, Tok::DotDot),
+                    t => t,
+                },
                 '+' => lx.follow('=', Tok::PlusEq, Tok::Plus),
                 '*' => lx.follow('=', Tok::StarEq, Tok::Star),
                 '/' => lx.follow('=', Tok::SlashEq, Tok::Slash),

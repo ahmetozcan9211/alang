@@ -504,8 +504,14 @@ impl Parser {
             b.append(&mut body);
             b
         };
-        if self.eat(&Tok::DotDot) {
-            let end = self.cond()?;
+        if self.check(&Tok::DotDot) || self.check(&Tok::DotDotEq) {
+            let inclusive = self.advance().tok == Tok::DotDotEq;
+            let mut end = self.cond()?;
+            if inclusive {
+                // `a..=b` → `a..b + 1`
+                let es = end.span;
+                end = Expr::new(ExprKind::Binary(BinOp::Add, Box::new(end), Box::new(Expr::new(ExprKind::Int(1), es))), es);
+            }
             let body = with_unpack(self.block()?);
             Ok(Stmt::ForRange { var, start: first, end, body, span })
         } else {
@@ -656,6 +662,7 @@ impl Parser {
             while self.eat(&Tok::Pipe) {
                 pats.push(self.pattern()?);
             }
+            let guard = if self.eat(&Tok::If) { Some(self.with_struct(false, |p| p.expr())?) } else { None };
             self.expect(Tok::FatArrow)?;
             let block = self.check(&Tok::LBrace);
             let body = if block {
@@ -668,7 +675,7 @@ impl Parser {
             if !self.eat(&Tok::Comma) && !block && !self.check(&Tok::RBrace) {
                 return self.err("',' ya da '}'");
             }
-            arms.push(Arm { pats, body });
+            arms.push(Arm { pats, guard, body });
         }
         Ok(Expr::new(ExprKind::Match(Box::new(scrutinee), arms), span))
     }
@@ -706,7 +713,7 @@ impl Parser {
             return Err(Error::new("'let ... else' bloğu return, break, continue, panic ya da exit ile bitmeli", els_span));
         }
         let rest = if value { self.value_stmts()? } else { self.stmts_until_brace()? };
-        let arms = vec![Arm { pats: vec![pat], body: rest }, Arm { pats: vec![Pattern { kind: PatKind::Wildcard, span: els_span }], body: els }];
+        let arms = vec![Arm { pats: vec![pat], guard: None, body: rest }, Arm { pats: vec![Pattern { kind: PatKind::Wildcard, span: els_span }], guard: None, body: els }];
         if value {
             // değer bloğunda: geri kalanın değeri match ifadesinin değeri olur
             return Ok(Stmt::Expr(Expr::new(ExprKind::Match(Box::new(value_expr), arms), span)));
@@ -816,7 +823,7 @@ impl Parser {
 
     /// `if let` → `match ifade { DESEN => { ... }, _ => { else } }`
     fn if_let_arms(pat: Pattern, then: Vec<Stmt>, els: Option<Vec<Stmt>>, span: Span) -> Vec<Arm> {
-        vec![Arm { pats: vec![pat], body: then }, Arm { pats: vec![Pattern { kind: PatKind::Wildcard, span }], body: els.unwrap_or_default() }]
+        vec![Arm { pats: vec![pat], guard: None, body: then }, Arm { pats: vec![Pattern { kind: PatKind::Wildcard, span }], guard: None, body: els.unwrap_or_default() }]
     }
 
     fn if_stmt(&mut self) -> Result<Stmt, Error> {
@@ -858,6 +865,7 @@ impl Parser {
             while self.eat(&Tok::Pipe) {
                 pats.push(self.pattern()?);
             }
+            let guard = if self.eat(&Tok::If) { Some(self.with_struct(false, |p| p.expr())?) } else { None };
             self.expect(Tok::FatArrow)?;
             let body = if self.check(&Tok::LBrace) {
                 self.block()?
@@ -867,9 +875,21 @@ impl Parser {
                 vec![s]
             };
             self.eat(&Tok::Comma);
-            arms.push(Arm { pats, body });
+            arms.push(Arm { pats, guard, body });
         }
         Ok(Stmt::Match { scrutinee, arms, span })
+    }
+
+    /// Desendeki tamsayı (eksi işaretli olabilir).
+    fn pat_int(&mut self) -> Result<i64, Error> {
+        let neg = self.eat(&Tok::Minus);
+        match self.peek().clone() {
+            Tok::Int(n) => {
+                self.advance();
+                Ok(if neg { -n } else { n })
+            }
+            _ => self.err("sayı"),
+        }
     }
 
     fn pattern(&mut self) -> Result<Pattern, Error> {
@@ -885,19 +905,21 @@ impl Parser {
                     _ => PatKind::Tuple(subs),
                 }
             }
-            Tok::Int(n) => {
-                self.advance();
-                PatKind::Int(n)
-            }
-            Tok::Minus => {
-                self.advance();
-                match self.peek().clone() {
-                    Tok::Int(n) => {
-                        self.advance();
-                        PatKind::Int(-n)
-                    }
-                    _ => return self.err("sayı"),
+            Tok::Int(_) | Tok::Minus => {
+                let lo = self.pat_int()?;
+                let inclusive = if self.eat(&Tok::DotDotEq) {
+                    true
+                } else if self.eat(&Tok::DotDot) {
+                    false
+                } else {
+                    return Ok(Pattern { kind: PatKind::Int(lo), span });
+                };
+                let hi = self.pat_int()?;
+                let hi = if inclusive { hi } else { hi - 1 };
+                if hi < lo {
+                    return Err(Error::new("aralık deseni boş; alt sınır üst sınırdan büyük olamaz", span));
                 }
+                PatKind::Range(lo, hi)
             }
             Tok::Str(s) => {
                 self.advance();
@@ -1132,7 +1154,7 @@ impl Parser {
             Tok::LBrace => {
                 // blok ifadesi `{ deyimler...; değer }`: tek, her şeyi kapsayan kollu bir match olarak temsil edilir
                 let body = self.value_block()?;
-                let arm = Arm { pats: vec![Pattern { kind: PatKind::Wildcard, span }], body };
+                let arm = Arm { pats: vec![Pattern { kind: PatKind::Wildcard, span }], guard: None, body };
                 ExprKind::Match(Box::new(Expr::new(ExprKind::Bool(true), span)), vec![arm])
             }
             Tok::LParen => {

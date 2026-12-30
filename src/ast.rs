@@ -331,6 +331,8 @@ pub enum Stmt {
 #[derive(Debug, Clone)]
 pub struct Arm {
     pub pats: Vec<Pattern>,
+    /// `desen if koşul => ...`
+    pub guard: Option<Expr>,
     pub body: Vec<Stmt>,
 }
 
@@ -353,6 +355,8 @@ pub enum PatKind {
     Variant { enum_name: Option<String>, name: String, subs: Vec<Pattern>, idx: usize },
     /// `(a, _, Some(x))`
     Tuple(Vec<Pattern>),
+    /// `1..=5` (iki uç dahil; `1..5` ayrıştırıcıda `1..=4` olur)
+    Range(i64, i64),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -660,6 +664,9 @@ pub fn walk_stmts(stmts: &mut [Stmt], fe: &mut dyn FnMut(&mut Expr), fs: &mut dy
             Stmt::Match { scrutinee, arms, .. } => {
                 walk_expr(scrutinee, fe, fs);
                 for a in arms {
+                    if let Some(g) = &mut a.guard {
+                        walk_expr(g, fe, fs);
+                    }
                     walk_stmts(&mut a.body, fe, fs);
                 }
             }
@@ -713,6 +720,9 @@ pub fn walk_expr(e: &mut Expr, fe: &mut dyn FnMut(&mut Expr), fs: &mut dyn FnMut
         ExprKind::Match(x, arms) => {
             walk_expr(x, fe, fs);
             for a in arms {
+                if let Some(g) = &mut a.guard {
+                    walk_expr(g, fe, fs);
+                }
                 walk_stmts(&mut a.body, fe, fs);
             }
         }

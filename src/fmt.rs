@@ -209,7 +209,7 @@ fn respace(line: &str) -> String {
             out.truncate(t);
             match op {
                 // bitişik yazılanlar
-                "::" | ".." => out.push_str(op),
+                "::" | ".." | "..=" => out.push_str(op),
                 ":" => {
                     out.push(':');
                     if next.is_some_and(|c| !matches!(c, ')' | ']' | ',')) {
@@ -266,6 +266,9 @@ fn respace(line: &str) -> String {
 /// `cs[i]`'de belirsiz olmayan bir operatör başlıyor mu? (`-`, `<`, `>`, `!`, `&` tekli ya da
 /// generic olabildiği için dokunulmaz; `<<` ve `>>` bu yüzden bitişik kalır.)
 fn operator(cs: &[char], i: usize) -> Option<&'static str> {
+    if cs[i..].starts_with(&['.', '.', '=']) {
+        return Some("..=");
+    }
     const TWO: [&str; 18] = ["::", "..", "->", "=>", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "|=", "&=", "^="];
     let two: String = cs[i..(i + 2).min(cs.len())].iter().collect();
     if let Some(op) = TWO.iter().find(|o| **o == two) {
@@ -325,6 +328,13 @@ mod tests {
     fn bit_islemleri() {
         let src = "fn main() {\n    var d=1<<3;\n    d|=2;\n    d^=d^1;\n    d&=7;\n    print(d>>1|d);\n}\n";
         let want = "fn main() {\n    var d = 1<<3;\n    d |= 2;\n    d ^= d ^ 1;\n    d &= 7;\n    print(d>>1 | d);\n}\n";
+        assert_eq!(format(src), want);
+    }
+
+    #[test]
+    fn aralik_desenleri() {
+        let src = "fn main() {\n    for i in 1 ..= 3 {\n        match i {\n            1..=2 => print(i),\n            _ if i > 2 => print(0),\n            _ => {}\n        }\n    }\n}\n";
+        let want = "fn main() {\n    for i in 1..=3 {\n        match i {\n            1..=2 => print(i),\n            _ if i > 2 => print(0),\n            _ => {}\n        }\n    }\n}\n";
         assert_eq!(format(src), want);
     }
 }

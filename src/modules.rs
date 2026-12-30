@@ -358,6 +358,9 @@ impl<'a> Ctx<'a> {
             for p in &mut a.pats {
                 self.pattern(p);
             }
+            if let Some(g) = &mut a.guard {
+                self.expr(g);
+            }
             self.stmts(&mut a.body);
             self.locals.pop();
         }

@@ -633,6 +633,12 @@ impl<'a, H: Host> Interp<'a, H> {
                 if arm.pats.len() == 1 {
                     pat_bind(&arm.pats[0], &v, env);
                 }
+                if let Some(g) = &arm.guard {
+                    if !matches!(self.eval(env, g)?, V::Bool(true)) {
+                        env.vars.truncate(mark);
+                        continue;
+                    }
+                }
                 let r = self.value_branch(env, &arm.body, ty);
                 env.vars.truncate(mark);
                 return r;
@@ -648,6 +654,12 @@ impl<'a, H: Host> Interp<'a, H> {
                 let mark = env.vars.len();
                 if arm.pats.len() == 1 {
                     pat_bind(&arm.pats[0], &v, env);
+                }
+                if let Some(g) = &arm.guard {
+                    if !matches!(self.eval(env, g)?, V::Bool(true)) {
+                        env.vars.truncate(mark);
+                        continue;
+                    }
                 }
                 let f = self.block(env, &arm.body);
                 env.vars.truncate(mark);
@@ -1631,6 +1643,7 @@ fn pat_match(p: &Pattern, v: &V) -> bool {
     match (&p.kind, v) {
         (PatKind::Wildcard | PatKind::Bind(_), _) => true,
         (PatKind::Int(n), V::Int(x)) => n == x,
+        (PatKind::Range(a, b), V::Int(x)) => a <= x && x <= b,
         (PatKind::Bool(b), V::Bool(x)) => b == x,
         (PatKind::Str(t), V::Str(x)) => t.as_bytes() == &x[..],
         (PatKind::Variant { subs, idx, .. }, V::Enum(tag, payload)) => {

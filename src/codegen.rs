@@ -1530,6 +1530,46 @@ impl<'a> Gen<'a> {
             Val::Tmp(n) => n,
             Val::Own(x) => self.temp(&st, &x),
         };
+        if arms.iter().any(|a| a.guard.is_some()) {
+            // korumalı kollar: bağlama koşuldan önce yapılır; koşul tutmazsa sonraki kola geçilir
+            let done = self.new_tmp();
+            self.line(&format!("bool {} = 0;", done));
+            for arm in arms {
+                let mut conds = vec![];
+                for p in &arm.pats {
+                    conds.push(self.pat_cond(p, &mexpr, &st));
+                }
+                let cond = if conds.iter().any(|c| c == "1") { "1".to_string() } else { conds.join(" || ") };
+                self.line(&format!("if (!{} && ({})) {{", done, cond));
+                self.indent += 1;
+                self.push_scope(false);
+                if arm.pats.len() == 1 {
+                    self.pat_bind(&arm.pats[0], &mexpr, &st);
+                }
+                let guarded = if let Some(g) = &arm.guard {
+                    let c = self.gen(g);
+                    let c = self.borrowed(c, &Type::Bool);
+                    let cn = self.temp_nodrop(&Type::Bool, &c);
+                    self.flush_temps();
+                    self.line(&format!("if ({}) {{", cn));
+                    self.indent += 1;
+                    true
+                } else {
+                    false
+                };
+                self.line(&format!("{} = 1;", done));
+                self.branch_into(&arm.body, sink);
+                if guarded {
+                    self.indent -= 1;
+                    self.line("}");
+                }
+                self.pop_scope();
+                self.indent -= 1;
+                self.line("}");
+            }
+            self.flush_temps();
+            return;
+        }
         for (i, arm) in arms.iter().enumerate() {
             let mut conds = vec![];
             for p in &arm.pats {
@@ -1557,6 +1597,10 @@ impl<'a> Gen<'a> {
         match &p.kind {
             PatKind::Wildcard | PatKind::Bind(_) => "1".to_string(),
             PatKind::Int(n) => format!("({} == INT64_C({}))", x, n),
+            PatKind::Range(a, b) => match ty {
+                Type::IntN(w) if !w.signed() => format!("((uint64_t){x} >= UINT64_C({}) && (uint64_t){x} <= UINT64_C({}))", (*a).max(0), (*b).max(0)),
+                _ => format!("((int64_t){x} >= {} && (int64_t){x} <= {})", int_lit(*a), int_lit(*b)),
+            },
             PatKind::Bool(b) => format!("({} == {})", x, b),
             PatKind::Str(s) => {
                 let l = self.lit(s);

@@ -423,7 +423,7 @@ fn main() {
 }
 ```
 
-`write` is like `print` but doesn't add a newline.
+`write` is like `print` but doesn't add a newline. To include the upper bound write `a..=b`: `for i in 1..=10` runs from 1 to 10.
 
 ### break and continue
 
@@ -824,8 +824,38 @@ Pattern kinds:
 | `Variant`, `Variant(p1, p2)` | matches the variant; sub-patterns can nest |
 | `Enum::Variant(...)` | a fully qualified variant |
 | `p1 \| p2` | matches either (cannot bind variables) |
+| `1..=5`, `0..10` | integer range (`..=` includes the upper bound, `..` excludes it) |
+| `(p1, p2)` | tuple pattern |
 
-A `match` on `int` or `str` needs a `_` arm. Arms with nested literals (such as `Some(0)`) don't count as covering that variant completely.
+A `match` on `int` or `str` needs a `_` arm (ranges are finite too). The compiler looks inside nested patterns: with arms `Some(0)` and `None` but no `Some(_)`, the error names exactly the missing pattern.
+
+### Guards and ranges
+
+An arm can be followed by `if CONDITION`; the arm is chosen only when the pattern matches **and** the condition is true. The condition can use the variables the pattern binds:
+
+```alang
+fn grade(p: int) -> str {
+    return match p {
+        90..=100 => "AA",
+        80..90 => "BA",          // 80..89
+        50..=79 => "pass",
+        n if n < 0 => "invalid",
+        _ => "fail",
+    };
+}
+
+fn main() {
+    let x: Option<int> = Some(4);
+    match x {
+        Some(n) if n % 2 == 0 => print("even {n}"),
+        Some(n) => print("odd {n}"),
+        None => print("none"),
+    }
+    print(grade(85));
+}
+```
+
+Guarded arms don't count towards exhaustiveness: the compiler can't know when the condition holds, so an unguarded arm (or `_`) is still required.
 
 ---
 

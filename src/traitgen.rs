@@ -353,6 +353,9 @@ impl Expander {
                 Stmt::Match { scrutinee, arms, .. } => {
                     self.expr(scrutinee, ctx, subst, span);
                     for a in arms {
+                        if let Some(g) = &mut a.guard {
+                            self.expr(g, ctx, subst, span);
+                        }
                         self.stmts(&mut a.body, ctx, subst, span);
                     }
                 }
@@ -414,6 +417,9 @@ impl Expander {
             ExprKind::Match(s, arms) => {
                 self.expr(s, ctx, subst, span);
                 for a in arms {
+                    if let Some(g) = &mut a.guard {
+                        self.expr(g, ctx, subst, span);
+                    }
                     self.stmts(&mut a.body, ctx, subst, span);
                 }
             }

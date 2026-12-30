@@ -97,9 +97,10 @@ if let pattern = expr { ... } else { ... }     while let pattern = expr { ... }
 while cond { ... }
 loop { ... }                  (same as while true)
 for name in start..end { ... }          (end excluded)
+for name in start..=end { ... }         (end included)
 for name in array { ... }
 break;                         continue;
-match expr { pattern => body, ... }
+match expr { pattern => body, pattern if cond => body, ... }
 let Pattern(names) = expr else { ... };
 ```
 
@@ -124,8 +125,11 @@ let Pattern(names) = expr else { ... };
 | `V(p1, ..., pn)` | the variant and all sub-patterns | whatever the sub-patterns bind |
 | `(p1, ..., pn)` | the tuple and all sub-patterns | whatever the sub-patterns bind |
 | `p1 \| p2 \| ...` | any of them | (may not bind) |
+| `a..=b`, `a..b` | an integer (`int`, `i8`…`u64`) with `a ≤ x ≤ b` / `a ≤ x < b`; bounds are literal numbers | – |
 
 **Exhaustiveness:** a `match` must cover every possible value. The compiler checks patterns in depth: `(true, _)` and `(false, _)` fully cover a `(bool, bool)` value; `Some(Circle(_))`, `Some(Square(_))`, `Some(Empty)` and `None` fully cover an `Option<Shape>`. Integer and string patterns don't form a finite set; they need a catch-all arm (`_` or `name`). When a case is missing, the error shows an example: `missing: Some(None)`.
+
+**Guards:** an arm `pattern if cond => body` is chosen when the pattern matches and the `bool` condition is true; the condition may use the names the pattern binds. If it is false, the following arms are tried. Guarded arms don't count towards exhaustiveness. An empty range (`5..=1`) is a compile error.
 
 ## 6. Expressions and precedence
 

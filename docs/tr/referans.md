@@ -97,9 +97,10 @@ if let DESEN = ifade { ... } else { ... }     while let DESEN = ifade { ... }
 while koşul { ... }
 loop { ... }                  (while true ile aynı)
 for ad in başlangıç..bitiş { ... }      (bitiş hariç)
+for ad in başlangıç..=bitiş { ... }     (bitiş dahil)
 for ad in dizi { ... }
 break;                        continue;
-match ifade { desen => gövde, ... }
+match ifade { desen => gövde, desen if koşul => gövde, ... }
 let Desen(adlar) = ifade else { ... };
 ```
 
@@ -124,8 +125,11 @@ let Desen(adlar) = ifade else { ... };
 | `V(d1, ..., dn)` | varyant ve tüm alt desenler | alt desenlerdekiler |
 | `(d1, ..., dn)` | tuple ve tüm alt desenler | alt desenlerdekiler |
 | `d1 \| d2 \| ...` | herhangi biri | (bağlayamaz) |
+| `a..=b`, `a..b` | `a ≤ x ≤ b` / `a ≤ x < b` olan tamsayı (`int`, `i8`…`u64`); sınırlar sabit sayılardır | – |
 
 **Kapsayıcılık:** bir `match` olası her değeri kapsamalıdır. Derleyici desenleri iç içe inceler: `(true, _)` ve `(false, _)` bir `(bool, bool)` değerini, `Some(Daire(_))`, `Some(Kare(_))`, `Some(Bos)` ve `None` bir `Option<Sekil>` değerini tam kapsar. Tamsayı ve metin desenleri sonlu bir küme oluşturmaz; onlar için her şeyi yakalayan bir kol (`_` ya da `ad`) gerekir. Kapsanmayan bir durum varsa hata mesajı bir örnek gösterir: `eksik: Some(None)`.
+
+**Koşullu kollar:** `desen if koşul => gövde` kolu, desen eşleşip koşul (`bool`) doğruysa seçilir; koşul desenin bağladığı adları kullanabilir. Koşul yanlışsa sonraki kollar denenir. Koşullu kollar kapsayıcılık hesabına katılmaz. Boş aralık (`5..=1`) derleme hatasıdır.
 
 ## 6. İfadeler ve öncelik
 

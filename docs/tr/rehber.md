@@ -421,7 +421,7 @@ fn main() {
 }
 ```
 
-`write`, `print` gibidir ama satır sonuna geçmez.
+`write`, `print` gibidir ama satır sonuna geçmez. Üst sınırı da dahil etmek için `a..=b` yazın: `for i in 1..=10` 1'den 10'a kadar döner.
 
 ### break ve continue
 
@@ -821,8 +821,38 @@ Desen türleri:
 | `Varyant`, `Varyant(p1, p2)` | varyantla eşleşir; alt desenler iç içe olabilir |
 | `Enum::Varyant(...)` | tam adla yazılmış varyant |
 | `d1 \| d2` | desenlerden biriyle eşleşir (değişken bağlayamaz) |
+| `1..=5`, `0..10` | tamsayı aralığı (`..=` üst sınır dahil, `..` hariç) |
+| `(d1, d2)` | tuple deseni |
 
-`int` ve `str` üzerindeki `match` ifadeleri bir `_` kolu gerektirir. İç içe sabit içeren kollar (`Some(0)` gibi) kapsayıcılık hesabında o varyantı tam kapsamış sayılmaz.
+`int` ve `str` üzerindeki `match` ifadeleri bir `_` kolu gerektirir (aralıklar da sonlu sayıldığından). Derleyici iç içe desenleri de inceler: `Some(0)` ve `None` kolları varken `Some(_)` eksikse hata mesajı tam olarak eksik deseni gösterir.
+
+### Koşullu kollar ve aralıklar
+
+Bir kolun ardından `if KOŞUL` yazılabilir; kol yalnızca desen eşleşir **ve** koşul doğruysa seçilir. Koşul, desenin bağladığı değişkenleri kullanabilir:
+
+```alang
+fn not(p: int) -> str {
+    return match p {
+        90..=100 => "AA",
+        80..90 => "BA",          // 80..89
+        50..=79 => "geçti",
+        n if n < 0 => "geçersiz",
+        _ => "kaldı",
+    };
+}
+
+fn main() {
+    let x: Option<int> = Some(4);
+    match x {
+        Some(n) if n % 2 == 0 => print("çift {n}"),
+        Some(n) => print("tek {n}"),
+        None => print("yok"),
+    }
+    print(not(85));
+}
+```
+
+Koşullu kollar kapsayıcılık hesabına katılmaz: derleyici koşulun ne zaman doğru olacağını bilemez, bu yüzden koşulsuz bir kol (ya da `_`) yine gerekir.
 
 ---
 
